@@ -858,6 +858,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/on-spend-limit.json"),
     ),
     (
+        "spend-check-wait.json",
+        include_str!("../test-vectors/llm-runner-v1/spend-check-wait.json"),
+    ),
+    (
         "persistent-reasoning.json",
         include_str!("../test-vectors/llm-runner-v1/persistent-reasoning.json"),
     ),
@@ -1346,6 +1350,79 @@ mod tests {
         assert_eq!(error.class, "permanent");
         assert_eq!(error.provider_code, provider_codes::REASONING_DEADLINE);
         assert!(provider_codes::CODES.contains(&provider_codes::REASONING_DEADLINE));
+    }
+
+    #[test]
+    fn spend_check_wait_samples_agree_across_surfaces() {
+        use crate::{
+            awaits::AwaitParty,
+            capabilities,
+            describe::{check_describe, DescribeProblem},
+            errors,
+            read::HeadMeta,
+            run::{RunReason, RunResult, RunStatus},
+            send::{SendReply, SendState, REASON_SPEND_CHECK_UNAVAILABLE},
+        };
+
+        let file = load("spend-check-wait.json");
+        let describe = &file["describe"];
+        let group = capabilities::SPEND_CHECK_WAIT;
+        assert!(check_describe(describe).unwrap().declares(group));
+        for &op in capabilities::group_ops(group).unwrap() {
+            let mut missing = describe.clone();
+            missing["majors"][0]["ops"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|value| value != op);
+            assert_eq!(
+                check_describe(&missing),
+                Err(vec![DescribeProblem::GroupIncomplete {
+                    capability: group,
+                    op
+                }])
+            );
+        }
+
+        let paused: RunStatus = round_trip("spending check pause", &file["paused"]);
+        let snapshot: HeadMeta = round_trip("head during spending check pause", &file["head"]);
+        assert_eq!(paused.state, "paused");
+        assert_eq!(paused.reason, Some(RunReason::SpendCheck));
+        assert_eq!(snapshot.last_run_state.unwrap().awaits, paused.awaits);
+        let awaits = paused.awaits.unwrap();
+        assert_eq!(awaits.reason, Some(RunReason::SpendCheck));
+        assert_eq!(awaits.party, AwaitParty::Runner);
+        assert_eq!(awaits.deadline_ms, None);
+
+        let bounded: RunStatus = round_trip("refuse policy pause", &file["paused_with_refuse"]);
+        let pending: SendReply = round_trip("pending send", &file["pending_send"]);
+        assert_eq!(pending.send_state(), SendState::Pending);
+        assert_eq!(bounded.awaits, pending.send_awaits);
+        let wait = pending.send_awaits.unwrap();
+        assert_eq!(wait.deadline_ms, Some(wait.since_ms + 60_000));
+
+        let ended: SendReply = round_trip("not delivered", &file["send_status"]);
+        let result: RunResult = round_trip("ended run", &file["run_result"]);
+        assert_eq!(ended.send_state(), SendState::NotDelivered);
+        assert_eq!(
+            ended.reason.as_deref(),
+            Some(REASON_SPEND_CHECK_UNAVAILABLE)
+        );
+        assert_eq!(ended.run_id.as_deref(), Some(result.run_id.as_str()));
+        let error = result.error.unwrap();
+        assert_eq!(error.provider_code, errors::SPEND_CHECK_UNAVAILABLE);
+        assert!(errors::CODES.contains(&errors::SPEND_CHECK_UNAVAILABLE));
+        assert!(errors::provider_codes::CODES.contains(&errors::SPEND_CHECK_UNAVAILABLE));
+        assert!(errors::is_retryable(&error.provider_code));
+        assert!(!errors::is_wait(&error.provider_code));
+        assert_eq!(errors::expected_party(&error), AwaitParty::Caller);
+        assert_eq!(
+            result.awaits,
+            Some(errors::ending_awaits(&error, 1900000060000))
+        );
+        assert_eq!(
+            file["fork_refusal"]["code"],
+            errors::SPEND_CHECK_UNAVAILABLE
+        );
     }
 
     #[test]

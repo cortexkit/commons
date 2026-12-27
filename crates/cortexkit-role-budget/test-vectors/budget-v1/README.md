@@ -18,7 +18,10 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `verdict-media-request.json` | A video request with `media.use: "alfonso"`, an estimate and a maximum cost |
 | `verdict-stack-media-request.json` | A stack speech request that ordinary limits still cover |
 | `verdict-allow-with-hold.json` | Permission with a hold id and expiry |
-| `verdict-allow.json` | Permission with no recorded hold |
+| `verdict-allow.json` | Permission with no recorded hold and no `limits` word |
+| `verdict-allow-limits-none.json` | Permission with no limit that could apply to the requested kind |
+| `verdict-allow-limits-none-with-hold.json` | The same word with a recorded hold |
+| `verdict-allow-limits-set.json` | Permission for this request, but a limit could apply to its kind |
 | `verdict-placement-mismatch.json` | The earlier request did not cover the strict repeat; no permission to spend |
 | `verdict-refuse.json` | The request would cross a limit |
 | `verdict-refuse-card-never.json` | The project limit would have prompted a card, so the owner refuses without filing one |

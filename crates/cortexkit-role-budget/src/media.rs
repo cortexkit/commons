@@ -42,6 +42,8 @@ macro_rules! open_string_enum {
     };
 }
 
+pub(super) use open_string_enum;
+
 open_string_enum!(MediaKind {
     Image => "image",
     Video => "video",

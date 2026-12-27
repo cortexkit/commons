@@ -4,15 +4,22 @@
 #![forbid(unsafe_code)]
 
 mod media;
+mod outage;
 mod reply;
 mod request;
 
 pub use media::{
     Covers, EstCovers, MediaKind, MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode,
 };
+pub use outage::{
+    spend_check_action, verdict_retry_pause, CatalogAnswer, LastLimits, Limits, OwnerCatalog,
+    SpendCheck, SpendCheckAction, FIRST_VERDICT_RETRY_PAUSE, LIVE_SPEND_CHECK_GRACE,
+    MAX_VERDICT_RETRY_PAUSE, NEW_SPEND_CHECK_WAIT,
+};
 pub use reply::{
     decode_release_reply, decode_verdict_reply, decode_verdict_reply_with_approval,
-    decode_withdraw_reply, ReplyDecodeError,
+    decode_verdict_reply_with_limits, decode_withdraw_reply, encode_verdict_reply_with_limits,
+    ReplyDecodeError,
 };
 pub use request::{
     decode_verdict_ask, validate_verdict_request, CardPolicy, Kind, UnpricedVerdictRequest,
@@ -37,6 +44,10 @@ pub const BUDGET_RUN_ESTIMATE_CAPABILITY: &str = "budget-run-estimate/v1";
 pub const BUDGET_STRICT_PLACEMENT_CAPABILITY: &str = "budget-strict-placement/v1";
 /// Listed by owners whose approvals can cover later steps of a run.
 pub const BUDGET_RUN_APPROVAL_CAPABILITY: &str = "budget-run-approval/v1";
+/// Listed by owners that say whether a limit exists for the kind being checked.
+pub const LIMITS_KNOWN_CAPABILITY: &str = "budget-limits-known/v1";
+/// Named in `consumer_capabilities` by spenders that read the `limits` word.
+pub const LIMITS_KNOWN_CONSUMER: &str = "limits-known/v1";
 /// Named by a spender in the `consumer_capabilities` of its route when none of its
 /// readers drops a [`SpendLimit`] because of a member that it doesn't know. The owner
 /// sends `held_nanos` and later optional members only to such a spender.
@@ -48,7 +59,7 @@ pub const SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
 /// Retryable spender refusal for a request that waited on a still-open card;
 /// its detail is [`SpendApprovalPending`].
 pub const SPEND_APPROVAL_PENDING: &str = "spend_approval_pending";
-/// Retryable spender refusal when a request with `media.use: "alfonso"` cannot get a verdict.
+/// Retryable spender refusal when a required spending check cannot be answered.
 pub const SPEND_CHECK_UNAVAILABLE: &str = "spend_check_unavailable";
 pub const MALFORMED: &str = "malformed";
 pub const NOT_PERMITTED: &str = "not_permitted";

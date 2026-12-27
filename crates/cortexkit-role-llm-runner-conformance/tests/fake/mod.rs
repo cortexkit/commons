@@ -98,6 +98,7 @@ mod on_spend_limit;
 mod output_refs;
 mod plan_mid_run_apply;
 mod post_tool_hooks;
+mod spend_check_wait;
 pub use post_tool_hooks::HookFault;
 mod promote;
 mod refusal_causes;
@@ -297,6 +298,7 @@ pub struct Defects {
     pub session_class: Option<(&'static str, &'static str)>,
     /// (case name, fault) breaking one `on_spend_limit` rule on that case's sessions only.
     pub on_spend_limit: Option<(&'static str, &'static str)>,
+    pub spend_check_wait: Option<(&'static str, &'static str)>,
     /// Break one rule of the refused-send causes fixture.
     pub refusal_causes: Option<&'static str>,
     /// (case name, fault) breaking one `wait_for_account` rule on that case's sessions only.
@@ -931,6 +933,7 @@ struct World {
     pre_delivery_next: Mutex<BTreeMap<String, String>>,
     pre_step_refusals: Mutex<BTreeSet<String>>,
     spend_limits: Mutex<BTreeMap<String, on_spend_limit::ArmedLimit>>,
+    spend_checks: Mutex<BTreeMap<String, spend_check_wait::Fixture>>,
     wait_account: Mutex<wait_for_account::Fixture>,
     spend_limit_refuse_at_send: bool,
     tool_input_cap: Option<usize>,
@@ -2641,23 +2644,27 @@ impl Module {
                 attachments::add_parts(&mut body, record);
                 let attribution = record["attribution"].as_str().map(str::to_owned);
                 attribution::store(&mut body, attribution.as_deref(), &self.world.defects);
-                let ordinal = sess.push(body, &run_id, Vec::new());
-                sess.at_mut(ordinal).attribution = attribution;
-                sess.at_mut(ordinal).client_message_id =
-                    record["client_message_id"].as_str().map(str::to_owned);
-                sess.at_mut(ordinal).sender = record["sender"].as_str().map(str::to_owned);
-                sess.at_mut(ordinal).send_id = record["sender"].as_str().and_then(|_| {
-                    record["cause"]
-                        .as_str()
-                        .or_else(|| record["send_id"].as_str())
-                        .map(str::to_owned)
-                });
-                sess.at_mut(ordinal).marks =
-                    serde_json::from_value(record["message_marks"].clone()).unwrap_or_default();
-                if let Some(delivered) = record.get("delivered_as").filter(|d| !d.is_null()) {
-                    sess.at_mut(ordinal).delivered_as = Some(delivered.clone());
-                }
-                let row_id = sess.at_mut(ordinal).mid.clone();
+                let row_id = if record["hold_before_chat"] == true {
+                    String::new()
+                } else {
+                    let ordinal = sess.push(body, &run_id, Vec::new());
+                    sess.at_mut(ordinal).attribution = attribution;
+                    sess.at_mut(ordinal).client_message_id =
+                        record["client_message_id"].as_str().map(str::to_owned);
+                    sess.at_mut(ordinal).sender = record["sender"].as_str().map(str::to_owned);
+                    sess.at_mut(ordinal).send_id = record["sender"].as_str().and_then(|_| {
+                        record["cause"]
+                            .as_str()
+                            .or_else(|| record["send_id"].as_str())
+                            .map(str::to_owned)
+                    });
+                    sess.at_mut(ordinal).marks =
+                        serde_json::from_value(record["message_marks"].clone()).unwrap_or_default();
+                    if let Some(delivered) = record.get("delivered_as").filter(|d| !d.is_null()) {
+                        sess.at_mut(ordinal).delivered_as = Some(delivered.clone());
+                    }
+                    sess.at_mut(ordinal).mid.clone()
+                };
                 sess.sends.insert(
                     text("send_id"),
                     SendRec {
@@ -3061,7 +3068,11 @@ impl Module {
                 if let Some(run) = sess.run_mut(&text("run_id")) {
                     run.state = "paused".into();
                     run.reason = Some("spend_limit".into());
-                    run.spend_limit = Some(json!({"limit": record["limit"]}));
+                    run.spend_limit = Some(if let Some(card_id) = record.get("card_id") {
+                        json!({"limit": record["limit"], "card_id":card_id})
+                    } else {
+                        json!({"limit": record["limit"]})
+                    });
                 }
             }
             "yield_notice" => {
@@ -3482,6 +3493,9 @@ impl Module {
                     json!({"kind":"terminal", "run_id":run_id, "state":"cancelled"}),
                 );
             }
+            if !model_started && spend_check_wait::before_step(self, session, run_id, turn_index)? {
+                return Ok(());
+            }
             if !model_started
                 && on_spend_limit::before_model_step(self, session, run_id, turn_index)?
             {
@@ -3541,6 +3555,9 @@ impl Module {
                 return Ok(());
             }
             let received = self.world.model_calls.lock().unwrap().insert(model_key);
+            if received {
+                spend_check_wait::model_called(&self.world, session, turn_index);
+            }
             let frozen = sess
                 .run(run_id)
                 .and_then(|run| run.structured_output.clone());
@@ -4761,6 +4778,14 @@ impl Module {
         let run = sessions[session]
             .run(&send.run_id)
             .expect("a send's run exists");
+        if send.row_id.is_empty() && run.reason.as_deref() == Some("spend_check") {
+            return respond(
+                SendReply::new(send_states::PENDING)
+                    .with_submission_id(&run.run_id)
+                    .with_run_id(&run.run_id)
+                    .with_send_awaits(run.awaits.clone().unwrap()),
+            );
+        }
         // The defect answers a run that has ended as still active, on the
         // second retry only, so the first and second retries differ.
         let state_moved = self.world.defects.retry_state_moves_after_end
@@ -5835,7 +5860,8 @@ impl Module {
                     "structured_output": frozen,
                     "session_structured_output_jcs": session_structured_output_jcs,
                     "client_message_id": request.client_message_id(&self.world.groups).ok().flatten(),
-                    "on_spend_limit": request.on_spend_limit }),
+                    "on_spend_limit": request.on_spend_limit,
+                    "hold_before_chat": spend_check_wait::hold_before_chat(&self.world, session) }),
         )?;
         if let Some(old) = &interrupted {
             // The interrupting message is written; now the turn it
@@ -8337,6 +8363,7 @@ impl FakeSubject {
                     pre_delivery_next: Mutex::new(BTreeMap::new()),
                     pre_step_refusals: Mutex::new(BTreeSet::new()),
                     spend_limits: Mutex::new(BTreeMap::new()),
+                    spend_checks: Mutex::new(BTreeMap::new()),
                     wait_account: Mutex::new(wait_for_account::Fixture::default()),
                     spend_limit_refuse_at_send: self.spend_limit_refuse_at_send,
                     tool_input_cap: self.tool_input_cap,
@@ -8709,6 +8736,24 @@ impl LlmRunnerSubject for FakeSubject {
         }
         on_spend_limit::prepare(&self.world(), session, point, limit);
         Ok(true)
+    }
+
+    async fn prepare_spend_check_outage(
+        &self,
+        session: &str,
+        point: Option<cortexkit_role_llm_runner_conformance::SpendLimitPoint>,
+    ) -> Result<bool, HarnessError> {
+        spend_check_wait::configure(self, session, point)
+            .map_err(|Killed| HarnessError::new("fake killed while configuring spending outage"))?;
+        Ok(true)
+    }
+
+    async fn spend_check_activity(
+        &self,
+        session: &str,
+    ) -> Result<Option<cortexkit_role_llm_runner_conformance::SpendCheckActivity>, HarnessError>
+    {
+        Ok(Some(spend_check_wait::activity(&self.world(), session)))
     }
 
     async fn prepare_account_wait(
@@ -10507,6 +10552,9 @@ impl LlmRunnerSubject for FakeSubject {
                 })?;
                 module.deliver_idle(session).map_err(|Killed| {
                     HarnessError::new("module was killed while expiring queued sends")
+                })?;
+                spend_check_wait::tick(&module, session).map_err(|Killed| {
+                    HarnessError::new("module was killed at a spending check deadline")
                 })?;
             }
         }

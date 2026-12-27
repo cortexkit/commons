@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.94
+
+- **For runners:** declare `spend_check_wait` when you can wait for an unanswered spending check without reporting it as a spending limit. `spend_check` explains the wait; `spend_check_unavailable` ends a timed-out wait and lets callers retry.
+
 ## 0.10.93
 
 - A send that waits for an account (§9.35): another service level that the person picked is another question, too, and an

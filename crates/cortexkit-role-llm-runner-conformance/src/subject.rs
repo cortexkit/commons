@@ -246,6 +246,8 @@ pub enum Capability {
     /// The `wait_for_account` group: `session.send` with `wait_for_account`
     /// and `session.head` with `waiting_send` (llm-runner §9.35).
     WaitForAccount,
+    /// Runner-owned spending check waits (llm-runner §9.36).
+    SpendCheckWait,
     /// The `run_cause` group: `send_id` on the live `run_started` event,
     /// naming the send that started the run, absent only for a turn the
     /// host started with no send.
@@ -429,6 +431,7 @@ impl Capability {
         Self::OnSpendLimit,
         Self::Causes,
         Self::WaitForAccount,
+        Self::SpendCheckWait,
         Self::RunCause,
         Self::StepEvents,
         Self::RoutedAccounts,
@@ -542,6 +545,7 @@ impl Capability {
             Self::OnSpendLimit => groups::ON_SPEND_LIMIT,
             Self::Causes => groups::CAUSES,
             Self::WaitForAccount => groups::WAIT_FOR_ACCOUNT,
+            Self::SpendCheckWait => groups::SPEND_CHECK_WAIT,
             Self::RunCause => groups::RUN_CAUSE,
             Self::StepEvents => groups::STEP_EVENTS,
             Self::RoutedAccounts => groups::ROUTED_ACCOUNTS,
@@ -588,6 +592,17 @@ pub enum SpendLimitPoint {
     /// Not reached for the run's first model step or its tool calls, so that
     /// step's tool results are recorded; reached before its next model step.
     AfterToolResults,
+}
+
+/// Observations at the budget, routing and model boundaries, not inferred from
+/// the runner's management replies.
+#[derive(Clone, Debug, Default)]
+#[non_exhaustive]
+pub struct SpendCheckActivity {
+    pub spending_checks: usize,
+    pub cards_requested: usize,
+    /// The account and model of each actual model invocation, in call order.
+    pub model_targets: Vec<(String, String)>,
 }
 
 /// An account or model-admission state the adapter can put on a session for
@@ -2069,6 +2084,29 @@ pub trait LlmRunnerSubject: Harness {
         Ok(false)
     }
 
+    /// Make the real spending dependency stop answering from `point`, or
+    /// restore an allowing answer with `None`. Deliver dependency notifications
+    /// needed for the runner to recheck on its own. If a card is already open,
+    /// its next outcome check must also encounter the outage. Before the first
+    /// step, use a session that can wait before its words are stored in the chat
+    /// or handed to a host. Never replace the runner's management replies.
+    async fn prepare_spend_check_outage(
+        &self,
+        _session: &str,
+        _point: Option<SpendLimitPoint>,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Return independently recorded activity for this session, or `None` if
+    /// the adapter cannot expose the budget and model boundaries.
+    async fn spend_check_activity(
+        &self,
+        _session: &str,
+    ) -> Result<Option<SpendCheckActivity>, HarnessError> {
+        Ok(None)
+    }
+
     /// Put `session` into an account-admission state where a new turn for its
     /// current model cannot start for `cause` yet (or, for the three final
     /// causes of [`AccountWaitCause`], cannot start at all). Drive the
@@ -3269,7 +3307,8 @@ pub trait LlmRunnerSubject: Harness {
 
     /// Current Unix epoch milliseconds of the clock also governing delivery
     /// expiry. Paired with `advance_retention_clock` for deterministic retry
-    /// deadline checks; `None` makes those checks inapplicable.
+    /// deadline checks; `None` makes those checks inapplicable. To exercise a
+    /// spending-check deadline, both hooks must also drive its wait clock.
     fn delivery_clock_now_ms(&self) -> Option<u64> {
         None
     }

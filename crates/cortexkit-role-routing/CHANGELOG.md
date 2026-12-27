@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.18
+
+- **For routers:** return the untimed `spend_check_unavailable` error only on routes that name `spend-check-wait/v1`. It records no admission or continuation answer, so those callers can ask again with the same id.
+
 ## 0.10.17
 
 - Contract only, **for routers** (§9.1): in a limit that the router passes on, `held_nanos` goes only to

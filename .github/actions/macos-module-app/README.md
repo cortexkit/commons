@@ -143,7 +143,8 @@ A build has the outputs `app`, `archive`, `checksum` and `notarized`.
 
 [modules.json](modules.json) is the only place for them. macOS stores a person's
 answer under the app's identifier, and may show the name and sentence of any
-program that has it. So modules share an identifier only when they need the same
+program that has it. The identifier `io.cortexkit.code-tools` is older than the
+name beside it and stays, because a new one would ask everybody again. So modules share an identifier only when they need the same
 thing, and then they share one entry with one name and one set of sentences.
 
 The step checks the table at each use. Names have only letters and spaces. No two
@@ -153,8 +154,8 @@ name nor the word "agent", because customers know neither.
 Connected Devices also has `bonjour-services`. Apple asks an app to name the
 services that it offers or looks for on the local network.
 
-**Code Tools has a sentence for every kind of data**, because the commands that
-a Fonso (an AI agent in CortexKit) runs count as Code Tools, and macOS ends a
+**Agent Foundational Toolkit has a sentence for every kind of data**, because the
+commands that a Fonso (an AI agent in CortexKit) runs count as that app, and macOS ends a
 program that touches, say, the microphone without a sentence. The list was made on 24 December 2026 on macOS 27.3.1. Apple's
 Terminal.app can't serve as a pattern: it has no such sentences there. The names
 come from macOS's own permission service. To redo the list on a newer macOS:

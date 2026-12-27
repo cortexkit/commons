@@ -360,6 +360,8 @@ struct State {
     reports: HashMap<(String, Option<String>), (ReportRequest, ReportAnswer)>,
     /// (runner, admission id) to its first body and answer.
     admissions: HashMap<(String, String), (AccountForRequest, AccountForAnswer)>,
+    spend_check_away: bool,
+    spend_check_cached_errors: BTreeSet<(String, String)>,
     started_admissions: BTreeSet<(String, String)>,
     finished_admissions: BTreeSet<(String, String)>,
     /// Admissions that `route.account_release` ended before they started.
@@ -1030,7 +1032,38 @@ impl RoutingSubject for FakeSubject {
             task_ref_control: self.task_ref_control,
             relative_iq: self.relative_iq,
             stamp: stamp.clone(),
+            spend_check_wait_consumer: false,
         })
+    }
+
+    async fn route_with_consumer_capabilities(
+        &self,
+        stamp: &RouteStamp,
+        capabilities: &[&str],
+    ) -> Result<Option<FakeRoute>, String> {
+        let mut route = self.route(stamp).await?;
+        route.spend_check_wait_consumer = capabilities
+            .contains(&cortexkit_role_routing_conformance::wire::SPEND_CHECK_WAIT_CONSUMER);
+        Ok(Some(route))
+    }
+
+    async fn configure_spend_check_outage(&self, away: bool) -> Result<bool, String> {
+        self.state.lock().unwrap().spend_check_away = away;
+        Ok(true)
+    }
+
+    async fn spend_check_effects(
+        &self,
+    ) -> Result<Option<cortexkit_role_routing_conformance::SpendCheckEffects>, String> {
+        let state = self.state.lock().unwrap();
+        Ok(Some(
+            cortexkit_role_routing_conformance::SpendCheckEffects::new(
+                state.decisions.len(),
+                state.concurrency_reservations.len() + state.conversations.len(),
+                state.admissions.len() + state.spend_check_cached_errors.len(),
+                state.continue_answers.len(),
+            ),
+        ))
     }
 }
 
@@ -1058,6 +1091,7 @@ pub struct FakeRoute {
     task_ref_control: bool,
     relative_iq: bool,
     stamp: RouteStamp,
+    spend_check_wait_consumer: bool,
 }
 
 #[async_trait]
@@ -1117,10 +1151,18 @@ impl RoutingRoute for FakeRoute {
             Ok(answer) => {
                 Reply::Response(String::from_utf8(wire::reply_body(&answer).unwrap()).unwrap())
             }
-            Err(refusal) => Reply::Error(
-                ErrorBody::new(refusal.code.as_str(), refusal.message)
-                    .with_detail(Value::Object(refusal.detail)),
-            ),
+            Err(refusal) => {
+                let error = ErrorBody::new(refusal.code.as_str(), refusal.message);
+                Reply::Error(
+                    if refusal.code == RefusalCode::SpendCheckUnavailable
+                        && !self.fault("spend_check_adds_detail")
+                    {
+                        error
+                    } else {
+                        error.with_detail(Value::Object(refusal.detail))
+                    },
+                )
+            }
         })
     }
 }
@@ -1151,6 +1193,19 @@ fn meets(requirements: &Requirements, model: &CatalogModel, iq_ceiling: u8) -> b
 }
 
 impl FakeRoute {
+    fn spend_check_unavailable(&self, state: &State, provider: &str) -> bool {
+        state.spend_check_away
+            && provider == cortexkit_role_routing_conformance::fixture::PRICED_PROVIDER
+            && (self.spend_check_wait_consumer || self.fault("spend_check_refuses_legacy"))
+    }
+
+    fn spend_check_refusal() -> Refusal {
+        Refusal::new(
+            RefusalCode::SpendCheckUnavailable,
+            "Spending limits cannot be checked right now.",
+        )
+    }
+
     fn principal(&self) -> &str {
         &self.stamp.principal
     }
@@ -2560,6 +2615,19 @@ impl FakeRoute {
                 refusal
             })?;
         let key = (self.principal().to_owned(), request.admission_id.clone());
+        if self.spend_check_unavailable(state, &request.provider) {
+            if self.fault("spend_check_records_admission") {
+                state.spend_check_cached_errors.insert(key);
+            } else if self.fault("spend_check_places_admission") {
+                state
+                    .concurrency_reservations
+                    .insert(key, ("account-1".into(), now_ms() + 60_000));
+            }
+            return Err(Self::spend_check_refusal());
+        }
+        if state.spend_check_cached_errors.contains(&key) {
+            return Err(Self::spend_check_refusal());
+        }
         if let Some((first, answer)) = state.admissions.get(&key) {
             let mut compared = request.clone();
             if defects.ignores_pool_body {

@@ -132,9 +132,10 @@ pub(super) fn before_model_step(
         module.commit(session, record)?;
         return Ok(true);
     }
-    module.commit(
-        session,
-        json!({"kind": "spend_limit_pause", "run_id": run_id, "limit": limit}),
-    )?;
+    let mut record = json!({"kind": "spend_limit_pause", "run_id": run_id, "limit": limit});
+    if session.starts_with("cf-spend_check_wait_keeps_limit_pause-") {
+        record["card_id"] = json!("example-spending-card");
+    }
+    module.commit(session, record)?;
     Ok(true)
 }

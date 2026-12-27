@@ -1,0 +1,41 @@
+{
+  "describe": {
+    "majors": [{
+      "version": "llm-runner/v1",
+      "ops": ["role.describe", "session.baseline", "run.status", "session.head", "session.send", "session.send_status", "send.status"],
+      "stability": "alpha"
+    }],
+    "implementation_version": "0.10.94",
+    "capabilities": ["spend_check_wait"],
+    "session_capabilities_from": "baseline"
+  },
+  "paused": {
+    "state": "paused", "reason": "spend_check",
+    "awaits": {"party":"runner","reason":"spend_check","since_ms":1900000000000}
+  },
+  "paused_with_refuse": {
+    "state": "paused", "reason": "spend_check", "deadline_ms": 1900000060000,
+    "awaits": {"party":"runner","reason":"spend_check","since_ms":1900000000000,"deadline_ms":1900000060000}
+  },
+  "pending_send": {
+    "state": "pending", "submission_id": "example-send",
+    "send_awaits": {"party":"runner","reason":"spend_check","since_ms":1900000000000,"deadline_ms":1900000060000}
+  },
+  "send_status": {
+    "state": "not_delivered", "run_id": "example-unsent-run", "reason": "spend_check_unavailable"
+  },
+  "run_result": {
+    "run_id": "example-unsent-run", "state": "error",
+    "error": {"class":"transient","message":"Spending limits cannot be checked right now.","provider_code":"spend_check_unavailable"},
+    "awaits": {"party":"caller","since_ms":1900000060000}
+  },
+  "head": {
+    "last_ordinal": 8, "first_ordinal": 1, "history_version": 1,
+    "last_run_state": {
+      "run_id":"example-paused-run","state":"paused","reason":"spend_check",
+      "awaits":{"party":"runner","reason":"spend_check","since_ms":1900000000000}
+    },
+    "updated_at": 1900000001000, "incarnation": "example-log"
+  },
+  "fork_refusal": {"code":"spend_check_unavailable","message":"Spending limits cannot be checked right now."}
+}

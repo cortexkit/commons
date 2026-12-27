@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.21
+
+- **For spenders and owners:** use the `limits` word on `allow` verdicts to keep set limits in effect during an outage. Spenders can use the shared catalog and last-word helper and retry bounds; old `allow` replies are unchanged.
+
 ## 0.1.20
 
 - Contract only. **For the owner:** an extension of a hold reserves its whole new estimate, also when

@@ -1,7 +1,7 @@
 //! Refusal codes, the refusal body, and each code's detail.
 //!
 //! A refusal is an `ERROR` frame whose body is `{code, message, detail}`
-//! ([`Refusal`]). `detail` is always an object; every refusal field other
+//! ([`Refusal`]). `detail`, when present, is an object; every refusal field other
 //! than `code` and `message` lives inside it. Codes are an open set
 //! ([`RefusalCode`]): a code this crate does not name decodes as
 //! [`RefusalCode::Other`], and a reader treats it as a refusal that is not
@@ -15,7 +15,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-pub use cortexkit_role_budget::SPEND_LIMIT_REACHED;
+pub use cortexkit_role_budget::{SPEND_CHECK_UNAVAILABLE, SPEND_LIMIT_REACHED};
 
 open_set! {
     /// A refusal code. The contract's refusal table lists which op answers
@@ -68,6 +68,8 @@ open_set! {
         AccountPoolExhausted => "account_pool_exhausted",
         /// A limit the person set, not account quota; `detail {limit, card_id?}`.
         SpendLimitReached => "spend_limit_reached",
+        /// A spending check did not answer. Transient, untimed, and without detail.
+        SpendCheckUnavailable => "spend_check_unavailable",
         /// `route.account_for`: the accounts left are held in reserve.
         AccountPoolReserveLimited => "account_pool_reserve_limited",
         /// `route.account_for`: account selection is off on this router for
@@ -198,14 +200,29 @@ pub enum AccountUnservableReason {
 pub const MAX_UNSERVABLE_CREDENTIAL_IDS: usize = 64;
 
 /// A refusal body: `{code, message, detail}`.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 pub struct Refusal {
     pub code: RefusalCode,
     pub message: String,
-    /// Always an object on the wire. A body that sends `null` or leaves it
-    /// out decodes as an empty object.
+    /// An object on the wire, omitted for `spend_check_unavailable`.
+    /// A body that sends `null` or leaves it out decodes as an empty object.
     #[serde(default, deserialize_with = "null_as_empty")]
     pub detail: Map<String, Value>,
+}
+
+impl Serialize for Refusal {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+
+        let with_detail = self.code != RefusalCode::SpendCheckUnavailable;
+        let mut body = serializer.serialize_struct("Refusal", if with_detail { 3 } else { 2 })?;
+        body.serialize_field("code", &self.code)?;
+        body.serialize_field("message", &self.message)?;
+        if with_detail {
+            body.serialize_field("detail", &self.detail)?;
+        }
+        body.end()
+    }
 }
 
 fn null_as_empty<'de, D: Deserializer<'de>>(

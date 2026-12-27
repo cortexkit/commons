@@ -509,6 +509,8 @@ pub mod capabilities {
     /// yet and sends it once an account can (CONTRACT §9.35). Serves
     /// `session.send` and `session.head` and adds no other op.
     pub const WAIT_FOR_ACCOUNT: &str = "wait_for_account";
+    /// Spending checks that cannot be answered are reported as runner-owned waits (§9.36).
+    pub const SPEND_CHECK_WAIT: &str = "spend_check_wait";
     /// Durable, lower-only session input-token budgets on `session.send`.
     pub const INPUT_TOKEN_CAP: &str = "input_token_cap";
     /// Positive model-response limit in `stop_when.max_steps`.
@@ -736,6 +738,16 @@ pub mod capabilities {
         (SESSION_CLASS, &[ops::SESSION_SEND]),
         (SESSION_HOLD, &[ops::SESSION_HOLD]),
         (WAIT_FOR_ACCOUNT, &[ops::SESSION_SEND, ops::SESSION_HEAD]),
+        (
+            SPEND_CHECK_WAIT,
+            &[
+                ops::RUN_STATUS,
+                ops::SESSION_HEAD,
+                ops::SESSION_SEND,
+                ops::SESSION_SEND_STATUS,
+                ops::SEND_STATUS,
+            ],
+        ),
         (PLAN_VIEW, &[ops::SESSION_PLAN_VIEW]),
         (TURN_END_WORD, &[ops::SESSION_SEND, ops::SESSION_PLAN_VIEW]),
         (RUN_CAUSE, &[ops::SESSION_SUBSCRIBE]),

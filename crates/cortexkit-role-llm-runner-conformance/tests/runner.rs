@@ -18,6 +18,7 @@ mod reply_method;
 mod rich_ui_fixture;
 mod session_class;
 mod session_hold;
+mod spend_check_wait;
 mod tool_result_program_data_native;
 mod turn_end_stamp;
 mod turn_end_word;

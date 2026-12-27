@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.23
+
+- **For routers:** checks that `spend_check_unavailable` is opt-in and does not decide the question, using `cortexkit-role-routing` 0.10.18.
+
 ## 0.12.22
 
 - Built with `cortexkit-role-routing` 0.10.17. Checks are unchanged.

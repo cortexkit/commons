@@ -10,7 +10,6 @@ use cortexkit_windows_program_info::module_name;
 /// once per app, so modules that need the same one share an app. Windows shows each
 /// program by itself.
 const SHARED_ON_MACOS: &[(&str, &str)] = &[
-    ("aft", "Code Tools"),
     ("basal", "CortexKit"),
     ("engram", "CortexKit"),
     ("entorhinal", "CortexKit"),
@@ -18,7 +17,7 @@ const SHARED_ON_MACOS: &[(&str, &str)] = &[
     ("motor", "CortexKit"),
     ("occipital", "CortexKit"),
     ("prefrontal", "CortexKit"),
-    ("thalamus-harness", "Code Tools"),
+    ("thalamus-harness", "Agent Foundational Toolkit"),
 ];
 
 /// These have a macOS app but no name here. The adapter runs once for each local MCP
