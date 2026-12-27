@@ -3,6 +3,8 @@
 ## 0.19.104
 
 - Takes `cortexkit-role-llm-runner` 0.10.99.
+- The hold checks allow structured causes on a held send and allow time for an account wait to appear after the hold is lifted.
+- A send without `wait_for_account` may be refused or start a paused run. The kit checks that the paused run is not shown as a waiting send and delivers the prompt once when the account becomes free.
 
 ## 0.19.103
 

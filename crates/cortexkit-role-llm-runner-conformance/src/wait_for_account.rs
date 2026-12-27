@@ -36,7 +36,7 @@ use crate::{
     subject::{
         AccountWaitCause, Capability, LlmRunnerSubject, Script, ScriptedTurn, NO_MODEL_HOLD,
     },
-    RunnerRoute,
+    Reply, RunnerRoute,
 };
 
 const PENDING_AWAIT: &str = "wait_for_account_pending_awaits";
@@ -658,6 +658,95 @@ async fn repeat_keeps_first<S: LlmRunnerSubject<Route: RunnerRoute>>(
     Ok(Ending::Passed)
 }
 
+// Some runners start a run without the member and pause it instead of refusing the send.
+async fn accepted_without_member<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    session: &Session<S::Route>,
+    prompt: &str,
+    send_id: &str,
+    params: &Value,
+    mut run_id: Option<String>,
+) -> Result<Ending, String> {
+    let route = &session.route;
+    let mut wait_reads = 0;
+    for _ in 0..MAX_POLLS {
+        if run_id.is_none() {
+            run_id = status_of_params(case, route, send_id, params).await?.run_id;
+        }
+        if let Some(id) = &run_id {
+            let result = run_result(route, id).await?;
+            if result.run_state().is_terminal() {
+                return Err(format!(
+                    "run {id} ended while the account was limited: {result:?}"
+                ));
+            }
+            if result.awaits.is_some() {
+                wait_reads += 1;
+            } else if wait_reads > 0 {
+                return Err(format!(
+                    "run {id} lost awaits while the account was limited"
+                ));
+            }
+        }
+        if head(route)
+            .await?
+            .waiting_send
+            .is_some_and(|waiting| waiting.send_id == send_id)
+        {
+            return Err(format!(
+                "accepted send {send_id} appeared in session.head.waiting_send"
+            ));
+        }
+        // Keep watching after the pause becomes visible so a run cannot end immediately after it.
+        if wait_reads == 8 {
+            break;
+        }
+        case.subject.pause().await;
+    }
+    let Some(run_id) = run_id else {
+        return Err(format!("accepted send {send_id} did not get a run_id"));
+    };
+    if wait_reads < 8 {
+        return Err(format!(
+            "run {run_id} did not report a lasting wait with awaits while the account was limited"
+        ));
+    }
+    if !release(case, &session.name).await? {
+        return Ok(inapplicable("release_account_wait"));
+    }
+
+    for _ in 0..MAX_POLLS {
+        let result = run_result(route, &run_id).await?;
+        if result.run_state().is_terminal() && result.run_state() != RunState::Completed {
+            return Err(format!(
+                "run {run_id} did not complete after release: {result:?}"
+            ));
+        }
+        let count = prompt_count(route, prompt).await?;
+        if count > 1 {
+            return Err(format!(
+                "send {send_id} wrote its prompt {count} times after release"
+            ));
+        }
+        if result.run_state() == RunState::Completed && count == 1 {
+            for _ in 0..3 {
+                case.subject.pause().await;
+            }
+            let after_count = prompt_count(route, prompt).await?;
+            if after_count != 1 {
+                return Err(format!(
+                    "send {send_id} wrote its prompt {after_count} times after release"
+                ));
+            }
+            return Ok(Ending::Passed);
+        }
+        case.subject.pause().await;
+    }
+    Err(format!(
+        "run {run_id} did not complete with one transcript prompt after release"
+    ))
+}
+
 // 5. A send refused without the member is accepted when repeated with it.
 async fn repeat_after_refusal<S: LlmRunnerSubject<Route: RunnerRoute>>(
     case: &Case<'_, S>,
@@ -672,10 +761,21 @@ async fn repeat_after_refusal<S: LlmRunnerSubject<Route: RunnerRoute>>(
     let send_id = case.mint.next("refused-then-wait-send");
     let without_params = params_with_wait(case, &session, &prompt, &send_id, false);
 
-    let refused = expect_error(
-        "first send without wait_for_account over account limit",
-        call(&session.route, ops::SESSION_SEND, without_params).await?,
-    )?;
+    let refused = match call(&session.route, ops::SESSION_SEND, without_params.clone()).await? {
+        Reply::Error(error) => error,
+        Reply::Response(body) => {
+            let accepted: SendReply = decode(ops::SESSION_SEND, body)?;
+            return accepted_without_member(
+                case,
+                &session,
+                &prompt,
+                &send_id,
+                &without_params,
+                accepted.run_id,
+            )
+            .await;
+        }
+    };
     expect_code("first send without member", &refused, &code)?;
     if !errors::is_wait(&refused.code) {
         return Err(format!(
@@ -936,7 +1036,7 @@ async fn assert_prompt_order<R: RunnerRoute>(
     }
 }
 
-// 7. Without the member the refusal is as before.
+// 7. Without the member the runner keeps its ordinary behavior at the limit.
 async fn absent_refuses<S: LlmRunnerSubject<Route: RunnerRoute>>(
     case: &Case<'_, S>,
     name: &str,
@@ -952,7 +1052,21 @@ async fn absent_refuses<S: LlmRunnerSubject<Route: RunnerRoute>>(
     let params = params_with_wait(case, &session, &prompt, &send_id, false);
 
     let what = "session.send without wait_for_account while account limit holds";
-    let error = expect_error(what, call(&session.route, ops::SESSION_SEND, params).await?)?;
+    let error = match call(&session.route, ops::SESSION_SEND, params.clone()).await? {
+        Reply::Error(error) => error,
+        Reply::Response(body) => {
+            let accepted: SendReply = decode(ops::SESSION_SEND, body)?;
+            return accepted_without_member(
+                case,
+                &session,
+                &prompt,
+                &send_id,
+                &params,
+                accepted.run_id,
+            )
+            .await;
+        }
+    };
     expect_code(what, &error, &code)?;
     if !errors::is_wait(&error.code) {
         return Err(format!(
@@ -1490,12 +1604,25 @@ async fn session_hold_case<S: LlmRunnerSubject<Route: RunnerRoute>>(
             return Err("session.head shows waiting_send while the chat is on hold (§9.35)".into());
         }
         hold_session(&session.route, SessionHoldRequest::new(false, rev)).await?;
-        let waiting = head(&session.route)
-            .await?
-            .waiting_send
-            .filter(|waiting| waiting.send_id == send_id)
+        // A send accepted during the hold may not ask for an account until after it.
+        let mut observed_since = None;
+        for _ in 0..MAX_POLLS {
+            if let Some(waiting) = head(&session.route)
+                .await?
+                .waiting_send
+                .filter(|waiting| waiting.send_id == send_id)
+            {
+                observed_since = Some(waiting.since_ms);
+                break;
+            }
+            case.subject.pause().await;
+        }
+        let observed_since = observed_since
             .ok_or("waiting_send didn't come back after the hold although no account is free")?;
-        if since.replace(waiting.since_ms).unwrap_or(waiting.since_ms) != waiting.since_ms {
+        if since
+            .replace(observed_since)
+            .is_some_and(|previous| previous != observed_since)
+        {
             return Err("a hold changed waiting_send.since_ms (§9.35)".into());
         }
         hold_session(&session.route, SessionHoldRequest::new(true, rev + 1)).await?;

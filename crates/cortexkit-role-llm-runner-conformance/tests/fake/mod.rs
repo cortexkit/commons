@@ -4123,6 +4123,9 @@ impl Module {
                 return Ok(());
             }
             follows_folder::record_run(&self.world, session, &run_id, workdir);
+            if wait_for_account::pause_plain_run(self, session, &run_id, queued)? {
+                return Ok(());
+            }
             if self.world.pre_step_refusals.lock().unwrap().remove(session) {
                 self.commit(session, json!({"kind": "terminal", "run_id": run_id, "state": "error", "reason": "provider_error", "error": session_hold::start_error()}))?;
             } else {
@@ -6166,10 +6169,10 @@ impl Module {
         answer: OrderedAnswer,
     ) -> Reply {
         let defects = &self.world.defects;
-        if let Some(reply) = session_hold::queued_answer(sess, queued, defects) {
+        if let Some(reply) = session_hold::queued_answer(&self.world, sess, queued) {
             return reply;
         }
-        if let Some(reply) = wait_for_account::queued_answer(&self.world, sess, queued) {
+        if let Some(reply) = wait_for_account::queued_answer(&self.world, sess, queued, answer) {
             return reply;
         }
         if let Some(reply) = follows_folder::queued_answer(&self.world, session, queued) {
@@ -7205,6 +7208,7 @@ impl Module {
                 1,
             ));
         }
+        wait_for_account::plain_run_result(&self.world, session, run, &mut result);
         if let Some(detail) = &run.detail {
             result = result.with_detail(serde_json::from_value(detail.clone()).unwrap());
         }

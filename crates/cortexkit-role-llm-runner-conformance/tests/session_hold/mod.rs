@@ -9,7 +9,7 @@ const CASES: &[&str] = &[
     "start_refused",
 ];
 
-async fn exercise(fault: Option<&'static str>) -> SuiteReport {
+async fn exercise(fault: Option<&'static str>, causes: bool) -> SuiteReport {
     let mut subject = FakeSubject::new(Defects {
         session_hold: fault,
         ..Defects::default()
@@ -22,6 +22,9 @@ async fn exercise(fault: Option<&'static str>) -> SuiteReport {
         Capability::Steer,
         Capability::TranscriptReads,
     ]);
+    if causes {
+        subject.capabilities.insert(Capability::Causes);
+    }
     let dir = tempfile::tempdir().unwrap();
     run_suite_with(
         &subject,
@@ -34,15 +37,24 @@ async fn exercise(fault: Option<&'static str>) -> SuiteReport {
 
 #[tokio::test]
 async fn session_hold_and_start_refusal_cases_pass() {
-    let report = exercise(Some("none")).await;
+    let report = exercise(Some("none"), false).await;
     for name in CASES {
         assert_feature_passed(&report, name);
     }
-    let report = exercise(None).await;
+    let report = exercise(None, false).await;
     assert!(matches!(
         report.outcome("start_refused"),
         Some(CaseOutcome::Inapplicable { .. })
     ));
+    assert_none_failed_but(&report, &[]);
+}
+
+#[tokio::test]
+async fn session_hold_cases_accept_structured_causes_on_held_sends() {
+    let report = exercise(Some("none"), true).await;
+    for name in CASES {
+        assert_feature_passed(&report, name);
+    }
     assert_none_failed_but(&report, &[]);
 }
 
@@ -81,7 +93,7 @@ async fn session_hold_and_start_refusal_defects_fail_only_the_named_case() {
             "must be not_delivered with start_refused",
         ),
     ] {
-        let report = exercise(Some(fault)).await;
+        let report = exercise(Some(fault), false).await;
         assert!(
             failed(&report, case).contains(message),
             "{fault}: {}",

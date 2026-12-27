@@ -70,10 +70,12 @@ async fn models<S: LlmRunnerSubject>(subject: &S, session: &str) -> Result<usize
 fn require_sleep(reply: &SendReply, reason: RunReason) -> Result<(), String> {
     if reply.state == states::PENDING
         && reply.delivered.is_none()
-        && reply
-            .send_awaits
-            .as_ref()
-            .is_some_and(|wait| *wait == RunAwaits::session_hold(wait.since_ms, Some(reason)))
+        && reply.send_awaits.as_ref().is_some_and(|wait| {
+            let mut expected = RunAwaits::session_hold(wait.since_ms, Some(reason));
+            // Causes explain the wait without changing its state.
+            expected.causes.clone_from(&wait.causes);
+            *wait == expected
+        })
     {
         Ok(())
     } else {

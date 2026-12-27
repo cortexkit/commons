@@ -28,6 +28,7 @@ pub(super) struct Fixture {
     armed: BTreeMap<String, Armed>,
     refused_keys: BTreeSet<String>,
     double_fired: BTreeSet<String>,
+    head_reads_after_hold: BTreeMap<(String, u64), usize>,
 }
 
 pub(super) fn fault(world: &World, session: &str) -> Option<&'static str> {
@@ -39,6 +40,10 @@ pub(super) fn fault(world: &World, session: &str) -> Option<&'static str> {
 
 fn active(world: &World, session: &str) -> bool {
     world.serves(groups::WAIT_FOR_ACCOUNT) && session.starts_with("cf-wait_for_account")
+}
+
+fn starts_plain_runs(world: &World, session: &str) -> bool {
+    fault(world, session).is_some_and(|variant| variant.starts_with("plain_run_"))
 }
 
 /// Plain queue sends on this case's sessions go through the durable idle
@@ -99,8 +104,15 @@ fn account_awaits(world: &World, session: &str, queued: &Queued) -> Option<RunAw
     if fault(world, session) == Some("omits_awaits") {
         return None;
     }
-    let since = queued.wait_since_ms;
-    let mut wait = match armed.cause {
+    let mut wait = account_wait(armed.cause, queued.wait_since_ms)?;
+    if fault(world, session) == Some("drops_next_ms") {
+        wait.next_ms = None;
+    }
+    Some(wait)
+}
+
+fn account_wait(cause: AccountWaitCause, since: u64) -> Option<RunAwaits> {
+    let wait = match cause {
         AccountWaitCause::AccountLimit { next_ms } => {
             let mut w = RunAwaits::new(AwaitParty::Runner, since);
             w.reason = Some(RunReason::AccountLimit);
@@ -135,9 +147,6 @@ fn account_awaits(world: &World, session: &str, queued: &Queued) -> Option<RunAw
         | AccountWaitCause::RoutingFinal => return None,
         _ => return None,
     };
-    if fault(world, session) == Some("drops_next_ms") {
-        wait.next_ms = None;
-    }
     Some(wait)
 }
 
@@ -148,18 +157,33 @@ fn current_send_awaits(world: &World, sess: &Sess, queued: &Queued) -> Option<Ru
     if queued.state != "pending" {
         return None;
     }
-    if let Some((hold, since_ms)) = sess.turn_hold.as_ref().filter(|(hold, _)| hold.on) {
-        return Some(RunAwaits::session_hold(
-            *since_ms,
-            hold.reason.clone().map(RunReason::from),
-        ));
-    }
-    account_awaits(world, &sess.name, queued)
+    session_hold::held_awaits(world, sess).or_else(|| account_awaits(world, &sess.name, queued))
 }
 
-pub(super) fn queued_answer(world: &World, sess: &Sess, queued: &Queued) -> Option<Reply> {
+pub(super) fn queued_answer(
+    world: &World,
+    sess: &Sess,
+    queued: &Queued,
+    answer: OrderedAnswer,
+) -> Option<Reply> {
     if !active(world, &sess.name) {
         return None;
+    }
+    if starts_plain_runs(world, &sess.name) {
+        if let Some(run) = queued.delivery.as_ref().and_then(|d| sess.run(&d.run_id)) {
+            if run.state == "paused" {
+                if answer == OrderedAnswer::First
+                    && fault(world, &sess.name) == Some("plain_run_id_on_status")
+                {
+                    return Some(respond(
+                        SendReply::new(send_states::PENDING).with_submission_id(&queued.send_id),
+                    ));
+                }
+                return Some(respond(
+                    SendReply::new(send_states::PAUSED).with_run_id(&run.run_id),
+                ));
+            }
+        }
     }
     if queued.state == "not_delivered" {
         let reason = queued
@@ -195,6 +219,18 @@ pub(super) fn with_waiting_send(world: &World, sess: &Sess, mut head: HeadMeta) 
     if on_hold && fault != Some("head_shows_during_hold") {
         return head;
     }
+    if fault == Some("plain_run_shows_in_head") {
+        if let Some((queued, wait)) = sess.ordered.values().find_map(|queued| {
+            let run = sess.run(&queued.delivery.as_ref()?.run_id)?;
+            (run.state == "paused").then_some((queued, run.awaits.as_ref()?))
+        }) {
+            return head.with_waiting_send(WaitingSend::new(
+                queued.send_id.clone(),
+                queued.wait_since_ms,
+                wait.clone(),
+            ));
+        }
+    }
     let keep_delivered = active(world, session) && fault == Some("head_keeps_after_run");
     let candidates: Vec<&Queued> = sess
         .queue
@@ -217,6 +253,19 @@ pub(super) fn with_waiting_send(world: &World, sess: &Sess, mut head: HeadMeta) 
         candidates.first().copied()
     };
     if let Some(queued) = chosen {
+        if fault == Some("head_delayed_after_hold") {
+            if let Some((hold, _)) = &sess.turn_hold {
+                let mut fixture = world.wait_account.lock().unwrap();
+                let reads = fixture
+                    .head_reads_after_hold
+                    .entry((session.clone(), hold.rev))
+                    .or_default();
+                *reads += 1;
+                if *reads <= 3 {
+                    return head;
+                }
+            }
+        }
         let awaits = current_send_awaits(world, sess, queued).unwrap_or_else(|| {
             let mut fallback = RunAwaits::new(AwaitParty::Runner, queued.wait_since_ms);
             fallback.reason = Some(RunReason::AccountLimit);
@@ -342,12 +391,12 @@ pub(super) fn admit_new_ordered(
     }
     // A later send without the member behind an already-waiting send is not
     // refused for the account while it waits there. Without anything ahead
-    // its own turn is due now and is refused as without the group.
+    // its own turn is due now; a runner can refuse it or start a paused run.
     let behind_waiting = has_pending_turn_ahead(sess);
     if behind_waiting && fault != Some("refuse_later_plain") {
         return Ok(None);
     }
-    if fault == Some("absent_accepts_pending") {
+    if fault == Some("absent_accepts_pending") || starts_plain_runs(world, session) {
         return Ok(None);
     }
     let code = if fault == Some("absent_wrong_refusal_code") {
@@ -500,6 +549,9 @@ pub(super) fn idle_start_gate(module: &Module, session: &str, queued: &Queued) -
         }
         return Gate::Hold;
     }
+    if starts_plain_runs(world, session) {
+        return Gate::Proceed;
+    }
     Gate::Refuse {
         reason: REASON_ROUTING_REFUSED,
         error: run_error_value(armed.cause, &armed.code),
@@ -541,11 +593,50 @@ pub(super) fn commit_refused_start(
     )
 }
 
-/// Fault only: after the first run of a `wait_for_account` send finishes when
-/// the account comes free, drive one extra duplicate run of the same words.
+/// A runner that starts turns immediately can pause a plain send at its first step.
+pub(super) fn pause_plain_run(
+    module: &Module,
+    session: &str,
+    run_id: &str,
+    queued: &Queued,
+) -> Result<bool, Killed> {
+    if wants_member(queued) || !starts_plain_runs(&module.world, session) {
+        return Ok(false);
+    }
+    let armed = armed_wait(&module.world.wait_account.lock().unwrap(), session);
+    let Some(wait) = armed.and_then(|armed| account_wait(armed.cause, queued.wait_since_ms)) else {
+        return Ok(false);
+    };
+    module.commit(session, json!({
+        "kind": "routing_pause", "run_id": run_id, "state": "paused", "reason": "account_limit", "awaits": wait,
+    }))?;
+    Ok(true)
+}
+
+pub(super) fn plain_run_result(world: &World, session: &str, run: &RunRec, result: &mut RunResult) {
+    if run.state != "paused" || !starts_plain_runs(world, session) {
+        return;
+    }
+    let variant = fault(world, session);
+    if variant != Some("plain_run_omits_awaits") {
+        result.awaits.clone_from(&run.awaits);
+    }
+    if variant == Some("plain_run_ends_early") {
+        // Change only the reported state so the terminal check is tested independently.
+        result.state = "cancelled".into();
+    }
+}
+
+/// Fault only: after the first run finishes when the account comes free,
+/// drive one extra duplicate run of the same words.
 pub(super) fn after_idle_drive(module: &Module, session: &str, id: &str) -> Result<(), Killed> {
     let world = &module.world;
-    if !active(world, session) || fault(world, session) != Some("sends_twice_when_free") {
+    if !active(world, session)
+        || !matches!(
+            fault(world, session),
+            Some("sends_twice_when_free" | "plain_run_sends_twice")
+        )
+    {
         return Ok(());
     }
     let key = format!("{session} {id}");
@@ -592,6 +683,23 @@ fn apply_state_to_modules(subject: &FakeSubject, session: &str) -> Result<(), Ki
             .armed
             .get(session)
             .cloned();
+        if armed.is_none() && starts_plain_runs(&module.world, session) {
+            for (id, queued) in &sess.ordered {
+                if let Some(run) = queued.delivery.as_ref().and_then(|d| sess.run(&d.run_id)) {
+                    if run.state == "paused" {
+                        let run_id = &run.run_id;
+                        module.commit(
+                            session,
+                            json!({
+                                "kind": "routing_resume", "run_id": run_id, "state": "active",
+                            }),
+                        )?;
+                        module.drive(session, run_id)?;
+                        after_idle_drive(&module, session, id)?;
+                    }
+                }
+            }
+        }
         if let Some(armed) = armed.filter(|armed| !armed.cause.can_wait()) {
             if fault(&module.world, session) != Some("never_ends_on_change") {
                 let ids: Vec<(String, Queued)> = sess

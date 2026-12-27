@@ -68,17 +68,23 @@ pub(super) fn start_error() -> RunError {
     )
 }
 
-pub(super) fn queued_answer(sess: &Sess, queued: &Queued, defects: &Defects) -> Option<Reply> {
+pub(super) fn held_awaits(world: &World, sess: &Sess) -> Option<RunAwaits> {
+    let (hold, since_ms) = sess.turn_hold.as_ref().filter(|(hold, _)| hold.on)?;
+    let mut wait = RunAwaits::session_hold(*since_ms, hold.reason.clone().map(RunReason::from));
+    if world.serves(groups::CAUSES) {
+        wait.causes =
+            Some(json!([{"code": "chat_on_hold", "group": "wait", "module": "llm-runner"}]));
+    }
+    Some(wait)
+}
+
+pub(super) fn queued_answer(world: &World, sess: &Sess, queued: &Queued) -> Option<Reply> {
     if queued.state == "pending" {
-        let (hold, since_ms) = sess.turn_hold.as_ref()?;
-        if hold.on {
+        if let Some(wait) = held_awaits(world, sess) {
             return Some(respond(
                 SendReply::new(send_states::PENDING)
                     .with_submission_id(&queued.send_id)
-                    .with_send_awaits(RunAwaits::session_hold(
-                        *since_ms,
-                        hold.reason.clone().map(RunReason::from),
-                    )),
+                    .with_send_awaits(wait),
             ));
         }
     }
@@ -91,7 +97,7 @@ pub(super) fn queued_answer(sess: &Sess, queued: &Queued, defects: &Defects) -> 
             .as_ref()
             .and_then(|error| error["provider_code"].as_str())
             == Some(errors::MODEL_UNKNOWN)
-        && defects.session_hold != Some("start_reply_finished")
+        && world.defects.session_hold != Some("start_reply_finished")
     {
         return Some(respond(
             SendReply::new(send_states::NOT_DELIVERED)
