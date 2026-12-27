@@ -614,7 +614,7 @@ fn preference_change_is_exact_and_live_only() {
         .filter(|r| r.subjects.contains(&subject))
         .map(|r| r.module_id)
         .collect::<Vec<_>>();
-    assert_eq!(readers, ["magic-context", "prefrontal"]);
+    assert_eq!(readers, ["magic-context", "broca", "prefrontal"]);
     for module in readers {
         let live = live_hint_subscriptions(&names, module).unwrap();
         assert!(live.contains(

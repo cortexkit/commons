@@ -66,7 +66,7 @@ not an ordered counter. There is no separate event envelope or ID header.
 Do not include settings, project names or account data. Coalesce bursts. Do not
 publish on startup or after a rejected or unchanged reload.
 
-Only `magic-context` and `prefrontal` receive the new subscription. Each may
+Only `magic-context`, `broca` and `prefrontal` receive the subscription. Each may
 recheck a still-open model selection wait once per revision through its normal
 scheduler. Never start a second concurrent attempt, extend a deadline, displace
 an admitted model or bypass a hold. Keep the existing timers: the hint has no

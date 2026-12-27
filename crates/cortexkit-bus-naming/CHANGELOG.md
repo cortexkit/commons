@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.38
+
+- `broca` may hear the live hint that the routing preferences have changed, so that a message that waits for a model is tried again at once. It gets no other subscription, no stored events and no durable consumer.
+
 ## 0.5.37
 
 - A linked computer, and a module on the hub's own computer, can no longer make, change or confirm for a
