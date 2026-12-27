@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- Add `Text`, `Phrase`, `Join` and `As` for other texts sent alongside their English wording, with a strict, all-or-nothing reader.
+- Lists can publish and validate phrase definitions, check compatibility between releases, and include static phrase definitions alongside existing static cause lists.
+- Add the `test-vectors/phrases-v1` samples.
+
 ## 0.1.2
 
 - The contract says where a list lies (beside the archives of a release, never inside one) and that causes which many programs share belong to the library that finds them: `cortexkit-store` for databases, `cortexkit-doctor` for its checks. A caller asks for causes in a strictly read detail with `causes/v1` in its route's `consumer_capabilities`.

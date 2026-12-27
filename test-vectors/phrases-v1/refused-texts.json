@@ -1,0 +1,55 @@
+[
+  {
+    "name": "three_joins",
+    "text": {"join": "paragraphs", "of": [{"join": "sentences", "of": [{"join": "commas", "of": [{"code": "parcel_ready"}]}]}]},
+    "reason": "a text can have at most 2 levels of join"
+  },
+  {
+    "name": "nested_as_written",
+    "text": {"join": "sentences", "of": [{"code": "parcel_title"}, "as_written"]},
+    "reason": "as_written cannot stand inside a join"
+  },
+  {
+    "name": "top_level_written",
+    "text": {"written": "Pine Lane"},
+    "reason": "written can only stand inside a join"
+  },
+  {
+    "name": "nameless_thing",
+    "text": {"code": "parcel_ready", "values": {"locker": {"id": "locker-a"}}},
+    "reason": "invalid value \"locker\": a thing in a phrase needs its name"
+  },
+  {
+    "name": "empty_join",
+    "text": {"join": "sentences", "of": []},
+    "reason": "a join holds 1 to 32 texts, found 0"
+  },
+  {
+    "name": "too_many_parts",
+    "text": {
+      "join": "lines",
+      "of": [
+        {"written": "01"}, {"written": "02"}, {"written": "03"}, {"written": "04"},
+        {"written": "05"}, {"written": "06"}, {"written": "07"}, {"written": "08"},
+        {"written": "09"}, {"written": "10"}, {"written": "11"}, {"written": "12"},
+        {"written": "13"}, {"written": "14"}, {"written": "15"}, {"written": "16"},
+        {"written": "17"}, {"written": "18"}, {"written": "19"}, {"written": "20"},
+        {"written": "21"}, {"written": "22"}, {"written": "23"}, {"written": "24"},
+        {"written": "25"}, {"written": "26"}, {"written": "27"}, {"written": "28"},
+        {"written": "29"}, {"written": "30"}, {"written": "31"}, {"written": "32"},
+        {"written": "33"}
+      ]
+    },
+    "reason": "a join holds 1 to 32 texts, found 33"
+  },
+  {
+    "name": "malformed_values",
+    "text": {"code": "parcel_title", "values": null},
+    "reason": "invalid text: values must be an object"
+  },
+  {
+    "name": "newline_in_written",
+    "text": {"join": "lines", "of": [{"written": "Locker A\nLocker B"}]},
+    "reason": "written must be 1 to 400 characters without control characters"
+  }
+]

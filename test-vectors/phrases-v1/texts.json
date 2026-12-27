@@ -1,0 +1,18 @@
+{
+  "phrase": {
+    "code": "parcel_ready",
+    "module": "parcel-desk",
+    "values": {"locker": {"id": "locker-a", "name": "Locker A"}}
+  },
+  "as_written": "as_written",
+  "joined": {
+    "join": "paragraphs",
+    "of": [
+      {"code": "delivery_requested"},
+      {
+        "join": "future_separator",
+        "of": [{"written": "Pine Lane"}, {"code": "parcel_title"}]
+      }
+    ]
+  }
+}

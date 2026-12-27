@@ -1,5 +1,5 @@
-//! Facts about what went wrong, as structured causes that an app can say in
-//! the person's language, plus the `cortexkit.causes/v1` lists that define them.
+//! Structured causes and other texts that an app can say in the person's
+//! language, plus the `cortexkit.causes/v1` lists that define them.
 //!
 //! `CONTRACT.md` is normative. This crate is pure: no connection, clock,
 //! threads or file access, and no panic on any input. Producers build a
@@ -8,6 +8,7 @@
 //! [`Group::for_reader`] for the group to report. A program's published
 //! [`CauseList`] checks what it really sends with [`CauseList::allows`] and
 //! compares releases with [`compatible`].
+//! For other texts, [`Text::from_json`] reads a whole text or returns an error.
 
 #![forbid(unsafe_code)]
 
@@ -16,15 +17,17 @@ mod compat;
 mod grammar;
 mod list;
 mod open;
+mod text;
 mod value;
 
 pub use cause::{Cause, CauseError, Causes};
 pub use compat::{compatible, Problem};
 pub use list::{
-    AllowError, CauseDefinition, CauseList, ListError, StaticCauseDefinition, StaticCauseList,
-    StaticValueSpec, ValueSpec,
+    AllowError, CauseDefinition, CauseList, ListError, PhraseDefinition, StaticCauseDefinition,
+    StaticCauseList, StaticPhraseDefinition, StaticValueSpec, ValueSpec,
 };
-pub use open::{Group, Started, ThingOf};
+pub use open::{As, Group, Join, Started, ThingOf};
+pub use text::{Phrase, Text, TextError};
 pub use value::{Value, ValueType};
 
 /// The schema string of a published cause list.

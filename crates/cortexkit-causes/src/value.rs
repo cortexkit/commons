@@ -214,19 +214,20 @@ impl Value {
     /// unsigned integers always match `String` and `Integer`). Never fails and
     /// never panics.
     pub fn from_json(json: &JsonValue) -> Self {
+        Self::from_known_json(json).unwrap_or_else(|| Self::Other(json.clone()))
+    }
+
+    /// Reads only the known forms, without copying unknown JSON subtrees.
+    pub(crate) fn from_known_json(json: &JsonValue) -> Option<Self> {
         match json {
-            JsonValue::String(s) => Self::String(s.clone()),
-            JsonValue::Number(n) => match n.as_u64() {
-                Some(n) => Self::Integer(n),
-                None => Self::Other(json.clone()),
-            },
+            JsonValue::String(s) => Some(Self::String(s.clone())),
+            JsonValue::Number(n) => n.as_u64().map(Self::Integer),
             JsonValue::Object(map) => Self::thing_from_map(map)
                 .or_else(|| Self::names_from_map(map))
                 .or_else(|| Self::choices_from_map(map))
                 .or_else(|| Self::quote_from_map(map))
-                .or_else(|| Self::money_from_map(map))
-                .unwrap_or_else(|| Self::Other(json.clone())),
-            _ => Self::Other(json.clone()),
+                .or_else(|| Self::money_from_map(map)),
+            _ => None,
         }
     }
 

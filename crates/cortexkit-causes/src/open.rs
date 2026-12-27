@@ -195,6 +195,65 @@ impl ThingOf {
     ];
 }
 
+open_string!(
+    /// How the parts of a joined text go together.
+    /// An unknown join keeps its spelling so a reader can fall back to English.
+    Join
+);
+
+impl Join {
+    pub const SENTENCES: &str = "sentences";
+    pub const PARAGRAPHS: &str = "paragraphs";
+    pub const DOTS: &str = "dots";
+    pub const COMMAS: &str = "commas";
+    pub const SEMICOLONS: &str = "semicolons";
+    pub const LINES: &str = "lines";
+
+    /// Every join this version names.
+    pub const KNOWN: &[&str] = &[
+        Self::SENTENCES,
+        Self::PARAGRAPHS,
+        Self::DOTS,
+        Self::COMMAS,
+        Self::SEMICOLONS,
+        Self::LINES,
+    ];
+}
+
+open_string!(
+    /// Where a phrase is used, which can change how it is translated.
+    As
+);
+
+impl As {
+    pub const TITLE: &str = "title";
+    pub const LABEL: &str = "label";
+    pub const BUTTON: &str = "button";
+    pub const SENTENCE: &str = "sentence";
+    /// The right side of a fact.
+    pub const VALUE: &str = "value";
+    pub const SYSTEM_REASON: &str = "system_reason";
+
+    /// Every use this version names.
+    pub const KNOWN: &[&str] = &[
+        Self::TITLE,
+        Self::LABEL,
+        Self::BUTTON,
+        Self::SENTENCE,
+        Self::VALUE,
+        Self::SYSTEM_REASON,
+    ];
+
+    /// The use a reader acts on, without changing the original string.
+    pub fn for_reader(&self) -> &str {
+        if self.known() {
+            self.as_str()
+        } else {
+            Self::SENTENCE
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

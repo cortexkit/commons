@@ -1,12 +1,13 @@
-//! The list of causes a program publishes (`cortexkit.causes/v1`).
+//! The list of causes and phrases a program publishes (`cortexkit.causes/v1`).
 
 use crate::grammar::{
     is_valid_about, is_valid_code, is_valid_group, is_valid_module, is_valid_option,
     is_valid_thing_of, is_valid_value_name,
 };
-use crate::{Cause, Group, ThingOf, ValueType, MAX_VALUES, SCHEMA};
+use crate::text::check_phrase_value;
+use crate::{As, Cause, Group, Phrase, Text, ThingOf, Value, ValueType, MAX_VALUES, SCHEMA};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 fn is_false(flag: &bool) -> bool {
@@ -142,7 +143,65 @@ impl CauseDefinition {
     }
 }
 
-/// A program's published list of causes, schema `cortexkit.causes/v1`.
+/// One phrase's definition in a [`CauseList`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct PhraseDefinition {
+    pub code: String,
+    pub r#as: As,
+    /// One English line for whoever writes and translates the words.
+    pub about: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<ValueSpec>,
+    /// True when the code is no longer sent but stays in the list.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub retired: bool,
+}
+
+impl PhraseDefinition {
+    pub fn new(code: impl Into<String>, r#as: impl Into<As>, about: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            r#as: r#as.into(),
+            about: about.into(),
+            values: Vec::new(),
+            retired: false,
+        }
+    }
+
+    pub fn with_value(mut self, value: ValueSpec) -> Self {
+        self.values.push(value);
+        self
+    }
+
+    pub fn with_values<I: IntoIterator<Item = ValueSpec>>(mut self, values: I) -> Self {
+        self.values.extend(values);
+        self
+    }
+
+    pub fn with_retired(mut self, retired: bool) -> Self {
+        self.retired = retired;
+        self
+    }
+
+    /// Marks this code retired: it stays in the list and is no longer sent.
+    pub fn retired(self) -> Self {
+        self.with_retired(true)
+    }
+
+    fn check(&self) -> Result<(), ListError> {
+        check_code(&self.code)?;
+        if !is_valid_group(self.r#as.as_str()) {
+            return Err(ListError::InvalidAs {
+                code: self.code.clone(),
+                r#as: self.r#as.as_str().to_owned(),
+            });
+        }
+        check_definition(&self.code, &self.about, &self.values)
+    }
+}
+
+/// A program's published list of causes and phrases, schema `cortexkit.causes/v1`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct CauseList {
@@ -150,6 +209,8 @@ pub struct CauseList {
     /// The module or program id; the value of `module` on its causes.
     pub owner: String,
     pub causes: Vec<CauseDefinition>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub phrases: Vec<PhraseDefinition>,
 }
 
 impl CauseList {
@@ -158,6 +219,7 @@ impl CauseList {
             schema: SCHEMA.to_owned(),
             owner: owner.into(),
             causes: Vec::new(),
+            phrases: Vec::new(),
         }
     }
 
@@ -171,6 +233,16 @@ impl CauseList {
         I: IntoIterator<Item = CauseDefinition>,
     {
         self.causes.extend(causes);
+        self
+    }
+
+    pub fn with_phrase(mut self, phrase: PhraseDefinition) -> Self {
+        self.phrases.push(phrase);
+        self
+    }
+
+    pub fn with_phrases<I: IntoIterator<Item = PhraseDefinition>>(mut self, phrases: I) -> Self {
+        self.phrases.extend(phrases);
         self
     }
 
@@ -191,6 +263,10 @@ impl CauseList {
         for entry in &mut sorted.causes {
             entry.values.sort_by(|a, b| a.name.cmp(&b.name));
         }
+        sorted.phrases.sort_by(|a, b| a.code.cmp(&b.code));
+        for entry in &mut sorted.phrases {
+            entry.values.sort_by(|a, b| a.name.cmp(&b.name));
+        }
         match serde_json::to_string_pretty(&sorted) {
             Ok(mut text) => {
                 text.push('\n');
@@ -201,29 +277,23 @@ impl CauseList {
     }
 
     /// Parses a published list and checks it, including that the file's
-    /// `causes` array stands sorted by code.
+    /// `causes` and `phrases` arrays each stand sorted by code.
     pub fn parse(bytes: impl AsRef<[u8]>) -> Result<Self, ListError> {
         let list: Self = serde_json::from_slice(bytes.as_ref())
             .map_err(|error| ListError::InvalidJson(error.to_string()))?;
         list.check()?;
-        for pair in list.causes.windows(2) {
-            if pair[0].code > pair[1].code {
-                return Err(ListError::CodesNotSorted {
-                    earlier: pair[0].code.clone(),
-                    later: pair[1].code.clone(),
-                });
-            }
-        }
+        check_sorted(list.causes.iter().map(|def| def.code.as_str()))?;
+        check_sorted(list.phrases.iter().map(|def| def.code.as_str()))?;
         Ok(list)
     }
 
-    /// Checks schema, owner, code and group grammars, one-line `about`,
+    /// Checks schema, owner, code, group and `as` grammars, one-line `about`,
     /// unique codes, unique and valid value names, and `of` / `options`
     /// matching each value's type.
     ///
-    /// Order of `causes` in memory is free (because [`CauseList::to_json`]
-    /// sorts); uniqueness is required here and sorted order in a file is
-    /// required by [`CauseList::parse`].
+    /// Order of entries in memory is free (because [`CauseList::to_json`]
+    /// sorts). Codes are unique across both kinds of entry; sorted order in a
+    /// file is required by [`CauseList::parse`].
     pub fn check(&self) -> Result<(), ListError> {
         if self.schema != SCHEMA {
             return Err(ListError::SchemaMismatch {
@@ -237,6 +307,14 @@ impl CauseList {
         }
         let mut codes = BTreeSet::new();
         for entry in &self.causes {
+            if !codes.insert(entry.code.as_str()) {
+                return Err(ListError::DuplicateCode {
+                    code: entry.code.clone(),
+                });
+            }
+            entry.check()?;
+        }
+        for entry in &self.phrases {
             if !codes.insert(entry.code.as_str()) {
                 return Err(ListError::DuplicateCode {
                     code: entry.code.clone(),
@@ -271,181 +349,255 @@ impl CauseList {
                 found: cause.group.as_str().to_owned(),
             });
         }
-        if let Some(module) = &cause.module {
-            if module != &self.owner {
-                return Err(AllowError::ModuleMismatch {
-                    code: cause.code.clone(),
-                    expected: self.owner.clone(),
-                    found: module.clone(),
-                });
-            }
-        }
-        if cause.values.len() > MAX_VALUES {
-            return Err(AllowError::TooManyValues {
-                code: cause.code.clone(),
-                count: cause.values.len(),
+        self.check_module(code, cause.module.as_deref())?;
+        allows_values(code, &cause.values, &def.values, Value::content_error)
+    }
+
+    /// Checks that this list declares the phrase and accepts all of its values.
+    /// An explicit module must match the list's owner.
+    pub fn allows_phrase(&self, phrase: &Phrase) -> Result<(), AllowError> {
+        let code = phrase.code.as_str();
+        let Some(def) = self.phrases.iter().find(|entry| entry.code == code) else {
+            return Err(AllowError::UnknownCode {
+                code: code.to_owned(),
+            });
+        };
+        if def.retired {
+            return Err(AllowError::RetiredCode {
+                code: code.to_owned(),
             });
         }
-        for spec in &def.values {
-            if !spec.optional && !cause.values.contains_key(spec.name.as_str()) {
-                return Err(AllowError::MissingValue {
-                    code: cause.code.clone(),
-                    value: spec.name.clone(),
-                });
+        self.check_module(code, phrase.module.as_deref())?;
+        allows_values(code, &phrase.values, &def.values, check_phrase_value)
+    }
+
+    /// Checks all phrases owned by this list, returning the number of phrases
+    /// skipped because they name another module. Use [`Text::check`] to check
+    /// the structure of the text itself.
+    pub fn allows_text(&self, text: &Text) -> Result<usize, AllowError> {
+        let mut skipped = 0;
+        for phrase in text.phrases() {
+            if phrase
+                .module
+                .as_deref()
+                .is_none_or(|module| module == self.owner)
+            {
+                self.allows_phrase(phrase)?;
+            } else {
+                skipped += 1;
             }
         }
-        for (name, value) in &cause.values {
-            let Some(spec) = def.values.iter().find(|spec| spec.name == *name) else {
-                return Err(AllowError::UndeclaredValue {
-                    code: cause.code.clone(),
-                    value: name.clone(),
+        Ok(skipped)
+    }
+
+    fn check_module(&self, code: &str, module: Option<&str>) -> Result<(), AllowError> {
+        if let Some(module) = module {
+            if module != self.owner {
+                return Err(AllowError::ModuleMismatch {
+                    code: code.to_owned(),
+                    expected: self.owner.clone(),
+                    found: module.to_owned(),
                 });
-            };
-            if !value.has_type(spec.value_type) {
-                return Err(AllowError::ValueTypeMismatch {
-                    code: cause.code.clone(),
-                    value: name.clone(),
-                    expected: spec.value_type,
-                });
-            }
-            if let Err(reason) = value.content_error() {
-                return Err(AllowError::InvalidValue {
-                    code: cause.code.clone(),
-                    value: name.clone(),
-                    reason,
-                });
-            }
-            if matches!(spec.value_type, ValueType::Choice | ValueType::Choices) {
-                let options = spec.options.as_deref().unwrap_or(&[]);
-                if let Some(found) = value.choice_not_in_options(options) {
-                    return Err(AllowError::ChoiceNotInOptions {
-                        code: cause.code.clone(),
-                        value: name.clone(),
-                        found: found.to_owned(),
-                    });
-                }
             }
         }
         Ok(())
     }
 }
 
-impl CauseDefinition {
-    fn check(&self) -> Result<(), ListError> {
-        if !is_valid_code(&self.code) {
-            return Err(ListError::InvalidCode {
-                code: self.code.clone(),
+fn allows_values(
+    code: &str,
+    values: &BTreeMap<String, Value>,
+    specs: &[ValueSpec],
+    check_value: fn(&Value) -> Result<(), &'static str>,
+) -> Result<(), AllowError> {
+    if values.len() > MAX_VALUES {
+        return Err(AllowError::TooManyValues {
+            code: code.to_owned(),
+            count: values.len(),
+        });
+    }
+    for spec in specs {
+        if !spec.optional && !values.contains_key(spec.name.as_str()) {
+            return Err(AllowError::MissingValue {
+                code: code.to_owned(),
+                value: spec.name.clone(),
             });
         }
+    }
+    for (name, value) in values {
+        let Some(spec) = specs.iter().find(|spec| spec.name == *name) else {
+            return Err(AllowError::UndeclaredValue {
+                code: code.to_owned(),
+                value: name.clone(),
+            });
+        };
+        if !value.has_type(spec.value_type) {
+            return Err(AllowError::ValueTypeMismatch {
+                code: code.to_owned(),
+                value: name.clone(),
+                expected: spec.value_type,
+            });
+        }
+        if let Err(reason) = check_value(value) {
+            return Err(AllowError::InvalidValue {
+                code: code.to_owned(),
+                value: name.clone(),
+                reason,
+            });
+        }
+        if matches!(spec.value_type, ValueType::Choice | ValueType::Choices) {
+            let options = spec.options.as_deref().unwrap_or(&[]);
+            if let Some(found) = value.choice_not_in_options(options) {
+                return Err(AllowError::ChoiceNotInOptions {
+                    code: code.to_owned(),
+                    value: name.clone(),
+                    found: found.to_owned(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+impl CauseDefinition {
+    fn check(&self) -> Result<(), ListError> {
+        check_code(&self.code)?;
         if !is_valid_group(self.group.as_str()) {
             return Err(ListError::InvalidGroup {
                 code: self.code.clone(),
                 group: self.group.as_str().to_owned(),
             });
         }
-        if !is_valid_about(&self.about) {
-            return Err(ListError::InvalidAbout {
-                code: self.code.clone(),
-                about: self.about.clone(),
-            });
-        }
-        if self.values.len() > MAX_VALUES {
-            return Err(ListError::TooManyValues {
-                code: self.code.clone(),
-                count: self.values.len(),
-            });
-        }
-        let mut names = BTreeSet::new();
-        for spec in &self.values {
-            if !is_valid_value_name(&spec.name) {
-                return Err(ListError::InvalidValueName {
-                    code: self.code.clone(),
-                    name: spec.name.clone(),
-                });
-            }
-            if !names.insert(spec.name.as_str()) {
-                return Err(ListError::DuplicateValueName {
-                    code: self.code.clone(),
-                    name: spec.name.clone(),
-                });
-            }
-            match spec.value_type {
-                ValueType::Thing => {
-                    let Some(of) = &spec.of else {
-                        return Err(ListError::MissingThingOf {
-                            code: self.code.clone(),
-                            value: spec.name.clone(),
-                        });
-                    };
-                    if !is_valid_thing_of(of.as_str()) {
-                        return Err(ListError::InvalidThingOf {
-                            code: self.code.clone(),
-                            value: spec.name.clone(),
-                            of: of.as_str().to_owned(),
-                        });
-                    }
-                    if spec.options.is_some() {
-                        return Err(ListError::OptionsNotAllowed {
-                            code: self.code.clone(),
-                            value: spec.name.clone(),
-                        });
-                    }
-                }
-                ValueType::Choice | ValueType::Choices => {
-                    if spec.of.is_some() {
-                        return Err(ListError::OfNotAllowed {
-                            code: self.code.clone(),
-                            value: spec.name.clone(),
-                        });
-                    }
-                    let Some(options) = &spec.options else {
-                        return Err(ListError::MissingChoiceOptions {
-                            code: self.code.clone(),
-                            value: spec.name.clone(),
-                        });
-                    };
-                    if options.is_empty() {
-                        return Err(ListError::MissingChoiceOptions {
-                            code: self.code.clone(),
-                            value: spec.name.clone(),
-                        });
-                    }
-                    let mut seen = BTreeSet::new();
-                    for option in options {
-                        if !is_valid_option(option) {
-                            return Err(ListError::InvalidChoiceOption {
-                                code: self.code.clone(),
-                                value: spec.name.clone(),
-                                option: option.clone(),
-                            });
-                        }
-                        if !seen.insert(option.as_str()) {
-                            return Err(ListError::DuplicateChoiceOption {
-                                code: self.code.clone(),
-                                value: spec.name.clone(),
-                                option: option.clone(),
-                            });
-                        }
-                    }
-                }
-                _ => {
-                    if spec.of.is_some() {
-                        return Err(ListError::OfNotAllowed {
-                            code: self.code.clone(),
-                            value: spec.name.clone(),
-                        });
-                    }
-                    if spec.options.is_some() {
-                        return Err(ListError::OptionsNotAllowed {
-                            code: self.code.clone(),
-                            value: spec.name.clone(),
-                        });
-                    }
-                }
-            }
-        }
-        Ok(())
+        check_definition(&self.code, &self.about, &self.values)
     }
+}
+
+fn check_sorted<'a>(codes: impl Iterator<Item = &'a str>) -> Result<(), ListError> {
+    let mut previous = "";
+    for code in codes {
+        if previous > code {
+            return Err(ListError::CodesNotSorted {
+                earlier: previous.to_owned(),
+                later: code.to_owned(),
+            });
+        }
+        previous = code;
+    }
+    Ok(())
+}
+
+fn check_code(code: &str) -> Result<(), ListError> {
+    if !is_valid_code(code) {
+        return Err(ListError::InvalidCode {
+            code: code.to_owned(),
+        });
+    }
+    Ok(())
+}
+
+fn check_definition(code: &str, about: &str, values: &[ValueSpec]) -> Result<(), ListError> {
+    if !is_valid_about(about) {
+        return Err(ListError::InvalidAbout {
+            code: code.to_owned(),
+            about: about.to_owned(),
+        });
+    }
+    if values.len() > MAX_VALUES {
+        return Err(ListError::TooManyValues {
+            code: code.to_owned(),
+            count: values.len(),
+        });
+    }
+    let mut names = BTreeSet::new();
+    for spec in values {
+        if !is_valid_value_name(&spec.name) {
+            return Err(ListError::InvalidValueName {
+                code: code.to_owned(),
+                name: spec.name.clone(),
+            });
+        }
+        if !names.insert(spec.name.as_str()) {
+            return Err(ListError::DuplicateValueName {
+                code: code.to_owned(),
+                name: spec.name.clone(),
+            });
+        }
+        match spec.value_type {
+            ValueType::Thing => {
+                let Some(of) = &spec.of else {
+                    return Err(ListError::MissingThingOf {
+                        code: code.to_owned(),
+                        value: spec.name.clone(),
+                    });
+                };
+                if !is_valid_thing_of(of.as_str()) {
+                    return Err(ListError::InvalidThingOf {
+                        code: code.to_owned(),
+                        value: spec.name.clone(),
+                        of: of.as_str().to_owned(),
+                    });
+                }
+                if spec.options.is_some() {
+                    return Err(ListError::OptionsNotAllowed {
+                        code: code.to_owned(),
+                        value: spec.name.clone(),
+                    });
+                }
+            }
+            ValueType::Choice | ValueType::Choices => {
+                if spec.of.is_some() {
+                    return Err(ListError::OfNotAllowed {
+                        code: code.to_owned(),
+                        value: spec.name.clone(),
+                    });
+                }
+                let Some(options) = &spec.options else {
+                    return Err(ListError::MissingChoiceOptions {
+                        code: code.to_owned(),
+                        value: spec.name.clone(),
+                    });
+                };
+                if options.is_empty() {
+                    return Err(ListError::MissingChoiceOptions {
+                        code: code.to_owned(),
+                        value: spec.name.clone(),
+                    });
+                }
+                let mut seen = BTreeSet::new();
+                for option in options {
+                    if !is_valid_option(option) {
+                        return Err(ListError::InvalidChoiceOption {
+                            code: code.to_owned(),
+                            value: spec.name.clone(),
+                            option: option.clone(),
+                        });
+                    }
+                    if !seen.insert(option.as_str()) {
+                        return Err(ListError::DuplicateChoiceOption {
+                            code: code.to_owned(),
+                            value: spec.name.clone(),
+                            option: option.clone(),
+                        });
+                    }
+                }
+            }
+            _ => {
+                if spec.of.is_some() {
+                    return Err(ListError::OfNotAllowed {
+                        code: code.to_owned(),
+                        value: spec.name.clone(),
+                    });
+                }
+                if spec.options.is_some() {
+                    return Err(ListError::OptionsNotAllowed {
+                        code: code.to_owned(),
+                        value: spec.name.clone(),
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Why a [`CauseList`] fails `check()` or `parse()`.
@@ -472,6 +624,10 @@ pub enum ListError {
     InvalidGroup {
         code: String,
         group: String,
+    },
+    InvalidAs {
+        code: String,
+        r#as: String,
     },
     InvalidAbout {
         code: String,
@@ -534,6 +690,7 @@ impl ListError {
             Self::DuplicateCode { .. } => "duplicate_code",
             Self::InvalidCode { .. } => "invalid_code",
             Self::InvalidGroup { .. } => "invalid_group",
+            Self::InvalidAs { .. } => "invalid_as",
             Self::InvalidAbout { .. } => "invalid_about",
             Self::TooManyValues { .. } => "too_many_values",
             Self::InvalidValueName { .. } => "invalid_value_name",
@@ -561,13 +718,14 @@ impl fmt::Display for ListError {
             }
             Self::CodesNotSorted { earlier, later } => write!(
                 f,
-                "causes in a list file must be sorted by code: {earlier:?} stands before {later:?}"
+                "entries in a list file must be sorted by code: {earlier:?} stands before {later:?}"
             ),
             Self::DuplicateCode { code } => write!(f, "code {code:?} stands more than once"),
             Self::InvalidCode { code } => write!(f, "invalid code {code:?} in list"),
             Self::InvalidGroup { code, group } => {
                 write!(f, "invalid group {group:?} on {code:?}")
             }
+            Self::InvalidAs { code, r#as } => write!(f, "invalid \"as\" {:?} on {code:?}", r#as),
             Self::InvalidAbout { code, about } => write!(
                 f,
                 "about of {code:?} must be one non-blank line without control characters: {about:?}"
@@ -617,7 +775,7 @@ impl fmt::Display for ListError {
 
 impl std::error::Error for ListError {}
 
-/// Why `CauseList::allows` refuses a `Cause`.
+/// Why a list refuses a cause or phrase.
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AllowError {
@@ -830,6 +988,51 @@ impl From<&StaticCauseDefinition> for CauseDefinition {
     }
 }
 
+/// `const`-friendly phrase definition; see [`StaticCauseList::to_list_with_phrases`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct StaticPhraseDefinition {
+    pub code: &'static str,
+    pub r#as: &'static str,
+    pub about: &'static str,
+    pub values: &'static [StaticValueSpec],
+    pub retired: bool,
+}
+
+impl StaticPhraseDefinition {
+    pub const fn new(code: &'static str, r#as: &'static str, about: &'static str) -> Self {
+        Self {
+            code,
+            r#as,
+            about,
+            values: &[],
+            retired: false,
+        }
+    }
+
+    pub const fn with_values(mut self, values: &'static [StaticValueSpec]) -> Self {
+        self.values = values;
+        self
+    }
+
+    pub const fn retired(mut self) -> Self {
+        self.retired = true;
+        self
+    }
+}
+
+impl From<&StaticPhraseDefinition> for PhraseDefinition {
+    fn from(def: &StaticPhraseDefinition) -> Self {
+        Self {
+            code: def.code.to_owned(),
+            r#as: As::from(def.r#as),
+            about: def.about.to_owned(),
+            values: def.values.iter().map(ValueSpec::from).collect(),
+            retired: def.retired,
+        }
+    }
+}
+
 /// A cause list that can stand in a `const`:
 ///
 /// ```
@@ -855,6 +1058,12 @@ impl StaticCauseList {
     pub fn to_list(&self) -> CauseList {
         CauseList::from(self)
     }
+
+    /// Builds the owned list, including a separate slice of phrase definitions.
+    pub fn to_list_with_phrases(&self, phrases: &[StaticPhraseDefinition]) -> CauseList {
+        self.to_list()
+            .with_phrases(phrases.iter().map(PhraseDefinition::from))
+    }
 }
 
 impl From<&StaticCauseList> for CauseList {
@@ -863,6 +1072,7 @@ impl From<&StaticCauseList> for CauseList {
             schema: SCHEMA.to_owned(),
             owner: list.owner.to_owned(),
             causes: list.causes.iter().map(CauseDefinition::from).collect(),
+            phrases: Vec::new(),
         }
     }
 }

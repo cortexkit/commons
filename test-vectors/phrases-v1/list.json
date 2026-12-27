@@ -1,0 +1,70 @@
+{
+  "schema": "cortexkit.causes/v1",
+  "owner": "parcel-desk",
+  "causes": [
+    {
+      "code": "locker_unavailable",
+      "group": "not_found",
+      "about": "The selected locker cannot receive the parcel. Choose a different locker."
+    }
+  ],
+  "phrases": [
+    {
+      "code": "address_label",
+      "as": "label",
+      "about": "Label of the delivery address."
+    },
+    {
+      "code": "allow_delivery",
+      "as": "button",
+      "about": "The answer that allows this delivery."
+    },
+    {
+      "code": "decline_delivery",
+      "as": "button",
+      "about": "The answer that declines this delivery."
+    },
+    {
+      "code": "delivery_label",
+      "as": "label",
+      "about": "Label of the delivery window."
+    },
+    {
+      "code": "delivery_requested",
+      "as": "sentence",
+      "about": "A parcel delivery awaits approval."
+    },
+    {
+      "code": "delivery_window",
+      "as": "value",
+      "about": "The selected window when the parcel will arrive.",
+      "values": [
+        {
+          "name": "window",
+          "type": "choice",
+          "options": [
+            "morning",
+            "afternoon"
+          ]
+        }
+      ]
+    },
+    {
+      "code": "parcel_ready",
+      "as": "sentence",
+      "about": "The parcel is ready in the named locker.",
+      "values": [
+        {
+          "name": "locker",
+          "type": "thing",
+          "of": "place"
+        }
+      ]
+    },
+    {
+      "code": "parcel_title",
+      "as": "title",
+      "about": "Title of the approval for a parcel delivery."
+    }
+  ]
+}
