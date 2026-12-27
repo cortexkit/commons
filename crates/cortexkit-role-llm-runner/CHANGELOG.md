@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.99
+
+- §9.35 says what a send without `wait_for_account` gets from a runner that starts every turn at
+  once and pauses it at the plan's limit: the same as before the group. Nothing changes in the code.
+
 ## 0.10.98
 
 - **For runners:** a runner that declares `spend_check_wait` names `account-final-on-resume/v1` beside `spend-check-wait/v1` on its routes to routing, and ends on `spending_placement_changed` (§9.36). Text only.
