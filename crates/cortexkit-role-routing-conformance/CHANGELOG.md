@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.29
+
+- Takes `cortexkit-role-routing` 0.10.24. The checks are the same.
+
 ## 0.12.28
 
 - Takes `cortexkit-role-routing` 0.10.23.

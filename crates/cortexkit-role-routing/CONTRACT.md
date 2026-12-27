@@ -1546,7 +1546,8 @@ The answer (`account::AccountForAnswer`):
   `owner` (added in 0.10.21) is the module id of the budget owner that gave the hold.
   The hold goes to no other module, and the run doesn't go on at one: when another module
   serves `budget/v1` by then, the runner ends the run (`budget/v1`, "Holds"). Without
-  `owner` it is `astrocyte`'s. `budget_hold`
+  `owner` it is `astrocyte`'s. A present `owner` that is `null`, empty or otherwise no
+  module id makes the answer malformed (since 0.10.24). `budget_hold`
   is absent when no hold was placed, and a runner never reads its absence as
   "no limit". On `refuse` or `pending` the router refuses
   `spend_limit_reached` with `budget/v1`'s detail `{limit, card_id?}`.

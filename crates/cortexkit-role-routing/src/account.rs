@@ -429,8 +429,29 @@ pub struct BudgetHold {
     pub expires_at_ms: u64,
     /// The module id of the budget owner that gave the hold. It goes to no other
     /// module. Without it the hold is from before 0.10.21; see [`Self::owner`].
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "hold_owner",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub owner: Option<String>,
+}
+
+/// Only a missing owner means a hold from before owners were named. `null` or a
+/// text that can't be a module id would otherwise send the hold to `astrocyte`,
+/// which may never have seen it.
+fn hold_owner<'de, D: serde::Deserializer<'de>>(reader: D) -> Result<Option<String>, D::Error> {
+    let owner = String::deserialize(reader)?;
+    let names_a_module = (1..=255).contains(&owner.len())
+        && !matches!(owner.as_str(), "." | "..")
+        && !owner
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '/' | '\\'));
+    if names_a_module {
+        Ok(Some(owner))
+    } else {
+        Err(serde::de::Error::custom("the owner isn't a module id"))
+    }
 }
 
 impl BudgetHold {
@@ -786,5 +807,24 @@ mod tests {
             serde_json::to_value(&named).unwrap(),
             json!({"hold_id": "h", "expires_at_ms": 1, "owner": "another"})
         );
+    }
+
+    #[test]
+    fn an_owner_that_names_no_module_is_no_old_hold() {
+        for owner in [
+            json!(null),
+            json!(""),
+            json!(7),
+            json!(".."),
+            json!("a/b"),
+            json!("a\nb"),
+            json!("a".repeat(256)),
+        ] {
+            let hold = json!({"hold_id": "h", "expires_at_ms": 1, "owner": owner});
+            assert!(
+                serde_json::from_value::<BudgetHold>(hold).is_err(),
+                "{owner}"
+            );
+        }
     }
 }
