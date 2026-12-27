@@ -1,0 +1,277 @@
+# Bringing a computer's data back: the contract for a module
+
+When a computer is lost, its backup can be brought back onto a new one. The CortexKit service keeps the run and the
+person's one confirmation, `ck` does the steps, Backup and Restore prepares a private folder for each module, and the
+module's own program takes its data over. This crate has the forms that they share. It touches no store:
+how a module takes over a database is the module's business.
+
+Statements marked **[pinned]** are what other programs rely on.
+
+## 1. The member of the release manifest
+
+**[pinned]** A module says how it is brought back in its `release-manifest.json`:
+
+```json
+"restore": {
+  "how": "command",
+  "how_joined": "running",
+  "after": ["entorhinal"],
+  "replaces": "folder",
+  "copies": true,
+  "entries": {"example/local-history": "this_computer"},
+  "secrets": ["example-service."]
+}
+```
+
+| Member | Values | Meaning |
+|---|---|---|
+| `how` | `copy`, `command`, `running`, `nothing` | required. `command`: the program is called while the module is stopped. `running`: the same call while it runs. `copy`: `ck` puts the files into place |
+| `how_joined` | the same | instead of `how` when another computer of the person is still in the account |
+| `after` | module ids | modules that have to be back before it starts. One that isn't installed or has nothing in the backup is passed over. It's only about the order: all modules with `command` or `copy` are stopped together before the first one is touched |
+| `replaces` | `folder` (default), `entries` | only for `copy`: the whole data folder is exchanged, or only the entries that come back. `entries` is for a module that shares its folder with something that `ck` doesn't stop |
+| `aside` | relative paths | only with `"replaces": "entries"`: what else has to leave the data folder, without a replacement. An undo puts it back |
+| `copies` | boolean, default `false` | the program copies the files instead of moving them, so it needs the room twice for a while |
+| `entries` | entry id to `this_computer` | entries that come back only on the computer that they are from |
+| `secrets` | prefixes | the beginnings of the names of the module's own secrets that the Credential Vault may bring back |
+| `keep_settings` | JSON pointers | settings that belong to one computer, such as a folder or a port. The new computer keeps its own values |
+
+**[pinned]** At most 32 modules in `after`, 256 `entries`, 16 `secrets`, 16 `aside` and 64 `keep_settings`. A prefix is 2 to 128 characters of
+`a-z`, `0-9`, `-`, `_` and `.`, and ends in `.` or `-`, so that `slack.` can't reach `slackbot.`. A module that stands in its own
+`after` is refused. Unknown members are passed over; an unknown value of `how`, `how_joined` or `replaces` is an error, because
+nobody can guess what it asks for.
+
+## 2. The folder
+
+**[pinned]** The folder holds the module's entries and `restore.json`:
+
+```json
+{
+  "format": "engram-restore/v1",
+  "module": "example",
+  "run": "01JTESTACCT00000000000000N",
+  "restore_run": "rr_5f0c…",
+  "undo": "/private/path/undo/example",
+  "computer": {"name": "Study", "machine_id": "01JTESTACCT00000000000000M"},
+  "made_at_ms": 1798286400000,
+  "this_computer": false,
+  "entries": [
+    {"id": "example/store", "path": "example_store", "read_at_ms": 1798286390000, "to": "store.db", "to_is": "file",
+     "formats": {"store.db": 14, "sessions": 3}, "digest": "…"}
+  ]
+}
+```
+
+- `run` is the backup's id, the same on every computer: 32 lowercase hexadecimal characters, or 26 of an older form. `restore_run` is the id of this restore; the module sends it to the service (section 5).
+- `undo` is an empty private folder that `ck` made, on the disk of the module's data. What the program replaces goes there and
+  nowhere else.
+- `entries[].path` is a folder inside the handoff and is read, never built from `id`. `to` is the place, relative to the module's data
+  folder, where the installed version of the module keeps this entry: for a database the file itself.
+  `to_is` says what that place is. `file`: the entry's folder holds exactly one file, and that file becomes `to`, whatever its name was.
+  `folder`: what the entry's folder holds becomes the content of the folder `to`. Whoever places by `to` refuses an entry without both, with another
+  word, or with `file` and more or less than one file. Nobody guesses it from a name or from what lies there now.
+- `entries[].formats` are the numbers that the module declared under `stores` and `formats` in its release manifest **when this entry was
+  read**. An entry that was carried over from an earlier backup keeps those of its own time.
+- `entries[].digest` is the SHA-256 of the lines `<sha256 of the file>  <path>\n` of all its files, sorted by path as bytes. The path is UTF-8,
+  relative to the entry, with `/` between its parts and no leading `./`; a file name with a line break is refused. All digests are lowercase
+  hexadecimal, without a prefix.
+- `computer` is where the data comes from. Never take over its `machine_id`.
+- With `copy`, `ck` puts the same document into the data folder as `restored.json`, with `restored_at_ms` added, before the module's
+  first start. What was in the data folder before stands in the folder `undo` under the same relative path; the module may read
+  it there at that start and changes nothing in it. **When the module has taken the data over, it deletes `restored.json`; that's how `ck`
+  knows.** If it can't use the data, it leaves the file, writes `restored-refused.json` with `{"code": "update_required"}` beside it, and
+  `ck` puts the old state back. The module writes each of these files under another name first and renames it, because `ck` reads them while the
+  module runs. A module that has done neither after five minutes of running counts as failed. One that needs longer writes `restored-progress.json` with
+  `{"progress": {…}}` as in section 4, again whenever work went on; the five minutes count from its last change. The codes are those of a refused command (section 4), or
+  one of the module's own; each puts the old state back.
+
+**[pinned]** A reader refuses: another `format`; a `module` that isn't its own; no `entries` member; an entry id or a path that
+stands twice; a path that is not clean and relative; a path that
+leaves the folder through a link, or an entry that is itself a link; a document over 1 MiB; more than 4096 entries. A path that
+lies inside another entry's path counts as twice; an entry whose `digest` is there and differs. It passes over members that it doesn't
+know. `restore_run`, `undo`, `to`, `to_is`, `formats` and `digest` may be missing (a restore by hand, an older backup).
+
+**[pinned]** A clean relative path uses `/` between parts. A reader refuses absolute paths (`/data`), empty parts (`a//b`), `.` (`a/./b`),
+`..` (`a/../b`), parts ending in a dot (`a./b`) or a space (`a /b`), parts containing a backslash (`a\b`), a colon (`a:b`) or a control
+character (`"a\tb"` in JSON), and Windows device names `CON`, `PRN`, `AUX`, `NUL`, `COM1`–`COM9` and `LPT1`–`LPT9` (any case, even with an
+extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`Data` and `data`) also count as twice. These are all
+`folder_unreadable`: a folder from one system must not name a different place or device on another.
+
+## 3. The call
+
+**[pinned]**
+
+```
+<program> restore --here [--run <id>] --json                changes nothing; says what a restore would delete here
+<program> restore <folder> --check [--run <id>] --json      changes no data; says whether it would work
+<program> restore <folder> [--run <id>] [--replace] --json  takes the data over, all or nothing
+<program> restore --undo <undo folder> [--run <id>] --json  puts back what was replaced
+```
+
+- `ck` always passes `--run`. The program then asks the service about the run (section 5), over a connection of its own that needs no
+  registration, because it's called while its module is stopped. From there it has its step, its folders, where its data lies and what may
+  be deleted. It refuses if the arguments say something else.
+- **Without `--run` it's a restore by hand.** If it would delete something for good, the program refuses with `would_delete` and names it in
+  `here_now`, unless it's called with `--replace`: "the person has confirmed what `--check` named". `ck` never passes `--replace` in a run.
+- `--here` answers `nothing` with `here_now`, or `refused`. It reads the module's data without changing it, whether the module runs or not. `ck` asks it before the
+  person's yes when the module doesn't run, and again with `--run` once all modules are stopped and before anything is changed. A program with
+  something that another module doesn't have yet, such as a usage record, refuses with `undelivered`.
+- `--check` may take the module's lock and may make an empty data folder. It changes nothing else.
+- The destination is never an argument. By hand the program finds its data by its usual rule; if it has none for a stopped module, it
+  refuses with `no_destination`.
+- Doing it twice is harmless. `--undo` works on an undo folder that is empty, half filled or full, because the program may have been
+  cut off at any point; from an empty one it changes nothing.
+- **An undo throws nothing away.** It can come after the module has started with the restored data, when the person takes a whole run back
+  because another module failed. What the module has then goes into `taken-back/` inside the undo folder before the old data comes back;
+  if `taken-back/` is already there, that part is done. `ck` says before the person's yes that what was done here since is taken back,
+  too, and that it's kept for 30 days. So no program refuses an undo because of newer data, and there's no flag for it. A program needs nothing
+  from the new files, which the module may have converted. It opens them only to carry over what must never be lost, such as usage records.
+- **A program may finish at its module's first start,** for example because a stopped program gets no keys: it places the data where no old version
+  of it would start anything, and leaves `restored.json` in its data folder. Then the same rule holds as for `copy` (section 2): the module
+  deletes the file when it has taken the data over, or refuses with `restored-refused.json`, and until then opens nothing of it.
+- After a restore nothing runs, sends, asks or rings by itself. What was under way is marked as "may have been done".
+
+**[pinned]** Exit codes: 0 when it answered `placed`, `would_place`, `nothing` or `undone`; 1 when it answered `refused`; 2 for a wrong
+call, with the reason on standard error and no answer. Everything else counts as failed.
+
+## 4. What it prints
+
+**[pinned]** Lines of JSON on standard output, each at most 64 KiB. Progress lines, then one answer as the last line:
+
+```json
+{"progress": {"done": 1, "total": 2, "what": "chats"}}
+{"result": "placed", "code": "placed", "sentence": "Two chats came back.",
+ "comes_back": [{"what": "chats", "count": 2}],
+ "here_now": [{"what": "fonsos", "count": 1, "ids": ["agent_1"], "names": ["Juniper"]}],
+ "needs_bytes": 0, "undo": "/private/path/undo/example", "todo": [{"code": "switch_on", "group": "settings", "values": {"count": 3}}]}
+```
+
+- **A progress line says that work went on.** It's written only when something was done since the last line, never by a timer, and at
+  most every ten seconds. `ck` ends a program that says nothing for five minutes. `total` may be missing. Waiting for another module is no
+  progress, here and in `restored-progress.json`: after five minutes the run stops with that reason, and the person can go on later.
+- `result` is `would_place` (only with `--check`), `placed`, `undone` (only with `--undo`), `nothing` or `refused`.
+- `code` is 1 to 64 characters of `a-z`, `0-9` and `_`, the first a letter; its meaning never changes, and apps word it. For the
+  four good results it's the result's own name. Shared codes for `refused`: `update_required` (the backup is from a newer
+  version), `other_module`, `folder_unreadable` (the folder breaks a rule of section 2), `in_use` (the module still runs), `no_room`,
+  `no_destination`, `would_delete` (section 3), `here_unreadable` (what is here now can't be read, so nobody can say what would be lost), `undelivered` (section 3), `plan_changed` and `run_unknown` (section 5).
+  These shared codes belong to `cortexkit-restore` in `causes-cortexkit-restore.json`; a reader uses that list to make a cause without
+  changing the outer answer. Only `no_room` has values: `needs_bytes` and `free_bytes`, both optional sizes. A code only one module gives
+  belongs to that module's own list.
+- `sentence` is English and names no module.
+- `comes_back` and `here_now` count things. If a count can't be read, a reader leaves out a row without `ids`, but refuses a row with `ids`.
+  **`here_now` names by `ids` and
+  `names`, in the same order, what the restore would delete for good;** everything else only as a count. `names` may be missing where the caller
+  shouldn't read them; the person then sees the count.
+- **A row with `ids` always stands for all of them.** Up to 200 it names each one, and `count` is their number. With more than 200 it names the
+  first 200, `count` says how many there are, and `ids_sha256` is the SHA-256 of **all** ids, sorted by bytes, each followed by `\n`. A row whose
+  `count` is higher than the number of its ids and that has no `ids_sha256` is invalid. An id is 1 to 200 bytes of UTF-8 without control
+  characters and stands only once in its row.
+- **A store here that can't be read** is a row of its own: `{"what": "unreadable"}`, without a count. The person confirms it in words ("What's here can't be read.
+  It's kept for 30 days, and the backup takes its place"), because a damaged store is a good reason for a restore. A module refuses with `here_unreadable`
+  only if something could then be lost that nobody may confirm away, such as spending records.
+- **Only what would be lost stops a restore.** What a module keeps or carries over, such as a usage record that another module hasn't read yet, is no reason.
+- `needs_bytes` is the room that the program needs beyond the folder.
+- **`todo` counts only with `placed` and `nothing`.** A row uses the `cortexkit.causes/v1` form, with a code from the module's own
+  list, a group and typed values, but never `module` or `started`. In those two results a malformed row makes the answer invalid;
+  otherwise a reader ignores `todo`. An app that doesn't know the code shows its group's sentence.
+
+**[pinned]** `what` says what a row counts or what a progress counter is working on. A reader keeps unknown words as sent and shows
+their number with “other data”.
+
+| `what` | What it counts |
+|---|---|
+| `chats` | Recorded conversations of any kind; `quick_sessions` counts only those that belong to no Fonso. |
+| `quick_sessions` | Conversations that belong to no Fonso. |
+| `fonsos` | Fonsos. |
+| `profiles` | Profiles. |
+| `projects` | Projects. |
+| `workspaces` | Workspaces. |
+| `packages` | Catalog packages. |
+| `automations` | Automations. |
+| `connections` | Connections to other services. |
+| `permissions` | Permissions that are in effect. |
+| `answers` | The history of what the person allowed and declined. |
+| `removals` | Permissions that were taken back. |
+| `devices` | Devices. |
+| `credentials` | Saved logins and other credentials. |
+| `sign_ins` | Websites where a Fonso's own browser was signed in; those sign-ins are lost and only their number is known. |
+| `memories` | Memories. |
+| `notes` | Notes. |
+| `records` | Records with no more specific word. |
+| `settings` | Settings. |
+| `files` | Files. |
+| `unreadable` | An unreadable store, without a count. |
+
+## 5. The run and the person's yes
+
+**[pinned]** The person confirms once, for the whole run. A module that would ask for a question of its own (removing a computer,
+taking over agents, bringing back secrets) asks the service instead, on channel 0 of any connection of its own:
+
+```json
+{"op": "restore.run", "run": "rr_5f0c…"}
+{"op": "restore.run", "run": "rr_5f0c…", "state": "running", "confirmed_at_ms": 1798290000000,
+ "plan_sha256": "…", "plan": {"schema": "cortexkit.restore-plan/v1", …},
+ "step": {"module": "example", "phase": "check", "folder": "/private/…/example", "undo": "/private/…/undo/example",
+          "document_sha256": "…", "storage": {…}}}
+{"op": "restore.active"}
+{"op": "restore.active", "run": "rr_5f0c…"}
+```
+
+- `state` is `running`, `finished`, `stopped` or `expired`. **Only `running` allows anything, and there is no way around a no:** for an unknown run,
+  another state, or a service that doesn't know the question, the module refuses with `run_unknown`. The person can still do the
+  same in the module's own page, with the module's own question.
+- `step` is the module that is being worked on, absent between two. `phase` is `here`, `prepare`, `check`, `place`, `start` or `undo`. A module acts only
+  in its own step. The order is: stop all modules, `here` for each, `remove_lost`, `prepare` for each, `settings`, then `check`,
+  `place` and `start` for one module after the other. The service gives out a step only when every step before it is done, so the step itself says that they are. Steps that belong to no data of a module (`remove_lost`, `settings`) have `module` and `phase: "place"` without folders.
+- `folder` and `undo` are the only folders that count. `document_sha256` is the digest of `restore.json` as Backup and Restore wrote it; the
+  service has it from that module itself. With `entries[].digest` it proves the contents.
+- `storage` is what the service gives the module at its registration, so a stopped program finds its data in the same place.
+- The module does exactly what the plan names. **It deletes for good only ids that stand in `lost_here` of the plan, under whichever module**;
+  with one more it changes nothing and refuses with `plan_changed`.
+- `restore.active` names the run that is under way, or has no `run`. Backup and Restore asks it at its start and makes no backup meanwhile.
+
+**What a restore would delete, asked before the yes:** a module that may delete something for good serves the query `restore.here {}` with
+`{"here_now": [ … ]}`, rows as in section 4 with `ids` and `names`. `ck` reads it from the running module for the plan. A module that
+doesn't serve it deletes nothing for good. The reply can also be `{"here_now": [], "refused": {"code": "…", "values": {…}}}`, with one of the shared codes or one of
+the module's own: then there is no plan at all, and the person sees why. The query comes as an ordinary call of a local program (principal `direct`, no
+scope). A module answers it in the form in which it answers its other queries: the object itself or `{"result": <object>}`; the reader takes both.
+
+## 6. The plan
+
+**[pinned]** `cortexkit.restore-plan/v1`, canonical JSON (RFC 8785); `plan_sha256` is the digest of exactly these bytes.
+
+```json
+{
+  "schema": "cortexkit.restore-plan/v1",
+  "this_computer": false,
+  "lost": {"name": "Study", "machine_id": "…", "account_device": "<64 hex>"},
+  "here": {"machine_id": "…"},
+  "joined": false,
+  "backup": {"account_id": "…", "device": "…", "manifest_id": "…", "commit_hash": "…", "made_at_ms": 1798286400000},
+  "modules": [
+    {"module": "example", "version": "0.2.0", "how": "command", "after": ["entorhinal"], "replaces": "folder", "bytes": 5242880,
+     "entries": ["example/store"], "comes_back": [{"what": "chats", "count": 2}],
+     "lost_here": [{"what": "fonsos", "ids": ["agent_1"], "names": ["Juniper"]}]}
+  ],
+  "secrets": {"example": ["example-service."]},
+  "settings": {"plan_sha256": "…", "changes": 14, "left_out": [{"module": "example", "key": "folder", "why": "path"}]},
+  "left_out": [{"module": "other", "code": "not_installed"}],
+  "space": [{"disk": "/", "needed_bytes": 10485760, "free_bytes": 209715200}]
+}
+```
+
+- `modules` stand in the order in which they are brought back.
+- `lost` is the entry that leaves the account. It's there with `this_computer: true` as well: a computer that lost its data folder stands in the
+  account a second time. `account_device` is that entry's public key, 64 lowercase hexadecimal characters; it's absent when nobody knows it, and then
+  nothing is removed. `name` is the name that the account has for this entry now, not the one in the backup.
+- `backup` names exactly one signed backup of one computer of the account. `commit_hash` is the digest in the backup's signed header (BLAKE3 with a
+  domain, 64 lowercase hexadecimal characters). `modules[].entries` may be empty: nothing is downloaded for
+  that module.
+- `modules[].bytes` is absent when the module's size is unknown, and is zero only when it is known to be zero. A `space` row can
+  say `"at_least": true` when some part of the sum is unknown: `needed_bytes` is then only the known part. Without `at_least` the sum is exact.
+- `lost_here` is what is deleted for good on this computer. A new id or another name needs a new plan and a new yes. It takes over `count` and
+  `ids_sha256` of a row that has more than 200 ids. The module then deletes only if both are still the same: one thing more or fewer needs a new plan.
+  Names can only be compared for ids that both rows show and name.
+  A store here that can't be read stands there as `{"what": "unreadable"}`, under its own module, and the yes counts for that module only.
+- `left_out[].code`: `not_installed`, `nothing_in_backup`, `update_required`, `other_maker`, `key_needed`, `this_computer_only`; unknown ones are
+  shown as they are. `settings.left_out[].why`: `path`, `program`, `this_computer`, `other_system`, `service`, `refused`.
+- At most 256 KiB.

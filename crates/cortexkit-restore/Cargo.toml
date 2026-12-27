@@ -1,0 +1,29 @@
+[package]
+name = "cortexkit-restore"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = true
+description = "Shared forms and rules for bringing a computer's data back: manifest, handoff folder, call, answers, run and plan."
+include = ["Cargo.toml", "README.md", "CONTRACT.md", "CHANGELOG.md", "causes-cortexkit-restore.json", "src/**", "tests/**"]
+
+[features]
+# Runs the integration test that byte-compares the repository-root vectors in test-vectors/restore-v1.
+test-vectors = []
+
+[dependencies]
+cortexkit-causes = { version = "0.1.1", path = "../cortexkit-causes" }
+serde = { version = "1", features = ["derive"] }
+# serde_jcs is the RFC 8785 canonicalizer used by cortexkit-fleet-records; depending on
+# it directly avoids pulling that crate's signature and crypto dependencies in here.
+serde_jcs = "0.2"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+subc-os = { version = "0.1.95", default-features = false }
+tempfile = "3"
+
+[[test]]
+name = "vectors"
+required-features = ["test-vectors"]

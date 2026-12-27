@@ -1,0 +1,17 @@
+{
+  "schema": "cortexkit.causes/v1",
+  "owner": "cortexkit-restore",
+  "causes": [
+    {"code": "folder_unreadable", "group": "disk", "about": "The private handoff folder or its contents could not be read as a valid handoff."},
+    {"code": "here_unreadable", "group": "disk", "about": "Existing data that cannot safely be discarded could not be read."},
+    {"code": "in_use", "group": "wait", "about": "The program is still using the data and must stop before it can be restored."},
+    {"code": "no_destination", "group": "defect", "about": "The program had no destination for the restored data."},
+    {"code": "no_room", "group": "disk", "about": "The disk does not have enough room to restore the data.", "values": [{"name": "needs_bytes", "type": "size", "optional": true}, {"name": "free_bytes", "type": "size", "optional": true}]},
+    {"code": "other_module", "group": "defect", "about": "The handoff belongs to a different module than the one asked to restore it."},
+    {"code": "plan_changed", "group": "permission", "about": "What would be deleted no longer matches the confirmed plan, so a new confirmation is needed."},
+    {"code": "run_unknown", "group": "defect", "about": "The service did not authorize this step of a running restore."},
+    {"code": "undelivered", "group": "wait", "about": "The restore would delete data that another module has not yet received."},
+    {"code": "update_required", "group": "update", "about": "The installed program must be updated before it can read this backup."},
+    {"code": "would_delete", "group": "permission", "about": "A manual restore would delete data that the person has not confirmed may be replaced."}
+  ]
+}
