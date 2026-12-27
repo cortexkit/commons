@@ -11056,6 +11056,16 @@ every reader holds work for wait codes and retries them forever.
   `account_selection_disabled` lets a runner use its own credential. A run
   that already holds an account keeps using it; routing's silence neither
   ends that run nor moves it to another account.
+
+  Since 0.10.90, a runner may also start a new run on the choice that routing
+  made for this session's run just before, so that a person's message doesn't
+  wait for routing. It does so only while nobody answers, never against a
+  refusal, and only if the choice still fits exactly: the same provider and
+  model, the same pin, a sign-in that isn't known to be signed out, limited or
+  blocked. The choice keeps its `paid_credits` mark (routing §9.1.3), and each
+  step on a sign-in that costs money asks the budget owner first, as always.
+  The runner asks routing again for the next run. Without such a choice the
+  rule above holds: `account_selection_refused`, not a code of the runner's own.
 - [pinned] **Sign-in a host cannot hold.** Some hosts cannot keep a request
   open while a person signs in again. When routing answers `auth_required`,
   or another definite sign-in signal arrives (routing §9.1.1: the vault
