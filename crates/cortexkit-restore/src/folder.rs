@@ -347,6 +347,15 @@ impl Handoff {
     /// non-regular file inside an entry being hashed, is refused rather than
     /// hashed or followed.
     pub fn verify(&self) -> Result<(), FolderError> {
+        self.verify_with(|_| ())
+    }
+
+    /// [`Self::verify`], which calls `read` with the bytes read so far, over all
+    /// entries, after each part of a file. A command writes its progress lines
+    /// from it, at most one a second: hashing a large database from a slow disk
+    /// takes longer than a command may be quiet.
+    pub fn verify_with(&self, mut read: impl FnMut(u64)) -> Result<(), FolderError> {
+        let mut bytes = 0;
         for entry in &self.entries {
             let Some(expected) = &entry.digest else {
                 continue;
@@ -357,7 +366,10 @@ impl Handoff {
                 });
             }
             let start = self.checked_entry_path(entry)?;
-            let actual = entry_digest(&start, &entry.id)?;
+            let actual = entry_digest(&start, &entry.id, &mut |more| {
+                bytes += more;
+                read(bytes);
+            })?;
             if &actual != expected {
                 return Err(FolderError::DigestMismatch {
                     id: entry.id.clone(),
@@ -697,7 +709,11 @@ fn write_file_no_link(path: &Path, bytes: &[u8]) -> Result<(), FolderError> {
     Ok(())
 }
 
-fn entry_digest(start: &Path, entry_id: &str) -> Result<String, FolderError> {
+fn entry_digest(
+    start: &Path,
+    entry_id: &str,
+    more: &mut dyn FnMut(u64),
+) -> Result<String, FolderError> {
     let start_meta = fs::symlink_metadata(start).map_err(|error| FolderError::Io {
         path: start.to_path_buf(),
         message: error.to_string(),
@@ -764,7 +780,7 @@ fn entry_digest(start: &Path, entry_id: &str) -> Result<String, FolderError> {
             if meta.is_dir() {
                 stack.push((child_abs, rel));
             } else if meta.is_file() {
-                let file_hash = hash_file(&child_abs)?;
+                let file_hash = hash_file(&child_abs, more)?;
                 files.push((rel, file_hash));
             } else {
                 return Err(FolderError::UnsupportedFile {
@@ -786,7 +802,7 @@ fn entry_digest(start: &Path, entry_id: &str) -> Result<String, FolderError> {
     Ok(hex_lower(&hasher.finalize()))
 }
 
-fn hash_file(path: &Path) -> Result<String, FolderError> {
+fn hash_file(path: &Path, more: &mut dyn FnMut(u64)) -> Result<String, FolderError> {
     let mut file = File::open(path).map_err(|error| FolderError::Io {
         path: path.to_path_buf(),
         message: error.to_string(),
@@ -802,6 +818,7 @@ fn hash_file(path: &Path) -> Result<String, FolderError> {
             break;
         }
         hasher.update(&buffer[..read]);
+        more(read as u64);
     }
     Ok(hex_lower(&hasher.finalize()))
 }

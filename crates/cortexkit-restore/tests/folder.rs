@@ -657,6 +657,12 @@ fn handoff_verify_checks_entry_digests_sorted_by_path_bytes() {
     let handoff = Handoff::open(dir.path(), "example").unwrap();
     handoff.verify().unwrap();
 
+    let mut read = Vec::new();
+    handoff.verify_with(|bytes| read.push(bytes)).unwrap();
+    let all: u64 = items.iter().map(|(_, content)| content.len() as u64).sum();
+    assert_eq!(read.last(), Some(&all));
+    assert!(read.windows(2).all(|pair| pair[0] < pair[1]), "{read:?}");
+
     // Change one byte of one file: verify now refuses with its own variant.
     fs::write(entry_dir.join("b.txt"), b"second file!\n").unwrap();
     let err = handoff.verify().unwrap_err();
