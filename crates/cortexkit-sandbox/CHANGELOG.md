@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.13
+
+- Programs with this crate start again on Linux systems with a glibc older than 2.28. Version
+  0.3.12 called `statx` through the C library, which has it only since then. On a kernel without
+  that call (before 4.11) the rule works as on one that doesn't name the mount.
+
 ## 0.3.12
 
 - On Linux without bubblewrap, `local_sockets` now also refuses a socket that the command has

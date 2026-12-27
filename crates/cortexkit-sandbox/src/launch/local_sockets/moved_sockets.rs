@@ -9,7 +9,6 @@
 //! So the service asks once more before the command runs, and remembers every
 //! socket whose name was outside the list then.
 
-use super::kernel::check;
 use super::session_sockets::identity;
 use super::socket_diag::{self, bound, Bound, FileNumbers};
 use crate::profile::SocketPlaces;
@@ -115,19 +114,31 @@ fn lies_outside(places: &SocketPlaces, name: &Path) -> bool {
 /// The number of the mount through which the file was opened. `None` if the kernel
 /// doesn't say.
 fn mount_of(file: &File) -> io::Result<Option<u64>> {
+    // Called by its number: the function came with glibc 2.28, and a program that
+    // imports it doesn't start on an older system.
     // SAFETY: the structure has only numbers, for which zero is a value. The empty
     // name ends with a zero byte, and the kernel writes one structure.
-    let status = unsafe {
+    let (result, status) = unsafe {
         let mut status: libc::statx = std::mem::zeroed();
-        check(libc::statx(
+        let result = libc::syscall(
+            libc::SYS_statx,
             file.as_raw_fd(),
             c"".as_ptr(),
             libc::AT_EMPTY_PATH,
             libc::STATX_MNT_ID,
             &mut status,
-        ))?;
-        status
+        );
+        (result, status)
     };
+    if result == -1 {
+        let error = io::Error::last_os_error();
+        // Kernels before 4.11 don't have the call.
+        return if error.raw_os_error() == Some(libc::ENOSYS) {
+            Ok(None)
+        } else {
+            Err(error)
+        };
+    }
     Ok((status.stx_mask & libc::STATX_MNT_ID != 0).then_some(status.stx_mnt_id))
 }
 
