@@ -25,6 +25,12 @@ pub struct Env<'a> {
     /// nothing from records is in effect. It doesn't mean "can't tell just now": while the
     /// carrier can't be asked, pass the last known fleet.
     pub fleet_id: Option<&'a str>,
+    /// An opaque id of this computer's present membership of the fleet, from the member
+    /// `membership` of the key book. `None` means "not known", and then nothing is compared.
+    ///
+    /// The same fleet with another membership says that this computer was removed and came back.
+    /// A module that was stopped meanwhile can't see that in any other way.
+    pub membership: Option<&'a str>,
     /// This computer: 32 lowercase hex characters.
     pub machine_id: &'a str,
     /// The trusted keys, or `None` while they can't be read. What was proven before stays in
@@ -47,6 +53,7 @@ impl<'a> Env<'a> {
     ) -> Self {
         Self {
             fleet_id,
+            membership: None,
             machine_id,
             keys,
             now_ms,
@@ -57,5 +64,9 @@ impl<'a> Env<'a> {
     /// The current fleet. An empty id means none, so that it can't match a record's own.
     pub(crate) fn fleet(&self) -> Option<&'a str> {
         self.fleet_id.filter(|id| !id.is_empty())
+    }
+
+    pub(crate) fn membership(&self) -> Option<&'a str> {
+        self.membership.filter(|id| !id.is_empty())
     }
 }

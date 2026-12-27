@@ -33,6 +33,8 @@ use crate::Env;
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct CarrierBook {
     fleet_id: Option<String>,
+    /// The last known membership of that fleet. The guard's state remembers it over a restart.
+    membership: Option<String>,
     /// The id of the last question for everything again. Gone when the fleet changes and when
     /// the watch ends, because an answer to it could then lack a removal.
     question: Option<String>,
@@ -57,6 +59,7 @@ impl CarrierBook {
     pub fn new(last_fleet: Option<String>) -> Self {
         Self {
             fleet_id: last_fleet.filter(|id| !id.is_empty()),
+            membership: None,
             question: None,
             keys: None,
         }
@@ -82,17 +85,31 @@ impl CarrierBook {
             Some(Value::String(id)) if !id.is_empty() => Some(id.clone()),
             Some(_) => return Err(BookError::MemberInvalid { member: "fleet_id" }),
         };
+        let membership = match book.get("membership") {
+            // An older carrier doesn't send it, and a computer without a fleet has none.
+            None if fleet_id.is_some() && fleet_id == self.fleet_id => self.membership.clone(),
+            None => None,
+            Some(Value::String(id)) if !id.is_empty() => Some(id.clone()),
+            Some(_) => {
+                return Err(BookError::MemberInvalid {
+                    member: "membership",
+                })
+            }
+        };
         let (keys, unread) = Keys::read(&book)?;
 
         let taken = Taken {
             fleet_changed: fleet_id != self.fleet_id,
+            membership_changed: membership != self.membership,
             keys_changed: old_keys.as_ref() != Some(&keys),
             unread,
         };
-        if taken.fleet_changed {
+        // The first membership that is heard of ends nothing.
+        if taken.fleet_changed || (taken.membership_changed && self.membership.is_some()) {
             self.question = None;
         }
         self.fleet_id = fleet_id;
+        self.membership = membership;
         self.keys = Some(keys);
         Ok(taken)
     }
@@ -151,7 +168,10 @@ impl CarrierBook {
                 .is_none_or(|box_id| box_id == machine_id)
         });
         let keys = usable.then_some(self as &dyn KeyBook);
-        Env::new(self.fleet_id(), machine_id, keys, now_ms)
+        Env {
+            membership: self.membership.as_deref(),
+            ..Env::new(self.fleet_id(), machine_id, keys, now_ms)
+        }
     }
 }
 
@@ -183,6 +203,10 @@ pub struct Taken {
     /// The computer belongs to another fleet than before, or to none. Store
     /// [`CarrierBook::fleet_id`] together with the guard's state.
     pub fleet_changed: bool,
+    /// This computer has another membership of its fleet than before, so it was removed and came
+    /// back, or the carrier has named the membership for the first time since the module's start.
+    /// [`crate::Guard::recheck`] tells the two apart. There's nothing to store.
+    pub membership_changed: bool,
     /// The keys differ from those before the message, or there were none before it.
     pub keys_changed: bool,
     /// The rows that were left out, in the order of the message. Say in the module's health that
@@ -194,7 +218,7 @@ impl Taken {
     /// Whether the module has to call [`crate::Guard::recheck`] now.
     #[must_use]
     pub const fn changed(&self) -> bool {
-        self.fleet_changed || self.keys_changed
+        self.fleet_changed || self.membership_changed || self.keys_changed
     }
 }
 

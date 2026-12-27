@@ -284,6 +284,17 @@ book.question(&mut random);                    // to ask for all records again, 
 | `null` | it belongs to none, for example because the person removed it from the account | `None`: nothing from records counts |
 | no such member | the carrier can't tell yet | the last known fleet |
 
+**The membership.** The member `membership` is an opaque text. It stays the same for as long as the
+computer belongs to its account, and it's another one after the person removed the computer and it
+came back, also to the same fleet. A module that was stopped meanwhile sees only this difference.
+`env` passes it on, and the guard keeps it in its state; the module has nothing to store.
+
+- Another one than the kept one pauses everything, as a return that the module saw does.
+- The first one that the guard hears of pauses nothing, and the guard keeps it.
+- When the member is missing, nothing is compared, and the kept one stays. Connected Devices before
+  0.1.8 doesn't send it.
+- An empty text or another type is an error, like an empty `fleet_id`.
+
 **The keys** are there from the first message that can be read until the watch ends (`lost`). Before and
 after, `Env::keys` is `None`: what was proven stays, and new containers wait. The last book isn't
 used beyond the end of its watch, because a device could have been removed meanwhile.
@@ -313,7 +324,8 @@ The keys are gone then until the next message that can be read, and the last kno
 
 **What no guard can know.** A computer that was removed from the fleet and never gets online again
 hears of nothing. The same holds while Connected Devices doesn't run. A permission counts there
-until it expires, and one without an expiry goes on counting.
+until it expires, and one without an expiry goes on counting. A removal and a return that both
+happened before Connected Devices named a `membership` leave no trace for a module that was stopped.
 
 ## Fleets and the pause
 
@@ -321,7 +333,7 @@ Only records of the current fleet are in effect, answered and handed out. Those 
 stay in the state and come back when it's the current one again.
 
 Every row is `paused` unless the guard has caught up with the current fleet. The state keeps one
-value for that, the fleet that it last caught up with:
+value for that, the fleet that it last caught up with and the `membership` during which it did:
 
 - `records_caught_up` sets it, but only when `fleet_id` is the current fleet. A message about
   another fleet, or without an id, changes nothing.
@@ -330,6 +342,7 @@ value for that, the fleet that it last caught up with:
 - Each step whose `Env` has another `fleet_id`, or none, clears it. So a change to another fleet
   pauses by itself, and so does coming back to a fleet, also from no fleet at all. While the
   computer was away, nobody brought it that fleet's removals.
+- Each step whose `Env` has another `membership` than the kept one clears it for the same reason.
 
 **After `opened` paused, and after a change of fleet, only a catch-up that answers a question
 asked since then ends the pause.** The carrier doesn't know that the state came back from a backup.
@@ -348,7 +361,8 @@ if book.answered(message_request) {            // `request` in fleet.records_cau
 }
 ```
 
-- `question` gives the same id until the fleet changes, the watch ends or the module starts again.
+- `question` gives the same id until the fleet or the membership changes, the watch ends or the
+  module starts again.
   So a module may ask twice, and the answer to either ends the pause.
 - While nothing is paused, a catch-up needs no question, and passing it on changes nothing.
 - An older `callosum` refuses a member that it doesn't know with `fed_bad_request`. Then ask

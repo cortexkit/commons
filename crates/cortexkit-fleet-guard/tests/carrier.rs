@@ -800,3 +800,145 @@ fn a_permission_stays_while_the_carrier_cant_tell() {
     recheck(&mut module, &book);
     assert_eq!(module.allowed().len(), 2);
 }
+
+/// The stored state as a later start of the module reads it.
+fn stored_and_read(module: &mut Module) {
+    let text = serde_json::to_string(&module.state).unwrap();
+    module.state = serde_json::from_str(&text).unwrap();
+}
+
+fn during(membership: &str) -> Value {
+    with(message(), "membership", json!(membership))
+}
+
+#[test]
+fn a_module_that_was_stopped_while_the_computer_was_removed_pauses() {
+    let mut module = Module::new();
+    let mut book = CarrierBook::new(None);
+    told_by_carrier(&mut module, &mut book, &during("one"));
+    deliver(&mut module, &book, &hammer(1).sign());
+    let counts = [format!("{} tool.look", row_key(HAMMER))];
+    let paused = [format!("{} (paused)", counts[0])];
+    let mark = module.state.mark();
+
+    // An ordinary restart, also with a carrier that names no membership yet.
+    for first in [during("one"), message(), during("one")] {
+        stored_and_read(&mut module);
+        book = CarrierBook::new(Some(FLEET.into()));
+        recheck(&mut module, &book);
+        assert_eq!(module.allowed(), counts);
+        told_by_carrier(&mut module, &mut book, &first);
+        assert_eq!(module.allowed(), counts);
+    }
+    assert_eq!(module.state.mark(), mark);
+
+    // While the module was stopped, the person removed the computer and added it again.
+    stored_and_read(&mut module);
+    book = CarrierBook::new(Some(FLEET.into()));
+    told_by_carrier(&mut module, &mut book, &during("two"));
+    assert_eq!(module.allowed(), paused);
+    assert!(module.guard.paused(&module.state, &book.env(HERE, NOW)));
+    assert_ne!(
+        module.state.mark(),
+        mark,
+        "a backup from before has to be noticed"
+    );
+
+    let step = module
+        .guard
+        .records_caught_up(&module.state, 1, Some(FLEET), &book.env(HERE, NOW));
+    module.save(step.unwrap());
+    assert_eq!(module.allowed(), counts);
+    stored_and_read(&mut module);
+    recheck(&mut module, &book);
+    assert_eq!(module.allowed(), counts);
+    told_by_carrier(&mut module, &mut book, &during("three"));
+    assert_eq!(module.allowed(), paused);
+}
+
+#[test]
+fn the_first_membership_pauses_nothing_and_is_remembered() {
+    let mut module = Module::new();
+    let mut book = CarrierBook::new(None);
+    told_by_carrier(&mut module, &mut book, &message());
+    deliver(&mut module, &book, &hammer(1).sign());
+    let counts = [format!("{} tool.look", row_key(HAMMER))];
+
+    let taken = take(&mut book, &during("one")).unwrap();
+    assert!(taken.membership_changed && taken.changed() && !taken.fleet_changed);
+    recheck(&mut module, &book);
+    assert_eq!(module.allowed(), counts);
+    let taken = take(&mut book, &during("one")).unwrap();
+    assert!(!taken.changed());
+
+    stored_and_read(&mut module);
+    book = CarrierBook::new(Some(FLEET.into()));
+    told_by_carrier(&mut module, &mut book, &during("two"));
+    assert_ne!(module.allowed(), counts);
+}
+
+/// Connected Devices went back to a version that names no membership, and caught up again.
+#[test]
+fn a_catch_up_without_a_membership_keeps_the_known_one() {
+    let mut module = Module::new();
+    let mut book = CarrierBook::new(None);
+    told_by_carrier(&mut module, &mut book, &during("one"));
+    let state = module.state.clone();
+
+    book = CarrierBook::new(Some(FLEET.into()));
+    told_by_carrier(&mut module, &mut book, &message());
+    let env = book.env(HERE, NOW);
+    let step = module
+        .guard
+        .records_caught_up(&module.state, 1, Some(FLEET), &env);
+    module.save(step.unwrap());
+    assert_eq!(module.state, state);
+}
+
+/// Versions before 0.3.9 refuse a state with a member that they don't know. In `caught_up`, they
+/// find another fleet than the current one, and catch up again.
+#[test]
+fn an_older_version_can_read_the_state_and_pauses() {
+    let mut module = Module::new();
+    let mut book = CarrierBook::new(None);
+    told_by_carrier(&mut module, &mut book, &message());
+    let before = serde_json::to_value(&module.state).unwrap();
+    assert_eq!(before["caught_up"], FLEET);
+
+    told_by_carrier(&mut module, &mut book, &during("one"));
+    let mut after = serde_json::to_value(&module.state).unwrap();
+    assert_eq!(after["caught_up"], format!("{FLEET}\none"));
+    after["caught_up"] = json!(FLEET);
+    assert_eq!(after, before);
+}
+
+#[test]
+fn a_question_from_before_the_return_is_answered_by_nobody() {
+    let mut random = |bytes: &mut [u8]| bytes.fill(7);
+    let (mut book, _) = read(&message());
+    let first = book.question(&mut random).unwrap().to_owned();
+    // The membership is only named now. The computer may have had it all the time.
+    let _ = take(&mut book, &during("one")).unwrap();
+    assert!(book.answered(Some(&first)));
+    // A message without it says nothing about a return.
+    let _ = take(&mut book, &message()).unwrap();
+    let _ = take(&mut book, &during("one")).unwrap();
+    assert!(book.answered(Some(&first)));
+    let _ = take(&mut book, &during("two")).unwrap();
+    assert!(!book.answered(Some(&first)));
+}
+
+#[test]
+fn a_membership_that_isnt_a_text_is_an_error() {
+    for strange in [json!(""), json!(1), Value::Null] {
+        let (mut book, _) = read(&message());
+        let refused = take(&mut book, &with(message(), "membership", strange)).unwrap_err();
+        assert_eq!(
+            refused,
+            BookError::MemberInvalid {
+                member: "membership"
+            }
+        );
+        assert!(!has_keys(&book));
+    }
+}
