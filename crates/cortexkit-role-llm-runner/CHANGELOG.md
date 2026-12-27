@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.95
+
+- **For runners:** declare `follows_folder` (§9.37) when a chat works in the folder that its scope names now, looked up
+  before every start. A folder that isn't there is refused the same way for a direct and for a queued send:
+  `invalid_params` with `errors::WorkdirMissingDetail`, which names the folder.
+- Runners with `history_intake` say with one durable event, `history_intake_ended`, that the first reading of a chat's
+  older messages has ended (§4.3).
+
 ## 0.10.94
 
 - **For runners:** declare `spend_check_wait` when you can wait for an unanswered spending check without reporting it as a spending limit. `spend_check` explains the wait; `spend_check_unavailable` ends a timed-out wait and lets callers retry.

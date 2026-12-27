@@ -279,6 +279,43 @@ impl ModelUnavailableDetail {
     }
 }
 
+/// Detail of an [`INVALID_PARAMS`] refusal because the folder of the session's
+/// scope can't be opened as a directory on this computer (CONTRACT §9.37).
+/// `session.send` and `session.start` answer it. For a queued send it is the
+/// `detail` of its run's error, whose `provider_code` is [`INVALID_PARAMS`], too.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct WorkdirMissingDetail {
+    /// Always `scope`.
+    pub field: String,
+    /// Always [`WorkdirMissingDetail::PROBLEM`].
+    pub problem: String,
+    /// The folder that the scope's live epoch names. Runners from before the
+    /// `follows_folder` group leave it out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+}
+
+impl WorkdirMissingDetail {
+    pub const PROBLEM: &'static str = "workdir_missing";
+
+    pub fn new(path: impl Into<String>) -> Self {
+        Self {
+            field: "scope".into(),
+            problem: Self::PROBLEM.into(),
+            path: Some(path.into()),
+        }
+    }
+
+    /// Reads the detail of an [`INVALID_PARAMS`] refusal or run error. `None`
+    /// means that the refusal is about something else.
+    pub fn read(detail: &serde_json::Value) -> Option<Self> {
+        serde_json::from_value(detail.clone())
+            .ok()
+            .filter(|detail: &Self| detail.field == "scope" && detail.problem == Self::PROBLEM)
+    }
+}
+
 /// The complete `session.plan_view` reply exceeds the transport frame limit.
 /// The runner refuses the read instead of truncating the plan.
 pub const TOO_LARGE: &str = "too_large";
@@ -1343,6 +1380,10 @@ pub mod provider_codes {
     /// The runner's model list has no such model. Final; the request was never
     /// sent.
     pub const MODEL_UNKNOWN: &str = super::MODEL_UNKNOWN;
+    /// A queued send's run couldn't start with the session's parameters. Today
+    /// that is only a folder that isn't there, with
+    /// [`super::WorkdirMissingDetail`]. Final; the request was never sent.
+    pub const INVALID_PARAMS: &str = super::INVALID_PARAMS;
     /// Read-only legacy alias. Runners must emit `billing_exhausted` instead.
     pub const INSUFFICIENT_QUOTA: &str = "insufficient_quota";
 
@@ -1380,6 +1421,7 @@ pub mod provider_codes {
         SCOPE_ENDED,
         PROVIDER_NOT_SIGNED_IN,
         MODEL_UNKNOWN,
+        INVALID_PARAMS,
         BILLING_EXHAUSTED,
         ACCOUNT_CHANGED,
         CYBER_POLICY,

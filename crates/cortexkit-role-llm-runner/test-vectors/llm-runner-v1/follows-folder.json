@@ -1,0 +1,69 @@
+{
+  "describe": {
+    "majors": [
+      {
+        "version": "llm-runner/v1",
+        "ops": [
+          "role.describe",
+          "session.baseline",
+          "session.send",
+          "send.status",
+          "run.result"
+        ],
+        "stability": "alpha"
+      }
+    ],
+    "implementation_version": "0.10.95",
+    "capabilities": [
+      "follows_folder"
+    ],
+    "session_capabilities_from": "baseline"
+  },
+  "refused_send": {
+    "code": "invalid_params",
+    "message": "The folder of this chat isn't there: /example/orchard-2027",
+    "detail": {
+      "field": "scope",
+      "problem": "workdir_missing",
+      "path": "/example/orchard-2027"
+    }
+  },
+  "send_status": {
+    "state": "not_delivered",
+    "run_id": "example-unsent-run",
+    "reason": "start_refused"
+  },
+  "run_result": {
+    "run_id": "example-unsent-run",
+    "state": "error",
+    "error": {
+      "class": "permanent",
+      "message": "The folder of this chat isn't there: /example/orchard-2027",
+      "provider_code": "invalid_params",
+      "detail": {
+        "field": "scope",
+        "problem": "workdir_missing",
+        "path": "/example/orchard-2027"
+      }
+    },
+    "awaits": {
+      "party": "nobody",
+      "since_ms": 1900000060000
+    }
+  },
+  "refused_send_without_the_group": {
+    "code": "invalid_params",
+    "message": "The folder of this chat isn't there.",
+    "detail": {
+      "field": "scope",
+      "problem": "workdir_missing"
+    }
+  },
+  "intake_ended_event": {
+    "kind": "control",
+    "cursor": {
+      "seq": 9
+    },
+    "runner_event": "history_intake_ended"
+  }
+}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.100
+
+- For `cortexkit-role-llm-runner` 0.10.95.
+
 ## 0.19.99
 
 - **For runners:** checks `spend_check_wait` (§9.36) with a scripted outage, using `cortexkit-role-llm-runner` 0.10.94.

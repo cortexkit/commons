@@ -858,6 +858,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/on-spend-limit.json"),
     ),
     (
+        "follows-folder.json",
+        include_str!("../test-vectors/llm-runner-v1/follows-folder.json"),
+    ),
+    (
         "spend-check-wait.json",
         include_str!("../test-vectors/llm-runner-v1/spend-check-wait.json"),
     ),
@@ -1350,6 +1354,64 @@ mod tests {
         assert_eq!(error.class, "permanent");
         assert_eq!(error.provider_code, provider_codes::REASONING_DEADLINE);
         assert!(provider_codes::CODES.contains(&provider_codes::REASONING_DEADLINE));
+    }
+
+    #[test]
+    fn a_missing_folder_reads_the_same_from_a_direct_and_a_queued_send() {
+        use crate::{
+            capabilities,
+            describe::check_describe,
+            errors::{self, WorkdirMissingDetail},
+            run::RunResult,
+            send::{SendReply, SendState, REASON_START_REFUSED},
+        };
+
+        let file = load("follows-folder.json");
+        assert!(check_describe(&file["describe"])
+            .unwrap()
+            .declares(capabilities::FOLLOWS_FOLDER));
+
+        let refused = &file["refused_send"];
+        assert_eq!(refused["code"], errors::INVALID_PARAMS);
+        let direct = WorkdirMissingDetail::read(&refused["detail"]).unwrap();
+        assert_eq!(direct, WorkdirMissingDetail::new("/example/orchard-2027"));
+        assert_eq!(serde_json::to_value(&direct).unwrap(), refused["detail"]);
+
+        let sent: SendReply = round_trip("refused queued send", &file["send_status"]);
+        assert_eq!(sent.send_state(), SendState::NotDelivered);
+        assert_eq!(sent.reason.as_deref(), Some(REASON_START_REFUSED));
+        let result: RunResult = round_trip("its run", &file["run_result"]);
+        assert_eq!(sent.run_id.as_deref(), Some(result.run_id.as_str()));
+        let error = result.error.unwrap();
+        assert_eq!(error.class, "permanent");
+        assert_eq!(error.provider_code, errors::INVALID_PARAMS);
+        assert!(errors::provider_codes::CODES.contains(&errors::INVALID_PARAMS));
+        assert_eq!(
+            WorkdirMissingDetail::read(error.detail.as_ref().unwrap()),
+            Some(direct)
+        );
+        assert_eq!(
+            result.awaits,
+            Some(errors::ending_awaits(&error, 1900000060000))
+        );
+
+        // A runner from before the group names no folder.
+        let old = &file["refused_send_without_the_group"]["detail"];
+        assert_eq!(WorkdirMissingDetail::read(old).unwrap().path, None);
+        // The same code about another parameter is something else.
+        let model = serde_json::json!({"field": "plan.model", "reason": "unsupported_model"});
+        assert_eq!(WorkdirMissingDetail::read(&model), None);
+    }
+
+    #[test]
+    fn the_event_at_the_end_of_the_first_reading_round_trips() {
+        use crate::subscribe::{kinds, SubscribeEvent, HISTORY_INTAKE_ENDED};
+
+        let file = load("follows-folder.json");
+        let event: SubscribeEvent = round_trip("intake ended", &file["intake_ended_event"]);
+        assert_eq!(event.kind, kinds::CONTROL);
+        assert!(event.cursor.is_some(), "a durable event has a position");
+        assert_eq!(event.body["runner_event"], HISTORY_INTAKE_ENDED);
     }
 
     #[test]
