@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.13
+
+- `SqliteStore::migrate_marked` takes a `MarkedChain`, which names the steps that an
+  older program can go on with. The database then says which step a program has to
+  know, and an older program that knows it opens the database instead of refusing it.
+  `MarkedChain::check` asks the same on a read-only connection, and
+  `MarkedChain::needed` is the number for a release's manifest. `migrate` stays as it is.
+
 ## 0.5.12
 
 - `StoreError::cause` says `disk_full` also when the account's quota on the disk is used up.

@@ -28,6 +28,36 @@ On Apple platforms, keep the default `DriveCacheFlush::Full` when every committe
 
 For a writable `rusqlite` 0.43 connection you open yourself to run writes or checkpoints on the same database file, call `prepare_sqlite_connection(&conn)` right after opening it to apply the store's per-connection settings (Apple drive-cache flushes, foreign keys and default busy timeout) without migrating, taking the lease or changing the journal mode; a read-only connection does not need it.
 
+## Stores that an older program can still use
+
+An update that is taken back puts an older program in front of a database that a newer one migrated. A program that refuses every such database makes `ck` put an old copy back: everything since the update is lost, and what was waiting then can happen a second time. Most steps don't call for that. `migrate_marked` lets the newer program say so in the database.
+
+```rust
+const HARMLESS: &[HarmlessStep] = &[HarmlessStep {
+    version: 45,
+    because: "a new table; an older program doesn't read it, and a missing row means no answer yet",
+}];
+const CHAIN: MarkedChain = MarkedChain::new(MIGRATIONS, HARMLESS);
+
+let outcome = store.migrate_marked("answers", CHAIN)?;
+if !outcome.can_serve() {
+    // Refuse, as for every database that is too new. `outcome.cause(module_id)` says why.
+}
+```
+
+- **What is stored.** The table `cortexkit_schema_needed (namespace TEXT PRIMARY KEY, version INTEGER NOT NULL)` holds the highest step that a program has to know, per chain. It changes in the transaction of the step. A program may use the database when its own last step is at least that number. Without a number, or with an unreadable one, it refuses. A module that runs its migrations itself can write and read this table by these rules.
+- **A step that isn't named counts as needed.** Name one as harmless only when all of this is true, and write down why:
+  - The older program's statements still work, and nothing that the step or the newer program writes misleads it. One row with a value that it doesn't know mustn't fail a whole list.
+  - The older program may act as if the step weren't there. A new table that holds something back (a block, a removed permission, a deletion) is needed, although it's only a new table.
+  - The newer program copes with rows that the older one wrote after the step. The step doesn't run again, so its new columns are empty there, and a conversion that it made is missing.
+- **Data can change without a step.** When a newer program begins to write something that an older one would misread, add a step for it. `SELECT 1` is enough as its statement.
+- **A new chain** is unknown to older programs, so they can't refuse it. If they couldn't live with it, add a needed step to a chain that they know.
+- **The first version with marks** has to raise the needed step once, with an empty step if there's nothing else to migrate. The version before it refuses every newer database, and somebody can update from there to a later version directly. Only a release whose number is higher than that old version's makes `ck` take the copy that this undo needs.
+- **A chain can begin later than at step 1.** What came before it counts as needed. So a module can run its oldest steps in its own way, and use one marked chain for the rest, for `check` and for the manifest's number.
+- **Never name a step afterwards** that was already released as needed. The number would go down.
+- **For the release,** `MarkedChain::needed()` is the number for `stores` in `release-manifest.json`. With several chains in one database, take their sum. Let the release script call it, so nobody types it. Before a release, open a database of the new version with the released program.
+- **For a self-check,** `MarkedChain::check(&connection, namespace)` answers the same question on a read-only connection.
+
 ## Removals journal
 
 A module's tombstones live inside `store.db`, so an older copy of the database (an Engram restore, a hand-placed export, Time Machine, a new machine) would bring deleted data back. A module that deletes data keeps the evidence of each removal outside the database, in `<store dir>/removals/journal` (directory mode 0700, file mode 0600), and every open replays the records the database has not applied yet before it serves.
