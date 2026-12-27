@@ -548,6 +548,14 @@ new `decision_id`), and the hold stays one hold under its original match key.
 If the owner no longer knows a hold it is asked to extend (after a restart),
 it places it again under that id rather than refusing.
 
+**[pinned]** A hold belongs to the owner that gave it (added in 0.1.24). Whoever stores a
+`hold_id` stores the owner's module id beside it, as the route names it, and sends the id to
+that module only. If another module serves `budget/v1` later, the stored hold is dropped: it
+reserves nothing there, it's never extended or released there, and the next question goes
+without `hold_id`. A module that hands a hold on to another one, as routing does to a runner,
+names the owner with it. A stored hold without an owner is `astrocyte`'s, because no other
+owner had been released before this rule.
+
 **[pinned]** The owner matches priced spend to a hold by the hold's match key,
 the `request_id` it was placed under. A runner's spend facts carry the run id
 (routing's admission id for the run, across account moves), a media provider's

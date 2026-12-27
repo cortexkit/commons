@@ -346,7 +346,15 @@ safe.
   underlying cause for logs, never parsed for behavior. Use
   `ErrorBody::participant_failed_detail()` to decode it; `typed_detail()`
   still handles only the five required-detail codes. The remaining codes
-  carry no detail.
+  define no detail of their own.
+- [pinned] The `detail` of any code may also hold `causes`, a list as
+  `cortexkit-causes` defines it, so that an app can say what went wrong in the
+  person's language. A code without a detail of its own then has
+  `detail: {causes}`. `causes` never changes what the driver does next, and a
+  damaged list is ignored, not the refusal. Readers built with a version
+  before 0.5.5 drop the whole detail of the eight codes above when it holds
+  `causes`. So a participant adds it to those only on a route whose opener
+  declares `causes/v1` in its `consumer_capabilities`.
 
 ### 6.3 Which op may refuse with which code
 

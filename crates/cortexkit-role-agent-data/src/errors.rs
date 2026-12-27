@@ -320,7 +320,8 @@ impl<'de> Deserialize<'de> for RefusalCode {
 /// like the other roles' ERROR bodies, because the daemon owns this frame's
 /// shape; the `detail` objects CONTRACT.md §6.2 defines decode strictly
 /// ([`ErrorBody::typed_detail`], [`ErrorBody::digest_mismatch_detail`],
-/// [`ErrorBody::participant_failed_detail`]).
+/// [`ErrorBody::participant_failed_detail`]), except for `causes`: read that with
+/// `Causes::from_detail` of `cortexkit-causes`.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct ErrorBody {
@@ -380,7 +381,7 @@ impl ErrorBody {
                         "digest_mismatch detail must be an object",
                     ));
                 }
-                serde_json::from_value(value.clone())
+                serde_json::from_value(without_causes(value))
             })
             .transpose()
     }
@@ -413,7 +414,7 @@ impl ErrorBody {
                         "participant_failed detail must be an object",
                     ));
                 }
-                serde_json::from_value(value.clone())
+                serde_json::from_value(without_causes(value))
             })
             .transpose()
     }
@@ -425,7 +426,7 @@ impl ErrorBody {
     pub fn typed_detail(&self) -> Result<Option<Detail>, serde_json::Error> {
         fn take<T: DeserializeOwned>(detail: &Option<Value>) -> Result<T, serde_json::Error> {
             match detail {
-                Some(value) => serde_json::from_value(value.clone()),
+                Some(value) => serde_json::from_value(without_causes(value)),
                 None => Err(serde::de::Error::custom("this refusal code needs a detail")),
             }
         }
@@ -439,6 +440,17 @@ impl ErrorBody {
             _ => return Ok(None),
         }))
     }
+}
+
+/// The members of a detail that this contract defines. `causes` belongs to
+/// `cortexkit-causes`, and any refusal may carry it, so it never makes a detail
+/// unreadable, whatever it holds.
+fn without_causes(detail: &Value) -> Value {
+    let mut detail = detail.clone();
+    if let Some(members) = detail.as_object_mut() {
+        members.remove("causes");
+    }
+    detail
 }
 
 /// The typed `detail` of the six codes that require one.

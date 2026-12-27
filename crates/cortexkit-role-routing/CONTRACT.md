@@ -786,7 +786,8 @@ Placement no longer reads these, but `route.account_for`, a runner's
 - [pinned] `no_route {reason, reset_at_ms?}`. `reason` is an open set:
   `no_available_model`, `missing_capability`, `context_too_small`,
   `quota_or_cooldown`, `all_inadequate`, `accounts_blocked` (§5.4),
-  `harness_unavailable`, `concurrency_full` (§5.3.1). When no session-starting runner lists the requested
+  `harness_unavailable`, `concurrency_full` (§5.3.1), `project_settings` (the project's own
+  settings leave no provider that could do it; not timed). When no session-starting runner lists the requested
   program, answer `no_route` with reason `harness_unavailable`, naming the
   requested harness in the message; this cause is not timed. Other existing
   refusals (including `pin_unavailable` for an unservable pin) are unchanged.
@@ -1061,6 +1062,17 @@ This section binds a provider declaring `select_hold_control` (§4).
   sent `settings.project_id`. It is an open set: `applied`, `none` (no project
   settings), `unresolved` (the project could not be found). An unresolved project
   never refuses selection: select as if it had no settings.
+- [pinned] Settings that can't be read right now are something else (added in
+  0.10.21): the service's project list or the project's folder doesn't answer in
+  time. With a saved copy of the project's settings the router selects with that.
+  Without one it refuses a delegated request, whose stamp names the project, with
+  `routing_not_ready` and `reason: "project_settings"`, because the work would otherwise
+  run where the project doesn't allow it. That holds for `route.select` and
+  `route.select_panel` in every mode. The refusal may carry `retry_after_ms`. Any other request goes
+  on as `unresolved`. A project named by the stamp can be missing from the list
+  because it is new. It counts as `unresolved` only when the service has said so for
+  30 seconds, from its first such answer on; a time in which it doesn't answer never
+  counts towards them.
 - [pinned] `select::check_answer` holds the reachable-route, pin and
   `project_settings` presence rules. Prompt-cache tie-breaking is router policy
   and cannot be checked from an answer.
@@ -1488,7 +1500,7 @@ The answer (`account::AccountForAnswer`):
         lease_valid_until_ms, mode},
   reason: {code, decision_id, policy_version, quota_fetched_at_ms?, quota_age_band},
   service_tier_chosen?: string,
-  budget_hold?: {hold_id, expires_at_ms},
+  budget_hold?: {hold_id, expires_at_ms, owner?},
   paid_credits?: true,                                 // §9.1.3
   limits?: {context_tokens?, output_tokens?, source}   // §9.1.2
 }
@@ -1529,8 +1541,12 @@ The answer (`account::AccountForAnswer`):
   answers, bounded and with the absent-owner rule of `budget/v1`. A
   subscription sign-in is checked only for a choice that pays beyond the plan
   (§9.1.3). On `allow` with a hold, the answer
-  carries `budget_hold {hold_id, expires_at_ms}`: the runner records it with
-  the run and extends it with `hold_id` before each step on that sign-in. It
+  carries `budget_hold {hold_id, expires_at_ms, owner?}`: the runner records it with
+  the run and extends it with `hold_id` before each step on that sign-in.
+  `owner` (added in 0.10.21) is the module id of the budget owner that gave the hold.
+  The hold goes to no other module (`budget/v1`, "Holds"): when another one serves
+  `budget/v1` by then, router and runner drop it and ask without `hold_id`. Without
+  `owner` it is `astrocyte`'s. `budget_hold`
   is absent when no hold was placed, and a runner never reads its absence as
   "no limit". On `refuse` or `pending` the router refuses
   `spend_limit_reached` with `budget/v1`'s detail `{limit, card_id?}`.
@@ -2240,7 +2256,7 @@ place under a concurrency cap, a budget hold. This operation takes them back
 | `admission_conflict` | `route.account_for` (§9.1) | `{}` | no |
 | `pin_generation_conflict` | `route.account_for` (§9.1) | `{}` | no |
 | `catalog_withdrawn` | every op that chooses a model, an engine or an account, lists choices, or quotes a price | `{state: "withdrawn"}` | no (transient) |
-| `routing_not_ready` | the same ops | `{}` | no (transient) |
+| `routing_not_ready` | the same ops | `{reason?, retry_after_ms?}` (added in 0.10.21); the time is only a hint | no (transient) |
 | `routing_unavailable` | a consumer, for its own work (§1) | `{}` | no |
 | `routing_ambiguous` | a consumer, for its own work (§1) | `{modules}` | no |
 
@@ -2254,7 +2270,9 @@ place under a concurrency cap, a budget hold. This operation takes them back
 - [pinned] `routing_not_ready` means routing can't answer yet but expects to
   shortly, for example while it starts, or when the list is trusted again and
   routing hasn't read it yet. It is never an answer about models, accounts or
-  prices. A caller asks again after a few seconds. A computer whose first
+  prices. A caller asks again after a few seconds, or after `retry_after_ms`
+  when the detail names it. `detail.reason` is an open set and says what routing waits for:
+  `project_settings` (§5.6); without it, routing itself is starting. A computer whose first
   trusted list hasn't arrived answers this code, never `catalog_withdrawn`.
 - [pinned] `account_unservable` means retrying the request cannot fix its
   cause. `detail.reason` is an open set: `candidates_disjoint` (well-formed

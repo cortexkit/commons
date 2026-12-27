@@ -98,7 +98,9 @@ open_set! {
         /// `detail.state` is `withdrawn`. Transient, never timed.
         CatalogWithdrawn => "catalog_withdrawn",
         /// Routing can't answer yet, for example while it starts or reads a
-        /// new model list. Transient, never timed.
+        /// new model list. Transient, never timed; `detail.retry_after_ms` may
+        /// hint when to ask again, and `detail.reason` says what it waits for
+        /// ([`ROUTING_NOT_READY_PROJECT_SETTINGS`]).
         RoutingNotReady => "routing_not_ready",
         /// A consumer's own refusal of its work when the catalog lists no
         /// routing provider. Never answered by a provider.
@@ -180,6 +182,9 @@ open_set! {
         /// carries `reset_at_ms` when the earliest reset across entries is
         /// known.
         AccountsBlocked => "accounts_blocked",
+        /// The settings of the request's project leave no provider that could
+        /// serve it. Not timed: only a change of those settings helps.
+        ProjectSettings => "project_settings",
     }
 }
 
@@ -574,6 +579,10 @@ pub struct PinUnavailableDetail {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_at_ms: Option<u64>,
 }
+
+/// `detail.reason` of `routing_not_ready` when the settings of the request's
+/// project can't be read right now and routing has no saved copy.
+pub const ROUTING_NOT_READY_PROJECT_SETTINGS: &str = "project_settings";
 
 /// The reason and timing of `no_route`. Diagnostic members such as `missing`
 /// and [`WAITING_FOR`] are intentionally ignored; readers decide how to wait
