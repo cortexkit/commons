@@ -733,7 +733,9 @@ its next question, and an outage before that still counts as `"none"`.
 | `catalog_complete` is `false`, or the service doesn't answer | As for the last of the three answers above that it got, also before its own restart. Without any, wait. |
 
 A module that doesn't run stays in the catalog with what its manifest provides, so one question
-answers all of this. The Rust client's `find_provider` asks it. When the spender goes on, it logs one
+answers all of this: `catalog_snapshot` in the Rust client, or `find_provider` from
+`subc-client-rs` 0.52.38 on. Before that version, `find_provider` answers `Unknown` in the last two
+rows of the table, which ask for opposite things. When the spender goes on, it logs one
 WARN per outage, not one per call.
 
 **[pinned]** **Waiting** means asking again with the same `request_id` and the same terms, after one

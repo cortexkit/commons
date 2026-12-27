@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.22
+
+- **For spenders:** the contract says which call of the Rust client tells an older service from one that is still adding
+  modules, when the owner of the limits is absent (`catalog_snapshot`, or `find_provider` from `subc-client-rs` 0.52.38 on).
+
 ## 0.1.21
 
 - **For spenders and owners:** use the `limits` word on `allow` verdicts to keep set limits in effect during an outage. Spenders can use the shared catalog and last-word helper and retry bounds; old `allow` replies are unchanged.
