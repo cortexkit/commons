@@ -121,7 +121,26 @@ impl CountRow {
             extra: BTreeMap::new(),
         }
     }
+
+    /// Say how many more of these stand in the backup but can't be read any more.
+    /// `0` says nothing.
+    pub fn with_not_readable(mut self, count: u64) -> Self {
+        if count > 0 {
+            self.extra.insert(NOT_READABLE.to_owned(), count.into());
+        }
+        self
+    }
+
+    /// How many of these the backup holds but can't give back; not in `count`.
+    pub fn not_readable(&self) -> u64 {
+        self.extra
+            .get(NOT_READABLE)
+            .and_then(Value::as_u64)
+            .unwrap_or_default()
+    }
 }
+
+const NOT_READABLE: &str = "not_readable";
 
 /// One `here_now` row: `{ "what", "count"?, "ids"?, "names"?, "ids_sha256"? }`.
 ///

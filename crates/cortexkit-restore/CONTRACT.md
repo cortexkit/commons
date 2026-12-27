@@ -161,6 +161,9 @@ call, with the reason on standard error and no answer. Everything else counts as
   **`here_now` names by `ids` and
   `names`, in the same order, what the restore would delete for good;** everything else only as a count. `names` may be missing where the caller
   shouldn't read them; the person then sees the count.
+- **What the backup holds but can't give back** stands beside the count, already in the preview: `{"what": "credentials", "count": 38,
+  "not_readable": 3}` (since 0.1.1). `count` never includes it. An app says the number before the person's yes. After `placed`, the module
+  says the same as a row of its `todo`, if the person can do something about it.
 - **A row with `ids` always stands for all of them.** Up to 200 it names each one, and `count` is their number. With more than 200 it names the
   first 200, `count` says how many there are, and `ids_sha256` is the SHA-256 of **all** ids, sorted by bytes, each followed by `\n`. A row whose
   `count` is higher than the number of its ids and that has no `ids_sha256` is invalid. An id is 1 to 200 bytes of UTF-8 without control

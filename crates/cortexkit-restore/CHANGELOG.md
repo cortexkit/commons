@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.1
+
+- A `comes_back` row can say how many of its kind the backup holds but can't
+  give back: `not_readable`, with `CountRow::with_not_readable` and
+  `CountRow::not_readable`. Readers of 0.1.0 keep the member without knowing it.
+
 ## 0.1.0
 
 - Add the shared forms of `CONTRACT.md`: the `restore` release-manifest member,

@@ -856,3 +856,25 @@ fn clock_trait_accepts_plain_closures() {
     *ticks.lock().unwrap() = 10_000;
     assert!(progress.worked(2, Some(3)).unwrap());
 }
+
+#[test]
+fn a_row_says_what_the_backup_cannot_give_back() {
+    let mut answer = Answer::new(AnswerResult::WouldPlace, "38 of 41 items can come back.");
+    answer.comes_back = vec![
+        CountRow::new("credentials", 38).with_not_readable(3),
+        CountRow::new("chats", 2).with_not_readable(0),
+    ];
+    let mut out = Vec::new();
+    answer.write_to(&mut out).unwrap();
+    let written: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(
+        written["comes_back"],
+        json!([
+            {"what": "credentials", "count": 38, "not_readable": 3},
+            {"what": "chats", "count": 2}
+        ])
+    );
+    let read = read_lines(&out[..], &check_call(), 0).unwrap().answer;
+    assert_eq!(read.comes_back[0].not_readable(), 3);
+    assert_eq!(read.comes_back[1].not_readable(), 0);
+}
