@@ -907,6 +907,15 @@ impl Restored {
         write_file_no_link(&path, &bytes)
     }
 
+    /// The code of an earlier start that refused this data. Ask this right after
+    /// [`Self::take`]: with a code, the module opens nothing and doesn't try
+    /// again, because `ck` is already putting the old state back.
+    ///
+    /// A refusal file that can't be read is an error, never "not refused".
+    pub fn already_refused(&self) -> Result<Option<String>, FolderError> {
+        read_refusal(&self.sibling(REFUSED_NAME))
+    }
+
     /// Writes `restored-progress.json` with `{"progress": ...}` to reset `ck`'s
     /// five-minute timer while the module needs longer to take the data over.
     pub fn write_progress(
@@ -942,6 +951,20 @@ struct CodeFile {
     code: String,
 }
 
+fn read_refusal(path: &Path) -> Result<Option<String>, FolderError> {
+    let Some(bytes) = read_bounded_no_link(path)? else {
+        return Ok(None);
+    };
+    let file: CodeFile =
+        serde_json::from_slice(&bytes).map_err(|error| FolderError::MalformedDocument {
+            message: format!("restored-refused.json is not valid: {error}"),
+        })?;
+    if !valid_code(&file.code) {
+        return Err(FolderError::InvalidRefusalCode { code: file.code });
+    }
+    Ok(Some(file.code))
+}
+
 /// What [`Restored::status`] reports to `ck` about a module's first start.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RestoredStatus {
@@ -958,16 +981,8 @@ pub enum RestoredStatus {
 impl RestoredStatus {
     pub fn read(data_folder: impl AsRef<Path>) -> Result<Self, FolderError> {
         let folder = data_folder.as_ref();
-        let refused_path = folder.join(REFUSED_NAME);
-        if let Some(bytes) = read_bounded_no_link(&refused_path)? {
-            let file: CodeFile =
-                serde_json::from_slice(&bytes).map_err(|error| FolderError::MalformedDocument {
-                    message: format!("restored-refused.json is not valid: {error}"),
-                })?;
-            if !valid_code(&file.code) {
-                return Err(FolderError::InvalidRefusalCode { code: file.code });
-            }
-            return Ok(Self::Refused { code: file.code });
+        if let Some(code) = read_refusal(&folder.join(REFUSED_NAME))? {
+            return Ok(Self::Refused { code });
         }
 
         let restored_path = folder.join(RESTORED_NAME);

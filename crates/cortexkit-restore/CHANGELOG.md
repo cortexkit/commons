@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2
+
+- `Restored::already_refused` gives the code of an earlier start that refused the
+  data. A module that finds one must not try again.
+- The contract says that restored data gives a module no more time to register, that
+  `ck` compares the bytes of a `copy` right before it moves them in, and that every
+  try to place starts with an empty undo folder.
+
 ## 0.1.1
 
 - A `comes_back` row can say how many of its kind the backup holds but can't
