@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.102
+
+- Takes `cortexkit-role-llm-runner` 0.10.97. The checks are the same.
+
 ## 0.19.101
 
 - **For runners:** the kit checks how a spending wait resumes, expires, and preserves a routing choice and recorded send receipt.

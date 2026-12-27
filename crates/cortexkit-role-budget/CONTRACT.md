@@ -556,6 +556,20 @@ without `hold_id`. A module that hands a hold on to another one, as routing does
 names the owner with it. A stored hold without an owner is `astrocyte`'s, because no other
 owner had been released before this rule.
 
+**[pinned]** Work that extends a hold, such as a run or a live call, never goes on at another
+owner (added in 0.1.25). A hold binds it to the owner that gave it, and so does an approval that
+it waits for (`pending`), so the spender stores the owner with both. If another module serves
+`budget/v1` when the work needs its next answer, the work ends there with
+`spend_check_unavailable`, and nothing more is spent. What is finished stays. New work, with a
+match key of its own, asks the owner of now. The same goes for going back to an earlier owner: a
+key that it knows would bring back its old hold, card or approval, and no answer says whether it
+was decided for this step.
+
+- An owner that is only away, for example while it restarts, isn't another one: the work waits
+  for it.
+- A question without an answer binds nothing. It is asked again, and the owner of now answers it.
+- The spender releases the old hold if its owner still answers; otherwise it expires there.
+
 **[pinned]** The owner matches priced spend to a hold by the hold's match key,
 the `request_id` it was placed under. A runner's spend facts carry the run id
 (routing's admission id for the run, across account moves), a media provider's
