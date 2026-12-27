@@ -255,7 +255,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `{status}`, immediately cancelled or the existing terminal status. First
   terminal status wins; finishing a current unit, deadlines and restarts cannot
   change it or expose a cancelled job's result.
-- [pinned] `media.failure.causes` (added in 0.3.8): three answers may say beside `failure`
+- [pinned] `media.failure.causes`: (added in 0.3.8) three answers may say beside `failure`
   why it failed, in an optional `causes` in the shared form of `cortexkit-causes`: the status
   answer (`media.jobs.status`), the `ended` event of `realtime.watch` and the failed end of a
   stream (`media.stream.answer`). `causes` stands beside `failure`, never in it: a

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.12
+
+- `StoreError::cause` says `disk_full` also when the account's quota on the disk is used up.
+
 ## 0.5.11
 
 - `StoreError::cause`, `sqlite_error_cause` and `MigrationOutcome::cause` give

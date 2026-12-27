@@ -78,6 +78,11 @@ fn store_causes_match_the_published_list_in_both_directions() {
             "disk",
         ),
         (
+            Io(io::Error::new(io::ErrorKind::QuotaExceeded, DETAIL)),
+            "disk_full",
+            "disk",
+        ),
+        (
             Lease(LeaseError::Io(io::Error::new(
                 io::ErrorKind::StorageFull,
                 DETAIL,

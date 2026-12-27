@@ -185,7 +185,11 @@ impl StoreError {
             | Self::RemovalsBehindStore { .. }
             | Self::RemovalsMissing { .. } => DELETIONS_UNREADABLE,
             Self::Io(error) | Self::Lease(LeaseError::Io(error)) => {
-                if error.kind() == std::io::ErrorKind::StorageFull {
+                // With a quota, the disk can have space that this account doesn't.
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::StorageFull | std::io::ErrorKind::QuotaExceeded
+                ) {
                     DISK_FULL
                 } else {
                     DATABASE_UNAVAILABLE
