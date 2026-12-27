@@ -554,7 +554,8 @@ that module only. If another module serves `budget/v1` later, the stored hold is
 reserves nothing there, it's never extended or released there, and the next question goes
 without `hold_id`. A module that hands a hold on to another one, as routing does to a runner,
 names the owner with it. A stored hold without an owner is `astrocyte`'s, because no other
-owner had been released before this rule.
+owner had been released before this rule. The same goes for a stored approval that was still
+`pending` (added in 0.1.26). A question that got no answer has no owner to look up.
 
 **[pinned]** Work that extends a hold, such as a run or a live call, never goes on at another
 owner (added in 0.1.25). A hold binds it to the owner that gave it, and so does an approval that

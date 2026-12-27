@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.26
+
+- **For everybody who stores an approval that is still waiting:** one without a recorded owner is `astrocyte`'s, like a hold without one ("Holds"). Text only.
+
 ## 0.1.25
 
 - **For spenders:** a run or a live call never goes on at another owner of the limits. When another module has taken over, it ends at its next question with `spend_check_unavailable`, and new work asks the new owner ("Holds"). Store the owner with an approval that you wait for, too. Text only; owners change nothing.
@@ -15,7 +19,7 @@
 ## 0.1.22
 
 - **For spenders:** the contract says which call of the Rust client tells an older service from one that is still adding
-  modules, when the owner of the limits is absent (`catalog_snapshot`, or `find_provider` from `subc-client-rs` 0.52.38 on).
+  modules, when the owner of the limits is absent (`catalog_snapshot`, or `find_provider` from `subc-client-rs` 0.52.39 on).
 
 ## 0.1.21
 
