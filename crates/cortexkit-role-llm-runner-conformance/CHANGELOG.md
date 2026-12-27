@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.96
+
+- The `adopt_import_*` cases keep the `backup` value that the runner chose for
+  an imported session. A runner that fixes it when it creates the session could
+  never pass them (§9.14). Callers who don't own the session no longer send a
+  retention policy there.
+
 ## 0.19.95
 
 - Take in `cortexkit-role-llm-runner` 0.10.90.
