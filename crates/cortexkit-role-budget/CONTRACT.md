@@ -207,6 +207,7 @@ Verdict =
   | { decision: "ask",      rule: MediaRule, card_id: string, approval?: ApprovalCard, card_expires_at_ms?: integer }  // see "Media spend"
   | { decision: "declined", rule: MediaRule, card_id: string, approval?: ApprovalCard }  // see "Media spend"
   | { decision: "placement_mismatch" }  // only to a request with strict_placement
+  | { decision: "wait", retry_after_ms: integer }  // only to a spender that reads it, see "When earlier spending isn't added up yet"
 
 ApprovalCard = {
   elicitation_id: string   // the Approvals card on this computer, e.g. "el_2842"
@@ -730,11 +731,13 @@ its next question, and an outage before that still counts as `"none"`.
 | A module that provides `budget-limits-known/v1` is installed and not switched off (`configured_enabled` isn't `false`), whether it runs or not | The last word decides: go on with `"none"`, wait with `"set"`. |
 | There is no such module, and `catalog_complete` is `true` | Go on. Nobody keeps limits there, the person switched the owner off, or it is older and behaves as before 0.1.21. |
 | `catalog_complete` is absent | Go on. The service is older and can't say what is installed. |
-| `catalog_complete` is `false`, or the service doesn't answer | As for the last of the three answers above that it got, also before its own restart. Without any, wait. |
+| `catalog_complete` is `false`, or a module without a known declaration is just starting (`starting`, `restarting`), or the service doesn't answer | As for the last of the three answers above that it got, also before its own restart. Without any, wait. |
 
 A module that doesn't run stays in the catalog with what its manifest provides, so one question
-answers all of this: `catalog_snapshot` in the Rust client, or `find_provider` from
-`subc-client-rs` 0.52.38 on. Before that version, `find_provider` answers `Unknown` in the last two
+answers all of this. The service asks a module that never ran for its declaration, too. Where even
+that failed and the module is `failed`, `stopped` or `disabled`, it doesn't count as the owner: it
+never kept a limit here. The question is `catalog_snapshot` in the Rust client, or `find_provider` from
+`subc-client-rs` 0.52.39 on. Before that version, `find_provider` answers `Unknown` in the last two
 rows of the table, which ask for opposite things. When the spender goes on, it logs one
 WARN per outage, not one per call.
 
@@ -766,6 +769,57 @@ verdict. When the owner (listing `budget-media/v1`) is away, the spender waits u
 seconds. Then, or at once when the person switched the owner off, it refuses its caller with
 `spend_check_unavailable` (retryable), spending nothing. On a computer without any owner the media
 goes ahead, because nobody there could ever give an approval.
+
+### When earlier spending isn't added up yet
+
+(added in 0.1.23) The owner can be there and still not know whether a request fits. Right after
+midnight, or after its own start, what was spent on this computer may not be added up yet, or a bill
+may still wait for its request. This is neither an absent owner nor a limit that was reached.
+
+**[pinned]** For that the owner has the answer `{decision: "wait", retry_after_ms}`. It gives it only
+when a limit or a media rule could apply to the request and the missing sum could change the answer.
+An answer that doesn't need the sum comes first: a rule that says no, an open card,
+`placement_mismatch`, `totals_unsynced`, or `allow` when nothing could apply. With `wait` the owner
+places no hold, files no card, uses up no approval and records no limit event. It never keeps a
+`wait` as the answer for a `request_id`: the same question is judged anew.
+
+**[pinned]** Only a spender that names `spending-unsettled/v1` in the `consumer_capabilities` of its
+`route.open` gets `wait`. Every other spender gets what the owner answered before 0.1.23. An older
+spender can't decode the new answer and would take it for an absent owner.
+
+**[pinned]** What the spender does:
+
+- It sends nothing and asks again with the same `request_id` and the same terms: key, model, price,
+  estimate and run. It waits `retry_after_ms` between two tries, at least 250 ms and at most 5
+  seconds; it reads a missing or unreadable value as one second.
+- It does so for up to **30 seconds** after the first `wait` for this request, and less where the
+  caller's own request ends sooner. A sooner end that the wait for an absent owner (above) has set
+  already counts, too. That end stands, whatever happens meanwhile: a try without an
+  answer, a restart of the owner or of a spender in the middle, or another route.
+- Until then only a new `allow` lets the request go. The table above doesn't, also when the owner
+  is switched off, removed or replaced by an older one meanwhile. Any other readable verdict counts as
+  always.
+- Then it refuses its caller with `spending_unsettled`, retryable, and says that the earlier spending
+  couldn't be checked. That is no limit reached. A run that stops for this keeps what it finished.
+- It doesn't take another key, model or paid account instead. A way that costs nothing, such as a
+  search by words, it may take at once.
+- For the last word about limits (above), `wait` counts as `"set"`.
+
+Only one spender waits for one request, as above. A spender in the middle, such as routing, tries
+once and hands the answer on as `spending_unsettled` with the detail `{retry_after_ms, choice}`. It
+asks the owner for this answer only on behalf of a caller that named `spending-unsettled/v1` on its own
+route, together with that spender's word for an absent owner (routing's `spend-check-wait/v1`). `choice` is a short text that stands for the key, the model and the price that were asked
+about. Only the spender in the middle reads it, so it needs no record of the question. The caller
+sends `choice` back with the repeated question. Then the spender in the middle grants it only when it
+comes to the same choice and the owner answers `allow`.
+
+**Something that already runs**, such as a live call, goes on only for as long as the owner has
+allowed already; `wait` allows no more time. So its provider asks for the next stretch at least 30
+seconds before the allowed one ends, with one `request_id`. When that one ends without an `allow`, the
+call ends as at a limit, with `spending_unsettled`.
+
+A request that nobody needs now, such as one that keeps a cache warm, is left out and asked about at
+its next time.
 
 ## `spend_limit_reached`
 

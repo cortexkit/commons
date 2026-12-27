@@ -25,7 +25,8 @@ impl LastLimits {
         self.word.as_ref()
     }
 
-    /// Record a decoded verdict from a capable owner on a route that asks for `limits`.
+    /// Record a decoded verdict from a capable owner on a route that asks for `limits`,
+    /// or a `wait` verdict from any owner.
     /// `asked_at` and `answered_at` must use the same ordering across calls and restarts.
     /// Use ordered event positions if multiple events can occur on one clock tick.
     pub fn observe(
@@ -40,7 +41,8 @@ impl LastLimits {
             Verdict::Refuse { .. }
             | Verdict::Pending { .. }
             | Verdict::Ask { .. }
-            | Verdict::Declined { .. } => Limits::Set,
+            | Verdict::Declined { .. }
+            | Verdict::Wait { .. } => Limits::Set,
             Verdict::PlacementMismatch => return,
         };
         if word == Limits::None {
@@ -78,6 +80,9 @@ pub enum OwnerCatalog {
 impl OwnerCatalog {
     /// Classify a service response. `has_provider` means an installed module provides
     /// `budget-limits-known/v1` and its `configured_enabled` isn't `false`.
+    /// Also pass `Some(false)` for `catalog_complete` while a module without a known
+    /// declaration is not switched off and is `starting` or `restarting`, because it
+    /// could be the owner; in any other state that module does not count.
     /// If there was no response, use `IncompleteOrUnreachable` directly.
     pub fn from_response(
         has_provider: bool,
@@ -136,6 +141,43 @@ pub fn spend_check_action<'a>(
 
 /// A new question cannot spend while waiting; after this bound the caller can retry.
 pub const NEW_SPEND_CHECK_WAIT: Duration = Duration::from_secs(60);
+/// The longest a request can wait for the owner to add up earlier spending.
+pub const SPENDING_UNSETTLED_WAIT: Duration = Duration::from_secs(30);
+/// Retry advice to use when a `wait` does not carry a readable pause.
+pub const SPENDING_UNSETTLED_DEFAULT_RETRY_MS: i64 = 1_000;
+
+/// Apply a check after the first `wait`, before the deadline. The owner must
+/// answer with a new `allow` before spending, even if it is now absent.
+pub fn spending_unsettled_action(check: SpendCheck<'_>) -> SpendCheckAction<'_> {
+    match check {
+        SpendCheck::Readable(Verdict::Wait { .. }) | SpendCheck::NoReadableVerdict => {
+            SpendCheckAction::Wait
+        }
+        SpendCheck::Readable(verdict) => SpendCheckAction::UseVerdict(verdict),
+    }
+}
+
+/// Set the deadline once, at the first `wait` for a request. Persist the result
+/// with the request: later replies or silence cannot start another wait.
+pub fn spending_unsettled_deadline_ms(
+    first_wait_ms: u64,
+    caller_end_ms: Option<u64>,
+    outage_end_ms: Option<u64>,
+) -> u64 {
+    let end = first_wait_ms.saturating_add(SPENDING_UNSETTLED_WAIT.as_secs() * 1_000);
+    end.min(caller_end_ms.unwrap_or(end))
+        .min(outage_end_ms.unwrap_or(end))
+}
+
+/// The pause between spending checks after a `wait`. Missing or unreadable
+/// advice takes the same pause; the deadline can end the wait sooner.
+pub fn spending_unsettled_retry_pause(retry_after_ms: Option<i64>) -> Duration {
+    Duration::from_millis(
+        retry_after_ms
+            .unwrap_or(SPENDING_UNSETTLED_DEFAULT_RETRY_MS)
+            .clamp(250, 5_000) as u64,
+    )
+}
 /// A live stream or call gets this long from its last answered spending check.
 pub const LIVE_SPEND_CHECK_GRACE: Duration = Duration::from_secs(5 * 60);
 /// Leave the owner time to recover before retrying instead of looping on a failed check.

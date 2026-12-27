@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.10
+
+- **For media providers:** the rule map records that checks for `spending_unsettled` need a budget owner outside the kit.
+
 ## 0.3.9
 
 - **For media providers:** takes in `cortexkit-role-media` 0.3.9. Checks are unchanged.

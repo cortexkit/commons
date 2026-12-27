@@ -95,8 +95,20 @@ pub fn validate_rule_map(
     {
         let id = line
             .strip_prefix("- [pinned] `")
-            .and_then(|v| v.split_once("`:"))
-            .map(|v| v.0)
+            .and_then(|v| v.split_once('`'))
+            .filter(|(_, suffix)| {
+                suffix.starts_with(':')
+                    || suffix.strip_prefix(" (added in ").is_some_and(|note| {
+                        note.split_once("):").is_some_and(|(version, _)| {
+                            version.split('.').count() == 3
+                                && version.split('.').all(|part| {
+                                    !part.is_empty()
+                                        && part.bytes().all(|byte| byte.is_ascii_digit())
+                                })
+                        })
+                    })
+            })
+            .map(|(id, _)| id)
             .ok_or("pinned rule missing marker-position id")?;
         if !id.starts_with("media.")
             || id.split('.').any(|part| {

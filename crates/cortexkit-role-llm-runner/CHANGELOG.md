@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.96
+
+- **For runners and apps:** `spending_unsettled` describes and ends a bounded wait for earlier spending to be added up; it is not a reached limit.
+
 ## 0.10.95
 
 - **For runners:** declare `follows_folder` (§9.37) when a chat works in the folder that its scope names now, looked up

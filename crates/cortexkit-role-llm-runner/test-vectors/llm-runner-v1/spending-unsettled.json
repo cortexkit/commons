@@ -1,0 +1,36 @@
+{
+  "describe": {
+    "majors": [{
+      "version": "llm-runner/v1",
+      "ops": ["role.describe", "session.baseline", "run.status", "session.head", "session.send", "session.send_status", "send.status"],
+      "stability": "alpha"
+    }],
+    "implementation_version": "0.10.96",
+    "capabilities": ["spend_check_wait", "spending_unsettled"],
+    "session_capabilities_from": "baseline"
+  },
+  "paused": {
+    "state": "paused", "reason": "spending_unsettled", "deadline_ms": 1900000030000,
+    "awaits": {"party":"runner","reason":"spending_unsettled","since_ms":1900000000000,"deadline_ms":1900000030000}
+  },
+  "pending_send": {
+    "state": "pending", "submission_id": "example-send",
+    "send_awaits": {"party":"runner","reason":"spending_unsettled","since_ms":1900000000000,"deadline_ms":1900000030000}
+  },
+  "send_status": {
+    "state": "not_delivered", "run_id": "example-unsent-run", "reason": "spending_unsettled"
+  },
+  "run_result": {
+    "run_id": "example-unsent-run", "state": "error",
+    "error": {"class":"transient","message":"Earlier spending is still being added up.","provider_code":"spending_unsettled"},
+    "awaits": {"party":"caller","since_ms":1900000030000}
+  },
+  "head": {
+    "last_ordinal": 8, "first_ordinal": 1, "history_version": 1,
+    "last_run_state": {
+      "run_id":"example-paused-run","state":"paused","reason":"spending_unsettled",
+      "awaits":{"party":"runner","reason":"spending_unsettled","since_ms":1900000000000,"deadline_ms":1900000030000}
+    },
+    "updated_at": 1900000001000, "incarnation": "example-log"
+  }
+}

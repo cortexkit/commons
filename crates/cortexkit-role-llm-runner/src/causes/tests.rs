@@ -17,7 +17,7 @@ fn runner_causes_match_the_published_list_in_both_directions() {
     let list = LIST.to_list();
     assert_eq!(list.to_json(), CAUSES_JSON);
     assert_eq!(CauseList::parse(CAUSES_JSON).unwrap(), list);
-    let cases: [(LlmRunnerCause, &str, &[&str]); 72] = [
+    let cases: [(LlmRunnerCause, &str, &[&str]); 73] = [
         (
             AccessEnded {
                 provider: Some(thing()),
@@ -279,6 +279,7 @@ fn runner_causes_match_the_published_list_in_both_directions() {
             &["until"],
         ),
         (SpendingPlacementChanged, "spending_placement_changed", &[]),
+        (SpendingUnsettled, "spending_unsettled", &[]),
         (StepsUsedUp { limit: Some(12) }, "steps_used_up", &["limit"]),
         (
             StopNotFinished { chats: Some(12) },

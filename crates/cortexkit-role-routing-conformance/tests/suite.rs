@@ -437,6 +437,7 @@ async fn continue_faulty_retry_fails_by_name() {
         &[
             "continue_same_id_returns_identical_offer",
             "continue_changed_question_refused_by_selection_id",
+            "spending_unsettled_continuation",
         ],
         "retry changed offer",
     )

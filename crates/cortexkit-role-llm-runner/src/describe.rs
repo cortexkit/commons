@@ -1287,6 +1287,13 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             "held_calls requires run_status".into(),
         ));
     }
+    if describe.declares(capabilities::SPENDING_UNSETTLED)
+        && !describe.declares(capabilities::SPEND_CHECK_WAIT)
+    {
+        problems.push(DescribeProblem::Undecodable(
+            "spending_unsettled requires spend_check_wait".into(),
+        ));
+    }
     if describe.declares(capabilities::STEP_LIVENESS)
         && !describe.declares(capabilities::RUN_STATUS)
     {

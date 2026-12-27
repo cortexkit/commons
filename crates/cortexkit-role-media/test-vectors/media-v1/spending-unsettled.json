@@ -1,0 +1,13 @@
+{
+  "request_refusal": {
+    "code": "spending_unsettled",
+    "message": "Earlier spending is still being added up.",
+    "detail": {"class": "transient", "retry_after_ms": 1500}
+  },
+  "terminal_failure": {
+    "code": "spending_unsettled",
+    "class": "transient",
+    "message": "Earlier spending is still being added up.",
+    "retry_after_ms": 1500
+  }
+}

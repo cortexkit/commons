@@ -511,6 +511,8 @@ pub mod capabilities {
     pub const WAIT_FOR_ACCOUNT: &str = "wait_for_account";
     /// Spending checks that cannot be answered are reported as runner-owned waits (§9.36).
     pub const SPEND_CHECK_WAIT: &str = "spend_check_wait";
+    /// Wait for earlier spending to be added up before making a paid request.
+    pub const SPENDING_UNSETTLED: &str = "spending_unsettled";
     /// Durable, lower-only session input-token budgets on `session.send`.
     pub const INPUT_TOKEN_CAP: &str = "input_token_cap";
     /// Positive model-response limit in `stop_when.max_steps`.
@@ -744,6 +746,16 @@ pub mod capabilities {
         (WAIT_FOR_ACCOUNT, &[ops::SESSION_SEND, ops::SESSION_HEAD]),
         (
             SPEND_CHECK_WAIT,
+            &[
+                ops::RUN_STATUS,
+                ops::SESSION_HEAD,
+                ops::SESSION_SEND,
+                ops::SESSION_SEND_STATUS,
+                ops::SEND_STATUS,
+            ],
+        ),
+        (
+            SPENDING_UNSETTLED,
             &[
                 ops::RUN_STATUS,
                 ops::SESSION_HEAD,

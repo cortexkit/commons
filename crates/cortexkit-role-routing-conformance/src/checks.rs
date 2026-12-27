@@ -26,6 +26,7 @@ mod serves;
 mod spend_check;
 #[cfg(test)]
 mod spend_check_tests;
+mod spending_unsettled;
 mod warm_credential;
 
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -260,7 +261,7 @@ impl<'a, S: RoutingSubject> Suite<'a, S> {
     /// Run the check named `name` from a fresh provider.
     pub async fn run(&self, name: &str) -> Result<Ending, String> {
         self.fresh().await?;
-        if name.starts_with("spend_check_") {
+        if name.starts_with("spend_check_") || name.starts_with("spending_unsettled_") {
             return self.spend_check(name).await;
         }
         if name == "declared_consumer_conflict_refused" {

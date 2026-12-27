@@ -202,6 +202,8 @@ runner_causes! {
         "A spending limit that the person has set stops this. They raise it or wait for the next period.";
     SpendingPlacementChanged => "spending_placement_changed", "input",
         "The price or the key changed since it was checked, so the earlier check doesn't count any more. The person sends again, and it's asked afresh.";
+    SpendingUnsettled => "spending_unsettled", "wait",
+        "Earlier spending on this computer isn't added up yet. No limit was reached. Trying again in a minute usually helps.";
     StepsUsedUp {
         limit: Option<u64> => (StaticValueSpec::new("limit", ValueType::Count).optional(), opt_number),
     }=> "steps_used_up", "limit",

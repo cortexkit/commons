@@ -113,6 +113,10 @@ pub(super) fn advance(module: &Module, by: std::time::Duration) {
                 state.next_at = None;
                 break;
             }
+            if spending_unsettled::omit_warm(&module.world, session) {
+                state.next_at = Some(at + ttl / 2);
+                continue;
+            }
             let mut request = last.clone();
             request.at_ms = at;
             // Bytes outside the cached prefix change, as they do when a warm

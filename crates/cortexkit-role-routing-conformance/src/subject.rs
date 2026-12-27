@@ -586,10 +586,42 @@ pub trait RoutingSubject: Send + Sync {
         Ok(false)
     }
 
+    /// Make the budget dependency answer `wait` with the supplied delay, or
+    /// restore `allow` with `None`. Requests that cannot read `wait` get `allow`.
+    async fn configure_spending_unsettled(
+        &self,
+        _retry_after_ms: Option<i64>,
+    ) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    /// Spending questions the budget dependency received, in order, including
+    /// ones it did not answer. Observe its route's actual consumer word.
+    async fn spending_unsettled_checks(&self) -> Result<Option<Vec<SpendingQuestion>>, String> {
+        Ok(None)
+    }
+
     /// Count records and placements independently of management replies.
     /// A snapshot before and after the refused request isolates its effects.
     async fn spend_check_effects(&self) -> Result<Option<SpendCheckEffects>, String> {
         Ok(None)
+    }
+}
+
+/// A spending question recorded by the budget dependency.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SpendingQuestion {
+    pub credential_id: String,
+    pub accepts_wait: bool,
+}
+
+impl SpendingQuestion {
+    pub fn new(credential_id: impl Into<String>, accepts_wait: bool) -> Self {
+        Self {
+            credential_id: credential_id.into(),
+            accepts_wait,
+        }
     }
 }
 

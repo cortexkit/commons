@@ -221,6 +221,7 @@ pub const CATALOG_WITHDRAWN: &str = "catalog_withdrawn";
 /// (`is_account_wait` and `is_wait` are false); the prompt may be sent again
 /// later only as a new send.
 pub const SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
+pub use cortexkit_role_budget::SPENDING_UNSETTLED;
 /// A required spending check did not answer before the runner's bound (§9.36).
 pub use cortexkit_role_budget::SPEND_CHECK_UNAVAILABLE;
 
@@ -943,6 +944,7 @@ pub const CODES: &[&str] = &[
     CATALOG_WITHDRAWN,
     SPEND_LIMIT_REACHED,
     SPEND_CHECK_UNAVAILABLE,
+    SPENDING_UNSETTLED,
     PROVIDER_NOT_SIGNED_IN,
     MODEL_UNKNOWN,
     TOO_LARGE,
@@ -1026,6 +1028,7 @@ pub fn is_retryable(code: &str) -> bool {
             | HARNESS_MOVE_CONFLICT
             | CATALOG_WITHDRAWN
             | SPEND_CHECK_UNAVAILABLE
+            | SPENDING_UNSETTLED
             | provider_codes::CREDENTIAL_VAULT_UNAVAILABLE
     )
 }
@@ -1332,6 +1335,7 @@ pub mod provider_codes {
     /// limit and `cause` is absent. Final for this send; not an account wait.
     pub const SPEND_LIMIT_REACHED: &str = super::SPEND_LIMIT_REACHED;
     pub const SPEND_CHECK_UNAVAILABLE: &str = super::SPEND_CHECK_UNAVAILABLE;
+    pub const SPENDING_UNSETTLED: &str = super::SPENDING_UNSETTLED;
     /// The run never started, because it got no credential from a reloading
     /// credential vault within five minutes (§9). Retryable as a new send.
     pub const CREDENTIAL_VAULT_UNAVAILABLE: &str =
@@ -1417,6 +1421,7 @@ pub mod provider_codes {
         CATALOG_WITHDRAWN,
         SPEND_LIMIT_REACHED,
         SPEND_CHECK_UNAVAILABLE,
+        SPENDING_UNSETTLED,
         CREDENTIAL_VAULT_UNAVAILABLE,
         SCOPE_ENDED,
         PROVIDER_NOT_SIGNED_IN,

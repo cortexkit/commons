@@ -590,6 +590,8 @@ pub enum RunReason {
     SpendLimit,
     /// A spending limit may apply but cannot be checked right now.
     SpendCheck,
+    /// Earlier spending is not yet available to the budget owner.
+    SpendingUnsettled,
     /// Routing capacity is occupied; the runner resumes this same run at the
     /// router's expected free-slot time without moving its held account.
     ConcurrencyFull,
@@ -629,6 +631,7 @@ impl From<String> for RunReason {
             "account_limit" => Self::AccountLimit,
             crate::live::run_reasons::SPEND_LIMIT => Self::SpendLimit,
             crate::live::run_reasons::SPEND_CHECK => Self::SpendCheck,
+            crate::live::run_reasons::SPENDING_UNSETTLED => Self::SpendingUnsettled,
             "concurrency_full" => Self::ConcurrencyFull,
             "tool_held" => Self::ToolHeld,
             "provider_retry" => Self::ProviderRetry,
@@ -654,6 +657,7 @@ impl From<RunReason> for String {
             RunReason::AccountLimit => "account_limit".into(),
             RunReason::SpendLimit => crate::live::run_reasons::SPEND_LIMIT.into(),
             RunReason::SpendCheck => crate::live::run_reasons::SPEND_CHECK.into(),
+            RunReason::SpendingUnsettled => crate::live::run_reasons::SPENDING_UNSETTLED.into(),
             RunReason::ConcurrencyFull => "concurrency_full".into(),
             RunReason::ToolHeld => "tool_held".into(),
             RunReason::ProviderRetry => "provider_retry".into(),

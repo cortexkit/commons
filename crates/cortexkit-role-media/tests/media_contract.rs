@@ -84,6 +84,20 @@ fn media_contract_spend_check_unavailable_is_transient() {
 }
 
 #[test]
+fn media_contract_spending_unsettled_is_transient() {
+    let samples = vector("spending-unsettled.json");
+    let refusal: Refusal = round_trip(&samples["request_refusal"]);
+    assert_eq!(refusal.code, SPENDING_UNSETTLED);
+    assert!(refusal.detail.class.is_retryable());
+    assert_eq!(refusal.detail.retry_after_ms, Some(1500));
+    let failure: Failure = round_trip(&samples["terminal_failure"]);
+    assert_eq!(failure.code, SPENDING_UNSETTLED);
+    assert!(failure.class.is_retryable());
+    assert_eq!(failure.retry_after_ms, Some(1500));
+    check_failure(&failure).unwrap();
+}
+
+#[test]
 fn media_contract_spend_limit_refusal_and_failure() {
     let samples = vector("spend-limit.json");
     let refusal: Refusal = round_trip(&samples["request_refusal"]);

@@ -34,6 +34,37 @@ const FAULTS: &[(&str, &str)] = &[
         "spend_check_continuation_not_recorded",
         "spend_check_records_continuation",
     ),
+    ("spending_unsettled_opt_in", "unsettled_only_one_word"),
+    ("spending_unsettled_opt_in", "unsettled_asks_on_legacy"),
+    (
+        "spending_unsettled_opt_in",
+        "unsettled_accepts_choice_without_words",
+    ),
+    ("spending_unsettled_admission", "unsettled_changes_delay"),
+    (
+        "spending_unsettled_admission",
+        "unsettled_passes_over_account",
+    ),
+    (
+        "spending_unsettled_admission",
+        "unsettled_records_admission",
+    ),
+    (
+        "spending_unsettled_continuation",
+        "unsettled_records_continuation",
+    ),
+    (
+        "spending_unsettled_changed_choice",
+        "unsettled_grants_changed_choice",
+    ),
+    (
+        "spending_unsettled_changed_choice",
+        "unsettled_asks_about_changed_choice",
+    ),
+    (
+        "spending_unsettled_unanswered_choice",
+        "unsettled_grants_without_answer",
+    ),
 ];
 
 #[tokio::test]

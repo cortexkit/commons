@@ -1552,6 +1552,29 @@ The answer (`account::AccountForAnswer`):
   - It counts for `route.account_for` in every mode. With `mode: "continue"` it's an error
     beside the three answers of §9.1.1, not one of them: nothing is stored as the first
     answer, and the runner repeats the same question with the same `selection_id`.
+- [pinned] **While earlier spending isn't added up** (added in 0.10.19). The owner answers `wait`
+  only to a spender that reads it (`budget/v1`, "When earlier spending isn't added up yet"). The
+  router asks for that answer only for a caller that named both `spending-unsettled/v1` and
+  `spend-check-wait/v1` in the `consumer_capabilities` of its own route; for every other caller it asks
+  as before. On `wait` it doesn't wait itself. It refuses with the error `spending_unsettled`, transient, not timed, with the
+  detail `{retry_after_ms, choice}`. `retry_after_ms` is the owner's. `choice` is the router's own
+  text for the account, the model and the price that it asked about: 1 to 256 printable ASCII
+  characters without a secret, and nobody else reads anything out of it.
+  - `wait` is no reason to pass over an account: the router doesn't go on to the next one, neither to
+    another key nor to a plan.
+  - The refusal is no decision, and the router records nothing. The caller keeps the time. It repeats
+    the same question under the same `admission_id` (with `mode: "continue"`, `selection_id`) and
+    sends the `choice` back in the request's member `choice`. The member isn't part of what makes a
+    repeated id the same question, and it isn't logged. On a route without both words it is refused
+    with `invalid_request {field: "choice"}`.
+  - A question with `choice` is judged by the usual rules, and it's granted only when the router comes
+    to the same choice and the owner then answers `allow`. The router compares first: about another
+    choice it doesn't ask the owner at all, because the question alone can set money aside or file a
+    card. When it comes to another one, or the owner gives
+    no answer or isn't there any more, the router refuses `spending_unsettled` again, with the
+    `choice` that the caller sent and one second as `retry_after_ms`. Any other refusal stays what
+    it is, and a grant that is recorded already under the id is repeated. That holds after a restart
+    of the router, too, because the caller brings what counts.
 - [pinned] The router passes a limit on in two places: `detail.limit` of that
   refusal, and `result.detail.limit` of a continuation offer (§9.1.1). In both
   it keeps `held_nanos`, and any later member that `budget/v1` adds, only for a
@@ -1571,8 +1594,8 @@ The answer (`account::AccountForAnswer`):
   `account_unservable {reason, ...}` (permanent, not timed),
   `admission_conflict`, `pin_generation_conflict`,
   `spend_limit_reached {limit, card_id?}` (a spending limit the person set;
-  see the spend-limits bullet above), `spend_check_unavailable` (transient, only to a
-  runner that knows it; see the same bullets).
+  see the spend-limits bullet above), `spend_check_unavailable` and `spending_unsettled
+  {retry_after_ms, choice}` (both transient, only to a caller that knows them; see the same bullets).
 - [pinned] `account_selection_disabled` means account selection is off on
   this router; use your own credential. The switch is module-wide, never
   per provider or per pool. The refusal is untimed and carries no

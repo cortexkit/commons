@@ -99,6 +99,9 @@ pub struct ContinueRequest {
     pub previous_decision_id: String,
     pub exhausted: ExhaustedAccount,
     pub selection_id: String,
+    /// On a repeated selection, echo the first `spending_unsettled` refusal's choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<crate::errors::SpendingChoice>,
 }
 
 impl ContinueRequest {
@@ -119,6 +122,7 @@ impl ContinueRequest {
             previous_decision_id: previous_decision_id.into(),
             exhausted,
             selection_id: selection_id.into(),
+            choice: None,
         }
     }
 
@@ -127,6 +131,7 @@ impl ContinueRequest {
     /// a changed question is `invalid_request` naming `selection_id` and must
     /// not replace the first answer.
     pub fn same_question(&self, other: &Self) -> bool {
+        // A choice constrains a new grant but cannot change a recorded answer.
         self.head_turn == other.head_turn
             && self.run_id == other.run_id
             && self.admission_id == other.admission_id
@@ -138,6 +143,11 @@ impl ContinueRequest {
     /// Set whether the owner's daemon-stamped session scope is a head scope.
     pub fn with_head_turn(mut self, head_turn: bool) -> Self {
         self.head_turn = head_turn;
+        self
+    }
+
+    pub fn with_choice(mut self, choice: crate::errors::SpendingChoice) -> Self {
+        self.choice = Some(choice);
         self
     }
 }
@@ -301,6 +311,15 @@ pub fn parse_continue_request(
     params: &Value,
     describe: &RoleDescribe,
 ) -> Result<ContinueRequest, Refusal> {
+    parse_continue_request_with_consumers(params, describe, &[])
+}
+
+/// Decode a continuation with the router's groups and the caller's route words.
+pub fn parse_continue_request_with_consumers(
+    params: &Value,
+    describe: &RoleDescribe,
+    consumer_capabilities: &[&str],
+) -> Result<ContinueRequest, Refusal> {
     let members = Members::of(params)?;
     if members.object.get("fork_of").is_some_and(|v| !v.is_null()) {
         return Err(members.refuse("fork_of", "fork_of is only valid on admit"));
@@ -332,6 +351,7 @@ pub fn parse_continue_request(
         previous_decision_id: members.text("previous_decision_id", None)?,
         exhausted,
         selection_id: members.text("selection_id", Some(ADMISSION_ID_MAX_CHARS))?,
+        choice: crate::account::parse_choice(&members, consumer_capabilities)?,
     })
 }
 

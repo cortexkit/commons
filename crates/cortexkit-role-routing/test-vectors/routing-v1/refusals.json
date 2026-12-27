@@ -2,6 +2,12 @@
   "about": "One refusal body for every refusal code, with the ops that answer it and when its cause ends (wait_until_ms, null when the refusal is not timed). Detail is an object unless omitted as for spend_check_unavailable. The last cases decode an unknown code, which a reader keeps and never treats as timed, and unknown open-set reasons.",
   "refusals": [
     {
+      "name": "spending_unsettled",
+      "ops": ["route.account_for"],
+      "body": {"code":"spending_unsettled", "message":"Earlier spending is still being added up.", "detail":{"retry_after_ms":1500,"choice":"example-paid-choice"}},
+      "wait_until_ms": null
+    },
+    {
       "name": "spend_check_unavailable",
       "ops": ["route.account_for"],
       "body": {"code":"spend_check_unavailable", "message":"Spending limits cannot be checked right now."},

@@ -1040,6 +1040,8 @@ fn budget_sample_checksums_cover_every_file() {
         "verdict-allow-limits-none.json",
         "verdict-allow-limits-none-with-hold.json",
         "verdict-allow-limits-set.json",
+        "verdict-wait.json",
+        "verdict-wait-without-retry.json",
         "release-request-ended-run-id.json",
         "refusal-malformed-strict-placement.json",
         "refusal-malformed-run-id.json",

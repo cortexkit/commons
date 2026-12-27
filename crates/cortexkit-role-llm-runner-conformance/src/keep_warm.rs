@@ -340,7 +340,23 @@ where
             return Err("second real send did not establish a different cache prefix".into());
         }
         let before = snapshot(&session.route, &run_id).await?;
-        let span = if name == "keep_warm_auto_warms_idle_session" {
+        let unsettled = name == "spending_unsettled_skips_cache_warmup";
+        if unsettled
+            && !case
+                .subject
+                .prepare_spending_unsettled(
+                    &session.name,
+                    crate::SpendingUnsettledPoint::CacheWarmup,
+                    crate::SpendingUnsettledAnswer::Wait,
+                )
+                .await
+                .map_err(|e| e.to_string())?
+        {
+            return Ok(Ending::Inapplicable(
+                "adapter cannot make a cache warm-up's spending check wait".into(),
+            ));
+        }
+        let span = if name == "keep_warm_auto_warms_idle_session" || unsettled {
             ttl_ms - 1
         } else {
             4 * ttl_ms
@@ -354,7 +370,24 @@ where
         if idle.now_ms.checked_sub(real.now_ms) != Some(span) {
             return Err("scheduler clock did not advance by the requested duration".into());
         }
-        if off {
+        if unsettled {
+            let activity = case
+                .subject
+                .spend_check_activity(&session.name)
+                .await
+                .map_err(|e| e.to_string())?;
+            let Some(activity) = activity else {
+                return Ok(Ending::Inapplicable(
+                    "adapter cannot observe the cache warming budget check".into(),
+                ));
+            };
+            if activity.spending_checks == 0 || !idle.requests.is_empty() {
+                return Err(
+                    "a cache warm-up must ask about spending but not reach the model after wait"
+                        .into(),
+                );
+            }
+        } else if off {
             if !idle.requests.is_empty() {
                 return Err("keep_warm off sent an idle provider request".into());
             }

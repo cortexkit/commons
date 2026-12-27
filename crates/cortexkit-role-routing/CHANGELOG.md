@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.19
+
+- **For routers and spenders:** `spending_unsettled` carries retry advice and an opaque choice to echo on the same admission or continuation. The refusal is untimed and only available to callers that opt in to both spending-check capabilities.
+
 ## 0.10.18
 
 - **For routers:** return the untimed `spend_check_unavailable` error only on routes that name `spend-check-wait/v1`. It records no admission or continuation answer, so those callers can ask again with the same id.

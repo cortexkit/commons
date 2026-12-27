@@ -181,6 +181,9 @@ pub struct AccountForRequest {
     /// is chosen and isn't part of the body that a repeated `admission_id` is compared by.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<AccountCard>,
+    /// On a repeated admit, echo the first `spending_unsettled` refusal's choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<crate::errors::SpendingChoice>,
 }
 
 impl AccountForRequest {
@@ -212,6 +215,7 @@ impl AccountForRequest {
             parent_conversation_key: None,
             pool: None,
             card: None,
+            choice: None,
         }
     }
 
@@ -230,6 +234,11 @@ impl AccountForRequest {
     /// Set the admission mode.
     pub fn with_mode(mut self, mode: AccountMode) -> Self {
         self.mode = Some(mode);
+        self
+    }
+
+    pub fn with_choice(mut self, choice: crate::errors::SpendingChoice) -> Self {
+        self.choice = Some(choice);
         self
     }
 
@@ -317,11 +326,12 @@ impl AccountForRequest {
     /// an `admission_id`. Standard tier is represented by absence so legacy
     /// normalized requests do not gain a new wire member. Absent warm
     /// credentials and fork parents stay absent; present values participate
-    /// in comparison. `card` is left out: it says who waits for the answer, not
-    /// what is asked.
+    /// in comparison. `card` says who waits for the answer, and `choice`
+    /// constrains a new grant. Neither changes the question.
     pub fn normalized(&self) -> Self {
         let mut normalized = self.clone();
         normalized.card = None;
+        normalized.choice = None;
         normalized.service_tier = normalized.service_tier.filter(|tier| !tier.is_standard());
         normalized
             .affinity_model
@@ -508,6 +518,15 @@ pub fn parse_account_for_request_serving<C: AsRef<str>>(
     params: &Value,
     capabilities: &[C],
 ) -> Result<AccountForRequest, Refusal> {
+    parse_account_for_request_with_consumers(params, capabilities, &[])
+}
+
+/// Decode an account request with the router's groups and the caller's route words.
+pub fn parse_account_for_request_with_consumers<C: AsRef<str>>(
+    params: &Value,
+    capabilities: &[C],
+    consumer_capabilities: &[&str],
+) -> Result<AccountForRequest, Refusal> {
     let members = Members::of(params)?;
     let fork_of: Option<ForkOf> = members.optional("fork_of")?;
     if let Some(fork_of) = &fork_of {
@@ -583,10 +602,14 @@ pub fn parse_account_for_request_serving<C: AsRef<str>>(
             .optional_text("parent_conversation_key", Some(CONVERSATION_KEY_MAX_CHARS))?,
         pool: members.pool()?,
         card: parse_card(&members, capabilities)?,
+        choice: parse_choice(&members, consumer_capabilities)?,
     };
     match request.mode() {
         AccountMode::Admit => {}
         AccountMode::Renew | AccountMode::Reassign => {
+            if request.choice.is_some() {
+                return Err(members.refuse("choice", "choice is only valid on admit or continue"));
+            }
             if request.expected_pin.is_none() {
                 return Err(
                     members.refuse("expected_pin", "renew and reassign require expected_pin")
@@ -598,6 +621,22 @@ pub fn parse_account_for_request_serving<C: AsRef<str>>(
         }
     }
     Ok(request)
+}
+
+pub(crate) fn parse_choice(
+    members: &Members<'_>,
+    consumer_capabilities: &[&str],
+) -> Result<Option<crate::errors::SpendingChoice>, Refusal> {
+    if members.object.contains_key("choice") {
+        if !crate::accepts_spending_unsettled(consumer_capabilities) {
+            return Err(members.refuse(
+                "choice",
+                "the route does not declare both spending-check words",
+            ));
+        }
+        return members.required("choice").map(Some);
+    }
+    Ok(None)
 }
 
 /// A router that doesn't read `card` must not pass over it: it would file the card that
