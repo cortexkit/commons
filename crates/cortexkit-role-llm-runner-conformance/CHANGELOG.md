@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.97
+
+- Take in `cortexkit-role-llm-runner` 0.10.92.
+
 ## 0.19.96
 
 - The `adopt_import_*` cases keep the `backup` value that the runner chose for

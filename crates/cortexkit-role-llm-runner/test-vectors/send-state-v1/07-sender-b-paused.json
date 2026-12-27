@@ -6,6 +6,6 @@
     "seq": "60",
     "session_ref": "78854827f6b9ee06bcfec3c818e40ae1"
   },
-  "nats_msg_id": "78854827f6b9ee06bcfec3c818e40ae1:app-send-7:60",
+  "nats_msg_id": "sender-b:78854827f6b9ee06bcfec3c818e40ae1:app-send-7:60",
   "subject": "ck.box_test.event.runner-a.send_state.v1.sender-b"
 }

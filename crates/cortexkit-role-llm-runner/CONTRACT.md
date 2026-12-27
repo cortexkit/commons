@@ -7001,13 +7001,19 @@ hint, not an authoritative status reply.
   and re-read `session.send_status` through the runner that owns the send.
 - [pinned] `seq` is an integer no larger than 2^53 − 1, so every JSON reader
   decodes it exactly. It strictly increases across notices for the same
-  `(session_ref, send_id)` and never decreases across those of one
+  `(session_ref, sender, send_id)` and never decreases across those of one
   `session_ref`. Two sends of a session may have the same `seq` when one
   durable record changed both, as when a turn with joined sends ends. It is
   not dense and is not comparable across sessions. One runner uses the session log position of the record that
   changed the send.
-- [pinned] `Nats-Msg-Id` is `<session_ref>:<send_id>:<seq>`, so a republish
-  is dropped as a duplicate. The other headers are `kind: send_state`,
+- [pinned] `Nats-Msg-Id` is `<sender module id>:<session_ref>:<send_id>:<seq>`
+  (with the sender since 0.10.92, and in front, so that no id from before can equal one from now), so a republish is dropped as a duplicate. A
+  `send_id` belongs to its sender (§9.7), so two modules may use the same one in
+  one session, and one record can change both sends. Without the sender, the
+  second notice had the first one's id and was lost. A runner's outbox tells
+  its rows apart by the same four parts. Rows that an older version left there
+  go out with the id they have. A reader never reads this id; it gets its own
+  sends by the subject. The other headers are `kind: send_state`,
   `session_ref`, `send_id`, and `seq` (decimal).
 - [pinned] `retracted` exists only in notices. `session.send_status` answers
   a retracted send with its refusal.
@@ -9395,6 +9401,24 @@ keeps the message and sends it by itself.
   request, asks routing without taking an account whether every path is closed,
   and keeps the message back only then; it starts the run when only capacity is
   full, and that run waits by §6. Either way the send starts at most one run.
+- [pinned] **One admission id is one question.** The runner stores an admission's id
+  together with its whole request before it asks for the first time. Every repeat, at
+  `next_ms`, after a notice, after a lost answer or after its own restart, sends the same
+  id with the same request.
+  The question is another one if the person picked another model or account for the chat
+  and the send left that to the chat, or if other sign-ins than before may take the send
+  now. The second counts only while the send waits for an account: an open spending card
+  is not taken away because of it. New estimates, a later time, another view or a hint
+  about a warm account don't change the question.
+  For a changed question the runner gives the old id up for good and takes a new one, in
+  one durable record, before it asks. It sends `route.account_release` for the old id
+  (routing contract §9.2.1), but nothing rests on its answer: whatever the old id still
+  gets, an admission or a yes to its card, starts nothing and is released, too. A yes
+  that the person gave to the old question's card never counts for the new one; that one
+  gets a card of its own.
+  The `send_id` stays the same all the time, and only the newest admission can start its
+  one run. `spending_placement_changed` is no reason for a new admission: it's final, and
+  the send ends as below.
 - [pinned] **What ends the wait otherwise.** If something turns up that waiting
   can't change, for example the model leaves the list or the provider's last
   sign-in is removed, the send ends `not_delivered` with `start_refused` (§9), and

@@ -66,7 +66,16 @@ impl SendStateNotice {
     }
 }
 
-/// Build `Nats-Msg-Id`; reuse the same sequence when republishing a notice.
+/// The `Nats-Msg-Id` of a notice to `sender`, the module id that the subject
+/// ends with. The sender stands in front, so no id of the older form
+/// ([`send_state_msg_id`]) can equal one of these. Reuse the same sequence when republishing a notice.
+pub fn send_state_message_id(sender: &str, session_ref: &str, send_id: &str, seq: u64) -> String {
+    format!("{sender}:{session_ref}:{send_id}:{seq}")
+}
+
+/// The id without the sender, as runners made it before 0.10.92. Two modules
+/// that use the same `send_id` in one session get the same id from it, and one
+/// notice is lost. Use [`send_state_message_id`].
 pub fn send_state_msg_id(session_ref: &str, send_id: &str, seq: u64) -> String {
     format!("{session_ref}:{send_id}:{seq}")
 }

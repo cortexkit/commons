@@ -129,6 +129,10 @@ pub mod send_state {
             include_str!("../test-vectors/send-state-v1/08-sender-b-finished.json"),
         ),
         (
+            "09-sender-b-same-key-as-a.json",
+            include_str!("../test-vectors/send-state-v1/09-sender-b-same-key-as-a.json"),
+        ),
+        (
             "README.md",
             include_str!("../test-vectors/send-state-v1/README.md"),
         ),
