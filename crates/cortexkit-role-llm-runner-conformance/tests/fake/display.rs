@@ -952,6 +952,13 @@ impl Module {
             unit.insert("record".into(), json!(kind));
             if mapped.is_empty() {
                 if (seq, u64::MAX) > after {
+                    if kind == history_intake::COMPLETION {
+                        frames.push(history_intake::completion_frame(
+                            &self.world,
+                            cursor(session, index + 1),
+                        ));
+                        continue;
+                    }
                     let mut frame = SubscribeEvent::new(kinds::CONTROL);
                     frame.cursor = Some(cursor(session, index + 1));
                     frame.body = unit;

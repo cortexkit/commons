@@ -248,6 +248,8 @@ pub enum Capability {
     WaitForAccount,
     /// Runner-owned spending check waits (llm-runner §9.36).
     SpendCheckWait,
+    /// Runs work in the live scope epoch's directory (llm-runner §9.37).
+    FollowsFolder,
     /// The `run_cause` group: `send_id` on the live `run_started` event,
     /// naming the send that started the run, absent only for a turn the
     /// host started with no send.
@@ -432,6 +434,7 @@ impl Capability {
         Self::Causes,
         Self::WaitForAccount,
         Self::SpendCheckWait,
+        Self::FollowsFolder,
         Self::RunCause,
         Self::StepEvents,
         Self::RoutedAccounts,
@@ -546,6 +549,7 @@ impl Capability {
             Self::Causes => groups::CAUSES,
             Self::WaitForAccount => groups::WAIT_FOR_ACCOUNT,
             Self::SpendCheckWait => groups::SPEND_CHECK_WAIT,
+            Self::FollowsFolder => groups::FOLLOWS_FOLDER,
             Self::RunCause => groups::RUN_CAUSE,
             Self::StepEvents => groups::STEP_EVENTS,
             Self::RoutedAccounts => groups::ROUTED_ACCOUNTS,
@@ -603,6 +607,24 @@ pub struct SpendCheckActivity {
     pub cards_requested: usize,
     /// The account and model of each actual model invocation, in call order.
     pub model_targets: Vec<(String, String)>,
+}
+
+/// Scope and filesystem arrangements for [`LlmRunnerSubject::arrange_follows_folder`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FollowsFolderScenario {
+    /// Set the initial live scope to an existing directory.
+    Initial,
+    /// Raise the epoch to a different existing directory; leave the old one in place.
+    Moved,
+    /// Raise the epoch to name a path that does not exist.
+    Missing,
+    /// Raise the epoch to name an existing regular file, not a directory.
+    File,
+    /// Stage a new epoch with a missing directory for the next queued start.
+    MissingBeforeQueuedStart,
+    /// Stop answering scope lookups without ending the stored live epoch.
+    OwnerSilent,
 }
 
 /// An account or model-admission state the adapter can put on a session for
@@ -2798,6 +2820,45 @@ pub trait LlmRunnerSubject: Harness {
     /// Complete the seeded intake, then allow accepted sends to start runs.
     async fn finish_history_intake(&self, _session: &str) -> Result<bool, HarnessError> {
         Ok(false)
+    }
+
+    /// Whether this runner implements a contract older than 0.10.95, before
+    /// the durable `history_intake_ended` event was specified. This skips only
+    /// the event case; an adapter that does not say is checked.
+    fn history_intake_predates_ended_event(&self) -> bool {
+        false
+    }
+
+    /// Arrange the scope and path on the runner's machine. Keep the scope's
+    /// owner, ref and recorded identities fixed. Return the epoch's exact
+    /// `workdir`, or `None` when the adapter cannot arrange this scenario.
+    /// The adapter owns the filesystem fixture and its cleanup.
+    ///
+    /// For `MissingBeforeQueuedStart`, stage the epoch change now, but raise
+    /// it only after the held run ends and before the queued run starts. If
+    /// that boundary cannot be held, return `None`. For `OwnerSilent`, leave
+    /// the current epoch and its directory untouched and return its path;
+    /// the test route must not supply a fresher epoch.
+    async fn arrange_follows_folder(
+        &self,
+        _session: &str,
+        _scenario: FollowsFolderScenario,
+    ) -> Result<Option<String>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Observe the workdir actually used by a successful run. Read it at
+    /// the execution boundary (for example from a tool running there), not
+    /// from the scope configuration. Required for the successful-run
+    /// scenarios of [`Self::arrange_follows_folder`].
+    async fn follows_folder_run_workdir(
+        &self,
+        _session: &str,
+        _run_id: &str,
+    ) -> Result<String, HarnessError> {
+        Err(HarnessError::new(
+            "no run workdir observation is implemented",
+        ))
     }
 
     /// Build first-send fields for a plan with one tool item served by

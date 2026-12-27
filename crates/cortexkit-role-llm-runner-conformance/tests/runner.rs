@@ -8,6 +8,7 @@ mod cache_policy;
 mod compaction_change;
 mod fake;
 mod fixture_admission;
+mod follows_folder;
 mod host_start;
 mod keep_warm;
 mod on_spend_limit;
@@ -1345,6 +1346,7 @@ async fn history_intake_reference_and_absent_hooks() {
     let names = [
         "history_intake_growing_prefix",
         "history_intake_send_waits_for_history",
+        "history_intake_ended_event",
     ];
     let report = run(&intake_subject(None)).await;
     for name in names {
@@ -1377,6 +1379,64 @@ async fn history_intake_faulty_fakes_fail_by_name() {
     ] {
         let report = run(&intake_subject(Some(defect))).await;
         println!("{defect}: {name}: {}", failed(&report, name));
+    }
+}
+
+const INTAKE_EVENT: &str = "history_intake_ended_event";
+
+async fn intake_event_report(subject: &FakeSubject) -> SuiteReport {
+    let dir = tempfile::tempdir().unwrap();
+    run_suite_with(
+        subject,
+        dir.path(),
+        SuiteOptions::new().only(|name| name == INTAKE_EVENT),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn history_intake_ended_event_observes_served_streaming() {
+    let mut typed = intake_subject(None);
+    typed.capabilities.insert(Capability::LiveEvents);
+    assert_feature_passed(&intake_event_report(&typed).await, INTAKE_EVENT);
+
+    let mut legacy = intake_subject(None);
+    legacy.defects.history_intake_legacy = true;
+    let mut unstreamed = intake_subject(None);
+    unstreamed.capabilities.remove(&Capability::Streaming);
+    for (subject, why) in [
+        (&legacy, "before 0.10.95"),
+        (&unstreamed, "session.subscribe"),
+    ] {
+        let report = intake_event_report(subject).await;
+        assert!(
+            matches!(report.outcome(INTAKE_EVENT), Some(CaseOutcome::Inapplicable { reason })
+            if reason.contains(why)),
+            "{}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn history_intake_ended_event_faults_fail_by_name() {
+    for typed in [false, true] {
+        for (defect, expected) in [
+            ("event_missing", "no history_intake_ended event"),
+            ("event_duplicate", "exactly one durable"),
+            ("event_no_cursor", "exactly one durable"),
+            ("event_early", "did not follow the final imported message"),
+            ("event_stale_head", "head still carried history_intake"),
+        ] {
+            let mut subject = intake_subject(Some(defect));
+            if typed {
+                subject.capabilities.insert(Capability::LiveEvents);
+            }
+            let report = intake_event_report(&subject).await;
+            let failure = failed(&report, INTAKE_EVENT);
+            assert!(failure.contains(expected), "{defect}: {failure}");
+        }
     }
 }
 
@@ -2182,6 +2242,7 @@ const OPTIONAL_GROUPS: &[Capability] = &[
     Capability::ForkAnswer,
     Capability::ForkEffort,
     Capability::HistoryIntake,
+    Capability::FollowsFolder,
     Capability::PlanNotes,
     Capability::MediaRefs,
     Capability::ToolMediaRefs,
