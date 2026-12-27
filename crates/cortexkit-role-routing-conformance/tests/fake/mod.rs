@@ -1045,10 +1045,12 @@ impl RoutingSubject for FakeSubject {
         capabilities: &[&str],
     ) -> Result<Option<FakeRoute>, String> {
         let mut route = self.route(stamp).await?;
-        route.spend_check_wait_consumer = capabilities
-            .contains(&cortexkit_role_routing_conformance::wire::SPEND_CHECK_WAIT_CONSUMER);
-        route.spending_unsettled_consumer = capabilities
-            .contains(&cortexkit_role_routing_conformance::wire::SPENDING_UNSETTLED_CONSUMER);
+        use cortexkit_role_routing_conformance::wire;
+        route.spend_check_wait_consumer = wire::accepts_spend_check_wait(capabilities)
+            || (route.fault("spend_check_takes_one_word")
+                && capabilities.contains(&wire::SPEND_CHECK_WAIT_CONSUMER));
+        route.spending_unsettled_consumer =
+            capabilities.contains(&wire::SPENDING_UNSETTLED_CONSUMER);
         Ok(Some(route))
     }
 
@@ -1215,11 +1217,12 @@ fn meets(requirements: &Requirements, model: &CatalogModel, iq_ceiling: u8) -> b
 impl FakeRoute {
     fn spend_consumer_words(&self) -> Vec<&'static str> {
         use cortexkit_role_routing_conformance::wire::{
-            SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
+            ACCOUNT_FINAL_ON_RESUME_CONSUMER, SPENDING_UNSETTLED_CONSUMER,
+            SPEND_CHECK_WAIT_CONSUMER,
         };
         let mut words = Vec::new();
         if self.spend_check_wait_consumer {
-            words.push(SPEND_CHECK_WAIT_CONSUMER);
+            words.extend([SPEND_CHECK_WAIT_CONSUMER, ACCOUNT_FINAL_ON_RESUME_CONSUMER]);
         }
         if self.spending_unsettled_consumer {
             words.push(SPENDING_UNSETTLED_CONSUMER);
@@ -2691,9 +2694,14 @@ impl FakeRoute {
         let mut consumer_words = self.spend_consumer_words();
         if params.get("choice").is_some() && self.fault("unsettled_accepts_choice_without_words") {
             use cortexkit_role_routing_conformance::wire::{
-                SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
+                ACCOUNT_FINAL_ON_RESUME_CONSUMER, SPENDING_UNSETTLED_CONSUMER,
+                SPEND_CHECK_WAIT_CONSUMER,
             };
-            consumer_words.extend([SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER]);
+            consumer_words.extend([
+                SPENDING_UNSETTLED_CONSUMER,
+                SPEND_CHECK_WAIT_CONSUMER,
+                ACCOUNT_FINAL_ON_RESUME_CONSUMER,
+            ]);
         }
         let request =
             cortexkit_role_routing_conformance::wire::account::parse_account_for_request_with_consumers(

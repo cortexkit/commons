@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.28
+
+- Takes `cortexkit-role-routing` 0.10.23.
+- The spending checks open their routes with `account-final-on-resume/v1`, too. `spend_check_only_opted_in` fails a router that refuses a route which names only `spend-check-wait/v1`.
+
 ## 0.12.27
 
 - Takes `cortexkit-role-routing` 0.10.22. The checks are the same.

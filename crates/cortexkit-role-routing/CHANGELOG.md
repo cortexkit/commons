@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.23
+
+- **For routers and runners:** a caller may be asked to wait for the spending limits only when its route names `spend-check-wait/v1` and `account-final-on-resume/v1` (§9.1). One word alone counts as none. What a route has named stays while it's open: the router doesn't drop the wait because the budget owner is away.
+- `accepts_spend_check_wait` answers it for a route's words, and `accepts_spending_unsettled` builds on it.
+
 ## 0.10.22
 
 - **For routers and runners:** a run whose hold belongs to another budget owner than today's ends instead of asking the new one without `hold_id` (§9.1, `budget/v1` 0.1.25). The 30 seconds for a project that the service doesn't know start anew when it didn't answer in between (§5.6). Text only.

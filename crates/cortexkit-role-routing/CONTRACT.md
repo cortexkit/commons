@@ -1560,6 +1560,13 @@ The answer (`account::AccountForAnswer`):
   with no `detail` member. It does so only on a route that named `spend-check-wait/v1` in its
   `consumer_capabilities`. An older runner doesn't know the code and may end the run for good,
   so for it the router goes on as before.
+  - A caller that names `spend-check-wait/v1` names `account-final-on-resume/v1`, too (added in
+    0.10.23). After a wait the account or its price may have changed, and only a caller with both
+    ends the work on `spending_placement_changed` (§9.1, `account_unservable`). The router reads both
+    words when the route opens, and a route with the first one alone counts as one without it.
+  - What a route has named stays as it is while the route is open. The router doesn't drop the wait
+    because the budget owner is away or has changed, or because the service's list of programs is
+    incomplete.
   - One bounded attempt may need more than one question, such as finding the hold again and
     then extending it. All of them share one deadline, and if one gets no answer, nothing is granted.
   - The refusal is no decision. The router records no answer, and the same question under the same
@@ -1570,9 +1577,9 @@ The answer (`account::AccountForAnswer`):
     answer, and the runner repeats the same question with the same `selection_id`.
 - [pinned] **While earlier spending isn't added up** (added in 0.10.19). The owner answers `wait`
   only to a spender that reads it (`budget/v1`, "When earlier spending isn't added up yet"). The
-  router asks for that answer only for a caller that named both `spending-unsettled/v1` and
-  `spend-check-wait/v1` in the `consumer_capabilities` of its own route; for every other caller it asks
-  as before. On `wait` it doesn't wait itself. It refuses with the error `spending_unsettled`, transient, not timed, with the
+  router asks for that answer only for a caller that named `spending-unsettled/v1` and may be
+  asked to wait at all (the bullet above): its route names `spend-check-wait/v1` and
+  `account-final-on-resume/v1`, too. For every other caller it asks as before. On `wait` it doesn't wait itself. It refuses with the error `spending_unsettled`, transient, not timed, with the
   detail `{retry_after_ms, choice}`. `retry_after_ms` is the owner's. `choice` is the router's own
   text for the account, the model and the price that it asked about: 1 to 256 printable ASCII
   characters without a secret, and nobody else reads anything out of it.
@@ -1582,7 +1589,7 @@ The answer (`account::AccountForAnswer`):
     the same question under the same `admission_id` (with `mode: "continue"`, `selection_id`) and
     sends the `choice` back in the request's member `choice`. That holds for every mode; a `renew` or
     `reassign` repeats with the id that it was first asked with. The member isn't part of what makes a
-    repeated id the same question, and it isn't logged. On a route without both words it is refused
+    repeated id the same question, and it isn't logged. On a route without the three words it is refused
     with `invalid_request {field: "choice"}`.
   - A question with `choice` is judged by the usual rules, and it's granted only when the router comes
     to the same choice and the owner then answers `allow`. The router compares first: about another

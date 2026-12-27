@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.98
+
+- **For runners:** a runner that declares `spend_check_wait` names `account-final-on-resume/v1` beside `spend-check-wait/v1` on its routes to routing, and ends on `spending_placement_changed` (§9.36). Text only.
+
 ## 0.10.97
 
 - **For runners:** a run whose hold or pending approval belongs to another owner of the limits than the one that serves `budget/v1` now ends with `spend_check_unavailable` instead of going on there (§9.36). An owner that is only away is waited for, as before. Text only.

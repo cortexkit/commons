@@ -18,6 +18,7 @@ async fn spend_check_cases_accept_a_conforming_router() {
 
 const FAULTS: &[(&str, &str)] = &[
     ("spend_check_only_opted_in", "spend_check_refuses_legacy"),
+    ("spend_check_only_opted_in", "spend_check_takes_one_word"),
     (
         "spend_check_admission_not_recorded",
         "spend_check_records_admission",
