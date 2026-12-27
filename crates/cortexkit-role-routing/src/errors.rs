@@ -17,6 +17,9 @@ use serde_json::{Map, Value};
 
 pub use cortexkit_role_budget::{SPEND_CHECK_UNAVAILABLE, SPEND_LIMIT_REACHED};
 
+pub const SPENDING_UNSETTLED: &str = "spending_unsettled";
+const SPENDING_UNSETTLED_DEFAULT_RETRY_MS: i64 = 1_000;
+
 open_set! {
     /// A refusal code. The contract's refusal table lists which op answers
     /// each one.
@@ -70,6 +73,9 @@ open_set! {
         SpendLimitReached => "spend_limit_reached",
         /// A spending check did not answer. Transient, untimed, and without detail.
         SpendCheckUnavailable => "spend_check_unavailable",
+        /// Earlier spending isn't added up yet. Transient and untimed;
+        /// `detail.retry_after_ms` is the pause before asking again.
+        SpendingUnsettled => "spending_unsettled",
         /// `route.account_for`: the accounts left are held in reserve.
         AccountPoolReserveLimited => "account_pool_reserve_limited",
         /// `route.account_for`: account selection is off on this router for
@@ -198,6 +204,69 @@ pub enum AccountUnservableReason {
 
 /// Maximum credential ids in each `account_unservable` diagnostic list.
 pub const MAX_UNSERVABLE_CREDENTIAL_IDS: usize = 64;
+
+/// Opaque account, model and price choice to echo on a repeated spending check.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(try_from = "String")]
+pub struct SpendingChoice(String);
+
+impl SpendingChoice {
+    pub fn new(choice: impl Into<String>) -> Result<Self, &'static str> {
+        Self::try_from(choice.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for SpendingChoice {
+    type Error = &'static str;
+
+    fn try_from(choice: String) -> Result<Self, Self::Error> {
+        if (1..=256).contains(&choice.len()) && choice.bytes().all(|b| (b' '..=b'~').contains(&b)) {
+            Ok(Self(choice))
+        } else {
+            Err("choice must be 1–256 printable ASCII characters")
+        }
+    }
+}
+
+/// Detail of a transient, untimed [`RefusalCode::SpendingUnsettled`] refusal.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct SpendingUnsettled {
+    #[serde(
+        default = "spending_unsettled_default_retry_ms",
+        deserialize_with = "spending_unsettled_retry_ms"
+    )]
+    pub retry_after_ms: i64,
+    pub choice: SpendingChoice,
+}
+
+impl SpendingUnsettled {
+    /// Forward the owner's delay unchanged. Use the default if it gave no readable delay.
+    pub fn new(retry_after_ms: Option<i64>, choice: SpendingChoice) -> Self {
+        Self {
+            retry_after_ms: retry_after_ms.unwrap_or(SPENDING_UNSETTLED_DEFAULT_RETRY_MS),
+            choice,
+        }
+    }
+}
+
+fn spending_unsettled_default_retry_ms() -> i64 {
+    SPENDING_UNSETTLED_DEFAULT_RETRY_MS
+}
+
+fn spending_unsettled_retry_ms<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<i64, D::Error> {
+    Value::deserialize(deserializer).map(|value| {
+        value
+            .as_i64()
+            .unwrap_or(SPENDING_UNSETTLED_DEFAULT_RETRY_MS)
+    })
+}
 
 /// A refusal body: `{code, message, detail}`.
 #[derive(Clone, Debug, PartialEq, Deserialize)]

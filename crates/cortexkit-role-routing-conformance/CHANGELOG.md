@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.24
+
+- **For routers:** the kit checks that the `spending_unsettled` refusal is opt-in, records no decision, and cannot grant a different or unchecked choice on retry.
+
 ## 0.12.23
 
 - **For routers:** checks that `spend_check_unavailable` is opt-in and does not decide the question, using `cortexkit-role-routing` 0.10.18.

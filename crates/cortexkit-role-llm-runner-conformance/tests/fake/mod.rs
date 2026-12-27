@@ -100,6 +100,7 @@ mod output_refs;
 mod plan_mid_run_apply;
 mod post_tool_hooks;
 mod spend_check_wait;
+mod spending_unsettled;
 pub use post_tool_hooks::HookFault;
 mod promote;
 mod refusal_causes;
@@ -301,6 +302,7 @@ pub struct Defects {
     /// (case name, fault) breaking one `on_spend_limit` rule on that case's sessions only.
     pub on_spend_limit: Option<(&'static str, &'static str)>,
     pub spend_check_wait: Option<(&'static str, &'static str)>,
+    pub spending_unsettled: Option<(&'static str, &'static str)>,
     /// Break one rule of the refused-send causes fixture.
     pub refusal_causes: Option<&'static str>,
     /// (case name, fault) breaking one `wait_for_account` rule on that case's sessions only.
@@ -939,6 +941,7 @@ struct World {
     pre_step_refusals: Mutex<BTreeSet<String>>,
     spend_limits: Mutex<BTreeMap<String, on_spend_limit::ArmedLimit>>,
     spend_checks: Mutex<BTreeMap<String, spend_check_wait::Fixture>>,
+    unsettled_checks: Mutex<BTreeMap<String, spending_unsettled::Fixture>>,
     wait_account: Mutex<wait_for_account::Fixture>,
     spend_limit_refuse_at_send: bool,
     tool_input_cap: Option<usize>,
@@ -1405,6 +1408,7 @@ struct SendRec {
 #[derive(Clone, Debug)]
 struct RunRec {
     awaits: Option<cortexkit_role_llm_runner::awaits::RunAwaits>,
+    spending_choice: Option<String>,
     route_decision_id: Option<String>,
     account_route: Option<cortexkit_role_llm_runner::send::AccountRoute>,
     directives: Vec<cortexkit_role_llm_runner::directives::DirectiveName>,
@@ -2696,6 +2700,7 @@ impl Module {
                         cortexkit_role_llm_runner::usage::SessionUsage::new(&run_id)
                     });
                     sess.runs.push(RunRec {
+                        spending_choice: None,
                         consecutive_cuts: 0,
                         awaits: None,
                         route_decision_id: record["route_decision_id"].as_str().map(str::to_owned),
@@ -2969,6 +2974,9 @@ impl Module {
                     run.state = text("state");
                     run.reason = record["reason"].as_str().map(str::to_owned);
                     run.awaits = serde_json::from_value(record["awaits"].clone()).unwrap();
+                    if let Some(choice) = record["spending_choice"].as_str() {
+                        run.spending_choice = Some(choice.to_owned());
+                    }
                 }
             }
             "terminal" => {
@@ -3498,6 +3506,10 @@ impl Module {
             if !model_started && spend_check_wait::before_step(self, session, run_id, turn_index)? {
                 return Ok(());
             }
+            if !model_started && spending_unsettled::before_step(self, session, run_id, turn_index)?
+            {
+                return Ok(());
+            }
             if !model_started
                 && on_spend_limit::before_model_step(self, session, run_id, turn_index)?
             {
@@ -3559,6 +3571,7 @@ impl Module {
             let received = self.world.model_calls.lock().unwrap().insert(model_key);
             if received {
                 spend_check_wait::model_called(&self.world, session, turn_index);
+                spending_unsettled::model_called(&self.world, session, turn_index);
             }
             let frozen = sess
                 .run(run_id)
@@ -4788,7 +4801,12 @@ impl Module {
         let run = sessions[session]
             .run(&send.run_id)
             .expect("a send's run exists");
-        if send.row_id.is_empty() && run.reason.as_deref() == Some("spend_check") {
+        if send.row_id.is_empty()
+            && matches!(
+                run.reason.as_deref(),
+                Some("spend_check" | "spending_unsettled")
+            )
+        {
             return respond(
                 SendReply::new(send_states::PENDING)
                     .with_submission_id(&run.run_id)
@@ -4830,7 +4848,10 @@ impl Module {
             reply = reply.with_submission_id(format!("sub-{}-{}", run.run_id, send.resend_count));
         }
         if send.delivery == groups::QUEUE {
-            if session.starts_with(IMMEDIATE_SEND_SESSION) {
+            if spending_unsettled::keeps_receipt(&self.world, session) {
+                reply =
+                    reply.with_delivered(Delivered::new(delivered_as::TURN).with_ref(&run.run_id));
+            } else if session.starts_with(IMMEDIATE_SEND_SESSION) {
                 // The send started its run right away, so it carries that
                 // run as its turn receipt from the first reply on.
                 match defects.send_turn_receipt {
@@ -5880,7 +5901,8 @@ impl Module {
                     "session_structured_output_jcs": session_structured_output_jcs,
                     "client_message_id": request.client_message_id(&self.world.groups).ok().flatten(),
                     "on_spend_limit": request.on_spend_limit,
-                    "hold_before_chat": spend_check_wait::hold_before_chat(&self.world, session) }),
+                    "hold_before_chat": spend_check_wait::hold_before_chat(&self.world, session)
+                        || spending_unsettled::hold_before_chat(&self.world, session) }),
         )?;
         follows_folder::record_run(&self.world, session, &run_id, workdir);
         if let Some(old) = &interrupted {
@@ -8390,6 +8412,7 @@ impl FakeSubject {
                     pre_step_refusals: Mutex::new(BTreeSet::new()),
                     spend_limits: Mutex::new(BTreeMap::new()),
                     spend_checks: Mutex::new(BTreeMap::new()),
+                    unsettled_checks: Mutex::new(BTreeMap::new()),
                     wait_account: Mutex::new(wait_for_account::Fixture::default()),
                     spend_limit_refuse_at_send: self.spend_limit_refuse_at_send,
                     tool_input_cap: self.tool_input_cap,
@@ -8780,7 +8803,27 @@ impl LlmRunnerSubject for FakeSubject {
         session: &str,
     ) -> Result<Option<cortexkit_role_llm_runner_conformance::SpendCheckActivity>, HarnessError>
     {
-        Ok(Some(spend_check_wait::activity(&self.world(), session)))
+        Ok(Some(
+            spending_unsettled::activity(&self.world(), session)
+                .unwrap_or_else(|| spend_check_wait::activity(&self.world(), session)),
+        ))
+    }
+
+    async fn prepare_spending_unsettled(
+        &self,
+        session: &str,
+        point: cortexkit_role_llm_runner_conformance::SpendingUnsettledPoint,
+        answer: cortexkit_role_llm_runner_conformance::SpendingUnsettledAnswer,
+    ) -> Result<bool, HarnessError> {
+        spending_unsettled::configure(&self.world(), session, point, answer);
+        Ok(true)
+    }
+
+    async fn spending_unsettled_routing_choices(
+        &self,
+        session: &str,
+    ) -> Result<Option<Vec<Option<String>>>, HarnessError> {
+        Ok(Some(spending_unsettled::choices(&self.world(), session)))
     }
 
     async fn prepare_account_wait(
@@ -10602,6 +10645,9 @@ impl LlmRunnerSubject for FakeSubject {
                 })?;
                 spend_check_wait::tick(&module, session).map_err(|Killed| {
                     HarnessError::new("module was killed at a spending check deadline")
+                })?;
+                spending_unsettled::tick(&module, session).map_err(|Killed| {
+                    HarnessError::new("module was killed while retrying a spending wait")
                 })?;
             }
         }

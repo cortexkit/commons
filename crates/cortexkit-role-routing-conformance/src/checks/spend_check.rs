@@ -2,7 +2,7 @@ use super::*;
 use cortexkit_role_routing::{
     account_continue::{ContinueAnswer, ContinueRequest, ExhaustedAccount},
     errors::SPEND_CHECK_UNAVAILABLE,
-    SPEND_CHECK_WAIT_CONSUMER,
+    SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
 };
 
 const OPT_IN: &str = "spend_check_only_opted_in";
@@ -27,7 +27,8 @@ async fn unavailable<R: RoutingRoute>(route: &R, params: &Value) -> Check {
 impl<S: RoutingSubject> Suite<'_, S> {
     pub(super) async fn spend_check(&self, name: &str) -> Result<Ending, String> {
         let consumer = self.route_as(CONSUMER).await?;
-        let continuation = name == CONTINUATION;
+        let unsettled = name.starts_with("spending_unsettled_");
+        let continuation = name == CONTINUATION || name == "spending_unsettled_continuation";
         if continuation {
             let describe: RoleDescribe =
                 answer(&consumer, ops::ROLE_DESCRIBE, &json!({}), "role.describe").await?;
@@ -36,7 +37,7 @@ impl<S: RoutingSubject> Suite<'_, S> {
                     "router does not declare account_continue".into(),
                 ));
             }
-        } else if !matches!(name, ADMISSION | OPT_IN) {
+        } else if !unsettled && !matches!(name, ADMISSION | OPT_IN) {
             return Err(format!("unknown spending check {name}"));
         }
         let mut catalog = fixture::catalog();
@@ -66,9 +67,14 @@ impl<S: RoutingSubject> Suite<'_, S> {
         )
         .await?;
         let stamp = RouteStamp::unscoped(&selected.runner.module);
+        let words: &[&str] = if unsettled {
+            &[SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER]
+        } else {
+            &[SPEND_CHECK_WAIT_CONSUMER]
+        };
         let Some(runner) = self
             .subject
-            .route_with_consumer_capabilities(&stamp, &[SPEND_CHECK_WAIT_CONSUMER])
+            .route_with_consumer_capabilities(&stamp, words)
             .await?
         else {
             return Ok(Ending::NotApplicable(
@@ -113,6 +119,11 @@ impl<S: RoutingSubject> Suite<'_, S> {
         } else {
             admission.clone()
         };
+        if unsettled {
+            return self
+                .spending_unsettled(name, &runner, &stamp, request, catalog)
+                .await;
+        }
         let before = self.subject.spend_check_effects().await?;
         if before.is_none() && name != OPT_IN {
             return Ok(Ending::NotApplicable(

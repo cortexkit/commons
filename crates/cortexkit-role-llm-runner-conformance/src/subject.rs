@@ -248,6 +248,7 @@ pub enum Capability {
     WaitForAccount,
     /// Runner-owned spending check waits (llm-runner §9.36).
     SpendCheckWait,
+    SpendingUnsettled,
     /// Runs work in the live scope epoch's directory (llm-runner §9.37).
     FollowsFolder,
     /// The `run_cause` group: `send_id` on the live `run_started` event,
@@ -434,6 +435,7 @@ impl Capability {
         Self::Causes,
         Self::WaitForAccount,
         Self::SpendCheckWait,
+        Self::SpendingUnsettled,
         Self::FollowsFolder,
         Self::RunCause,
         Self::StepEvents,
@@ -549,6 +551,7 @@ impl Capability {
             Self::Causes => groups::CAUSES,
             Self::WaitForAccount => groups::WAIT_FOR_ACCOUNT,
             Self::SpendCheckWait => groups::SPEND_CHECK_WAIT,
+            Self::SpendingUnsettled => groups::SPENDING_UNSETTLED,
             Self::FollowsFolder => groups::FOLLOWS_FOLDER,
             Self::RunCause => groups::RUN_CAUSE,
             Self::StepEvents => groups::STEP_EVENTS,
@@ -607,6 +610,27 @@ pub struct SpendCheckActivity {
     pub cards_requested: usize,
     /// The account and model of each actual model invocation, in call order.
     pub model_targets: Vec<(String, String)>,
+}
+
+/// Boundaries at which the adapter can answer a spending check with a wait.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SpendingUnsettledPoint {
+    BeforeReceipt,
+    AfterReceipt,
+    BetweenSteps,
+    CacheWarmup,
+}
+
+/// Answer from the scripted spending dependency, not from the runner under test.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum SpendingUnsettledAnswer {
+    Wait,
+    Allow,
+    Silent,
+    RoutingWait { choice: Option<String> },
+    RoutingRejectsChoice,
 }
 
 /// Scope and filesystem arrangements for [`LlmRunnerSubject::arrange_follows_folder`].
@@ -2126,6 +2150,29 @@ pub trait LlmRunnerSubject: Harness {
         &self,
         _session: &str,
     ) -> Result<Option<SpendCheckActivity>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Drive the real budget or routing dependency at the named boundary.
+    /// `Wait` and `RoutingWait` give a pause of 1,000 ms. `RoutingRejectsChoice`
+    /// refuses the member by name as unknown; `Silent` gives no readable answer.
+    /// A later call replaces only the dependency's answer, not the runner's
+    /// persisted deadline or receipt. Return false if the boundary cannot be driven.
+    async fn prepare_spending_unsettled(
+        &self,
+        _session: &str,
+        _point: SpendingUnsettledPoint,
+        _answer: SpendingUnsettledAnswer,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Each actual routing question's `choice`, starting with the first question
+    /// at the scripted boundary. Observe the wire, not the runner's records.
+    async fn spending_unsettled_routing_choices(
+        &self,
+        _session: &str,
+    ) -> Result<Option<Vec<Option<String>>>, HarnessError> {
         Ok(None)
     }
 

@@ -2,8 +2,10 @@ use std::time::Duration;
 
 use cortexkit_role_budget::{
     decode_verdict_reply, decode_verdict_reply_with_limits, encode_verdict_reply_with_limits,
-    spend_check_action, verdict_retry_pause, CatalogAnswer, LastLimits, Limits, OwnerCatalog,
-    SpendCheck, SpendCheckAction, Verdict, LIVE_SPEND_CHECK_GRACE, NEW_SPEND_CHECK_WAIT,
+    spend_check_action, spending_unsettled_deadline_ms, spending_unsettled_retry_pause,
+    verdict_retry_pause, CatalogAnswer, LastLimits, Limits, OwnerCatalog, SpendCheck,
+    SpendCheckAction, Verdict, LIVE_SPEND_CHECK_GRACE, NEW_SPEND_CHECK_WAIT,
+    SPENDING_UNSETTLED_WAIT,
 };
 
 #[test]
@@ -139,4 +141,119 @@ fn spend_check_retry_pauses_and_bounds() {
         [0, 1, 2, 3, 4, u32::MAX].map(verdict_retry_pause),
         [1, 2, 4, 8, 15, 15].map(Duration::from_secs)
     );
+}
+
+#[test]
+fn spending_unsettled_round_trips_wait_vectors() {
+    for (sample, expected) in [
+        (
+            include_str!("../test-vectors/budget-v1/verdict-wait.json"),
+            Some(1500),
+        ),
+        (
+            include_str!("../test-vectors/budget-v1/verdict-wait-without-retry.json"),
+            None,
+        ),
+    ] {
+        let body = format!(r#"{{"result":{}}}"#, sample.trim_end());
+        let verdict = decode_verdict_reply(body.as_bytes()).unwrap();
+        let Verdict::Wait { retry_after_ms, .. } = verdict else {
+            panic!("expected wait, got {verdict:?}");
+        };
+        assert_eq!(retry_after_ms, expected);
+        let (verdict, allow_word) = decode_verdict_reply_with_limits(body.as_bytes()).unwrap();
+        assert_eq!(allow_word, None);
+        assert_eq!(
+            encode_verdict_reply_with_limits(&verdict, None).unwrap(),
+            body.as_bytes()
+        );
+    }
+    assert_eq!(
+        serde_json::to_string(&Verdict::wait(1500)).unwrap(),
+        include_str!("../test-vectors/budget-v1/verdict-wait.json").trim_end()
+    );
+}
+
+#[test]
+fn spending_unsettled_uses_the_default_pause_for_unreadable_advice() {
+    for bad_pause in ["null", "true", "[]", "{}", "1.5", r#""1000""#] {
+        let body = format!(r#"{{"result":{{"decision":"wait","retry_after_ms":{bad_pause}}}}}"#);
+        let verdict = decode_verdict_reply(body.as_bytes()).unwrap();
+        let Verdict::Wait {
+            retry_after_ms: None,
+            ..
+        } = verdict
+        else {
+            panic!("expected wait without usable advice, got {verdict:?}");
+        };
+    }
+    assert_eq!(
+        [
+            None,
+            Some(-1),
+            Some(250),
+            Some(2424),
+            Some(5000),
+            Some(8000)
+        ]
+        .map(spending_unsettled_retry_pause),
+        [1000, 250, 250, 2424, 5000, 5000].map(Duration::from_millis)
+    );
+}
+
+#[test]
+fn spending_unsettled_deadline_never_extends_an_existing_end() {
+    assert_eq!(SPENDING_UNSETTLED_WAIT.as_secs(), 30);
+    assert_eq!(spending_unsettled_deadline_ms(1000, None, None), 31_000);
+    assert_eq!(
+        spending_unsettled_deadline_ms(1000, Some(21_000), None),
+        21_000
+    );
+    assert_eq!(
+        spending_unsettled_deadline_ms(1000, Some(21_000), Some(9000)),
+        9000
+    );
+    assert_eq!(
+        spending_unsettled_deadline_ms(1000, Some(32_000), Some(40_000)),
+        31_000
+    );
+    assert_eq!(
+        spending_unsettled_deadline_ms(u64::MAX - 1, None, None),
+        u64::MAX
+    );
+}
+
+#[test]
+fn spending_unsettled_counts_as_set_even_without_a_word() {
+    let mut limits = LastLimits::default();
+    limits.observe(0, 1, &Verdict::allow(), Some(Limits::None));
+    limits.observe(2, 3, &Verdict::wait(1_500), None);
+    limits.observe(2, 4, &Verdict::allow(), Some(Limits::None));
+    assert_eq!(limits.word(), Some(&Limits::Set));
+}
+
+#[test]
+fn spending_unsettled_never_falls_back_to_spending_without_an_answer() {
+    use cortexkit_role_budget::spending_unsettled_action;
+
+    let no_answer = SpendCheck::NoReadableVerdict;
+    assert_eq!(
+        spend_check_action(
+            no_answer,
+            OwnerCatalog::Definite(CatalogAnswer::CompleteWithoutProvider),
+            None
+        ),
+        SpendCheckAction::GoOn
+    );
+    assert_eq!(spending_unsettled_action(no_answer), SpendCheckAction::Wait);
+    assert_eq!(
+        spending_unsettled_action(SpendCheck::Readable(&Verdict::wait(1000))),
+        SpendCheckAction::Wait
+    );
+    for verdict in [Verdict::allow(), Verdict::PlacementMismatch] {
+        assert_eq!(
+            spending_unsettled_action(SpendCheck::Readable(&verdict)),
+            SpendCheckAction::UseVerdict(&verdict)
+        );
+    }
 }

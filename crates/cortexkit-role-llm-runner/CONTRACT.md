@@ -455,6 +455,7 @@ format stays between the catalog and the runner.
 | `session_hold` | `session.hold` | §9.34 |
 | `wait_for_account` | `session.send` with `wait_for_account`; `session.head` (`waiting_send`); no added op or discovery metadata | §9.35 |
 | `spend_check_wait` | `run.status`, `session.head`, `session.send` and `send_status` with the reason `spend_check`; no added op or discovery metadata | §9.36 |
+| `spending_unsettled` | `run.status`, `session.head`, `session.send` and `send_status` with the reason `spending_unsettled`; no added op or discovery metadata | §9.38 |
 | `run_cause` | `session.subscribe` with `send_id` on `run_started` (it requires `live_events`) | §7.1 |
 | `attachments` | `session.upload_begin`, `session.upload_append`, `session.upload_status`, `session.upload_commit`, `session.media_read`, `session.send`, `session.read` | §9.12 |
 | `media_only_send` | `session.send` with media content and no prompt text; requires `attachments` | §9, §9.12 |
@@ -3079,7 +3080,8 @@ state, polled without reading the transcript.
   The run pauses and resumes itself on its held account, without moving it or
   rebuilding its prompt cache; this is not that account's usage limit.
   `routing_hold`: routing told the caller to hold. `spend_check`: a spending
-  limit may count and nobody can check it right now (§9.36). The existing
+  limit may count and nobody can check it right now (§9.36). `spending_unsettled`: earlier
+  spending isn't added up yet (§9.38). The existing
   `account_limit` waits until an account that the run may use can take its next
   step.
 - [pinned] **Report what you can see.** A declaring runner reports a wait
@@ -8429,7 +8431,10 @@ provider's breakpoint limit (four on Anthropic).
 - [pinned] The runner sends `tool.yield {call_key, reason: "person_message"}`
   to each eligible call in parallel, never delaying the durable store of the
   steer behind the yields. A second steer never re-yields a call already
-  yielded. It waits at most five seconds per call for the call's final frame:
+  yielded: one that the provider accepted, or that hasn't answered yet. After
+  `not_yieldable`, which only speaks of that moment, a later steer asks again. The runner may
+  also ask again by itself while a steer waits for the call, at most once every two
+  seconds (added in 0.10.96). It waits at most five seconds per call for the call's final frame:
   - A held reply with `held.reason: "running", held.yielded: true` closes the
     call now, using its interim content as the tool result. The runner never
     puts this call in `held_calls` (§6.1) and never pauses the run for it.
@@ -9557,6 +9562,45 @@ and records stay the same, and nothing is stored under a new key.
   what a person typed. Nobody does it for another one.
 - [pinned] **A file that was placed in the old folder** for a send isn't moved and
   isn't placed a second time. Older words of the chat that name old paths stay as they are.
+
+### 9.38 `spending_unsettled`: work waits until earlier spending is added up
+
+The Spending Tracker can be there and still not know what was spent so far, for example right
+after midnight. Then it answers `wait`, and the same question is asked again for up to 30 seconds. The
+rules are in `budget/v1`, "When earlier spending isn't added up yet". This section says what a chat
+shows and how it ends.
+
+- [pinned] `spending_unsettled` is an opt-in describe group (added in 0.10.96). A runner that
+  declares it declares `spend_check_wait`, too. It names `spending-unsettled/v1` in the
+  `consumer_capabilities` of its routes to routing and to the budget owner, and to routing also
+  `spend-check-wait/v1`. The owner's `wait` and routing's error `spending_unsettled`
+  are the same case.
+- [pinned] The first such answer sets one deadline for the request, 30 seconds later, or the
+  caller's own if that is sooner. The runner asks the same question again after the
+  `retry_after_ms` that came with the answer, or after one second when that is missing or
+  unreadable. To routing it sends back the `choice` from the first refusal
+  (`routing/v1` §9.1), also after its own restart. Neither a missing answer nor a restart of any
+  program moves the deadline, and the 60 seconds of §9.36 don't start anew.
+- [pinned] Without a readable `choice` in routing's refusal, or when the router refuses the member as
+  one that it doesn't know, the runner can't prove what it repeats. Then the wait ends at once as at
+  the deadline. It never asks again without the `choice`, and never goes on with the account that it
+  used before. `choice` stays between the runner and the router: no app, model or log gets it.
+- [pinned] Meanwhile a run that has finished a model step shows as `paused` with the reason
+  `spending_unsettled` and `awaits {party: "runner", reason: "spending_unsettled", since_ms, deadline_ms}`
+  (§6.1.1 says when a short wait is reported). A new send stays `pending` with the same members in
+  `send_awaits`. If the owner stops answering, this reason stays.
+- [pinned] At the deadline nothing was spent for the request. The run ends `error` with
+  `spending_unsettled`, and what it finished stays. A send ends `not_delivered` with that reason
+  only when its words never entered the chat and never reached a host. Otherwise it keeps its
+  ordinary receipt, also when no model step was taken, and nobody sends the words again (§9.36). The
+  code is retryable. What §9.36 says about a sender with nobody in front of it counts here, too.
+- [pinned] A runner that can't hold its host's request for that long may end the step and
+  start it again. It then asks the same question for the rest of the time.
+- [pinned] What §9.36 says about a run that waits for the person at a limit, a send with
+  `wait_for_account`, a side question and a request that keeps a cache warm counts here, too, with 30
+  seconds in place of the 60.
+- [pinned] An app says that earlier spending is still being added up, never that a limit was
+  reached. `on_spend_limit` doesn't change any of this.
 
 ## 10. `session.baseline` and the admission reply
 

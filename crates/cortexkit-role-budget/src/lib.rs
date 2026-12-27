@@ -12,9 +12,11 @@ pub use media::{
     Covers, EstCovers, MediaKind, MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode,
 };
 pub use outage::{
-    spend_check_action, verdict_retry_pause, CatalogAnswer, LastLimits, Limits, OwnerCatalog,
-    SpendCheck, SpendCheckAction, FIRST_VERDICT_RETRY_PAUSE, LIVE_SPEND_CHECK_GRACE,
-    MAX_VERDICT_RETRY_PAUSE, NEW_SPEND_CHECK_WAIT,
+    spend_check_action, spending_unsettled_action, spending_unsettled_deadline_ms,
+    spending_unsettled_retry_pause, verdict_retry_pause, CatalogAnswer, LastLimits, Limits,
+    OwnerCatalog, SpendCheck, SpendCheckAction, FIRST_VERDICT_RETRY_PAUSE, LIVE_SPEND_CHECK_GRACE,
+    MAX_VERDICT_RETRY_PAUSE, NEW_SPEND_CHECK_WAIT, SPENDING_UNSETTLED_DEFAULT_RETRY_MS,
+    SPENDING_UNSETTLED_WAIT,
 };
 pub use reply::{
     decode_release_reply, decode_verdict_reply, decode_verdict_reply_with_approval,
@@ -48,6 +50,8 @@ pub const BUDGET_RUN_APPROVAL_CAPABILITY: &str = "budget-run-approval/v1";
 pub const LIMITS_KNOWN_CAPABILITY: &str = "budget-limits-known/v1";
 /// Named in `consumer_capabilities` by spenders that read the `limits` word.
 pub const LIMITS_KNOWN_CONSUMER: &str = "limits-known/v1";
+/// Named in `consumer_capabilities` by spenders that read the `wait` verdict.
+pub const SPENDING_UNSETTLED_CONSUMER: &str = "spending-unsettled/v1";
 /// Named by a spender in the `consumer_capabilities` of its route when none of its
 /// readers drops a [`SpendLimit`] because of a member that it doesn't know. The owner
 /// sends `held_nanos` and later optional members only to such a spender.
@@ -61,6 +65,8 @@ pub const SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
 pub const SPEND_APPROVAL_PENDING: &str = "spend_approval_pending";
 /// Retryable spender refusal when a required spending check cannot be answered.
 pub const SPEND_CHECK_UNAVAILABLE: &str = "spend_check_unavailable";
+/// Retryable spender refusal when earlier spending could not be checked in time.
+pub const SPENDING_UNSETTLED: &str = "spending_unsettled";
 pub const MALFORMED: &str = "malformed";
 pub const NOT_PERMITTED: &str = "not_permitted";
 /// Retryable owner refusal when a required approval card cannot be filed.
@@ -326,6 +332,16 @@ pub enum Verdict {
     },
     /// The earlier request did not cover this strict repeat. Do not spend or release.
     PlacementMismatch,
+    /// The owner cannot decide yet. Ask again with the same id and terms.
+    #[non_exhaustive]
+    Wait {
+        #[serde(
+            default,
+            deserialize_with = "reply::read_retry_after_ms",
+            skip_serializing_if = "Option::is_none"
+        )]
+        retry_after_ms: Option<i64>,
+    },
 }
 
 impl Verdict {
@@ -341,6 +357,13 @@ impl Verdict {
         Self::Allow {
             hold_id: Some(hold_id.into()),
             hold_expires_at_ms: Some(hold_expires_at_ms),
+        }
+    }
+
+    /// Defer a spending decision until earlier spending is available.
+    pub fn wait(retry_after_ms: i64) -> Self {
+        Self::Wait {
+            retry_after_ms: Some(retry_after_ms),
         }
     }
 }

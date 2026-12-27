@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.10
+
+- **For media providers:** use the transient `spending_unsettled` refusal or failure with retry advice when earlier spending could not be checked in time.
+
 ## 0.3.9
 
 - **For media providers:** when a required spending check cannot answer, wait as `budget/v1` specifies and report `spend_check_unavailable` with a retry time, not a reached limit.

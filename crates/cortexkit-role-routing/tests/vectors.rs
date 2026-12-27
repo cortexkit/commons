@@ -798,6 +798,101 @@ fn spend_check_unavailable_refusal_omits_detail() {
 }
 
 #[test]
+fn spending_unsettled_refusal_forwards_advice_without_a_timed_hold() {
+    use cortexkit_role_routing::{
+        errors::{SpendingChoice, SpendingUnsettled, SPENDING_UNSETTLED},
+        SPENDING_UNSETTLED_CONSUMER,
+    };
+
+    let file = load("refusals.json");
+    let body = &cases(&file, "refusals")
+        .iter()
+        .find(|case| name(case) == SPENDING_UNSETTLED)
+        .unwrap()["body"];
+    let choice = SpendingChoice::new("example-paid-choice").unwrap();
+    let error = Refusal::with(
+        RefusalCode::SpendingUnsettled,
+        body["message"].as_str().unwrap(),
+        &SpendingUnsettled::new(Some(1500), choice.clone()),
+    );
+    assert_eq!(error.code.as_str(), SPENDING_UNSETTLED);
+    assert_eq!(
+        SPENDING_UNSETTLED,
+        cortexkit_role_budget::SPENDING_UNSETTLED
+    );
+    assert_eq!(error.wait_until_ms(), None);
+    assert_eq!(serde_json::to_value(error).unwrap(), *body);
+    assert_eq!(
+        SPENDING_UNSETTLED_CONSUMER,
+        cortexkit_role_budget::SPENDING_UNSETTLED_CONSUMER
+    );
+    for mut detail in [
+        json!({}),
+        json!({"retry_after_ms":"unknown"}),
+        json!({"retry_after_ms":null}),
+    ] {
+        detail["choice"] = json!(choice);
+        let detail = serde_json::from_value::<SpendingUnsettled>(detail).unwrap();
+        assert_eq!(detail.choice, choice);
+        assert_eq!(detail.retry_after_ms, 1000);
+    }
+    assert!(serde_json::from_value::<SpendingUnsettled>(json!({"retry_after_ms":1500})).is_err());
+    for invalid in ["".to_owned(), "α".into(), "a\tb".into(), "a".repeat(257)] {
+        assert!(serde_json::from_value::<SpendingUnsettled>(json!({"choice":invalid})).is_err());
+    }
+    for valid in ["a".to_owned(), "a b".into(), "~".repeat(256)] {
+        assert_eq!(SpendingChoice::new(&valid).unwrap().as_str(), valid);
+    }
+}
+
+#[test]
+fn spending_unsettled_choice_constrains_a_new_grant_but_not_its_identity() {
+    use cortexkit_role_routing::{
+        account::{
+            parse_account_for_request, parse_account_for_request_with_consumers, AccountForRequest,
+        },
+        account_continue::{
+            parse_continue_request, parse_continue_request_with_consumers, ContinueRequest,
+            ExhaustedAccount,
+        },
+        errors::SpendingChoice,
+        SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
+    };
+
+    let words = [SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER];
+    let choice = SpendingChoice::new("example choice").unwrap();
+    let admit = AccountForRequest::new("example-provider", "example-model", "chat", "admission");
+    let admit_with_choice = admit.clone().with_choice(choice.clone());
+    let wire = serde_json::to_value(&admit_with_choice).unwrap();
+    assert_eq!(
+        parse_account_for_request(&wire).unwrap_err().detail["field"],
+        "choice"
+    );
+    let parsed = parse_account_for_request_with_consumers::<&str>(&wire, &[], &words).unwrap();
+    assert_eq!(parsed, admit_with_choice);
+    assert!(parsed.same_body(&admit));
+
+    let describe = RoleDescribe::new(vec![], false).with_capability(capabilities::ACCOUNT_CONTINUE);
+    let continuation = ContinueRequest::new(
+        "run",
+        "admission",
+        "chat",
+        "decision",
+        ExhaustedAccount::new("key", "account", "five_hour", 1),
+        "selection",
+    );
+    let continuation_with_choice = continuation.clone().with_choice(choice);
+    let wire = serde_json::to_value(&continuation_with_choice).unwrap();
+    assert_eq!(
+        parse_continue_request(&wire, &describe).unwrap_err().detail["field"],
+        "choice"
+    );
+    let parsed = parse_continue_request_with_consumers(&wire, &describe, &words).unwrap();
+    assert_eq!(parsed, continuation_with_choice);
+    assert!(parsed.same_question(&continuation));
+}
+
+#[test]
 fn every_refusal_code_has_a_vector() {
     let file = load("refusals.json");
     let spend_limit = load("account-spend-limit.json");
@@ -884,6 +979,9 @@ fn every_refusal_code_has_a_vector() {
             }
             RefusalCode::AccountHold => refusal.detail_as::<AccountHoldDetail>().is_some(),
             RefusalCode::SpendLimitReached => refusal.detail_as::<SpendLimitReached>().is_some(),
+            RefusalCode::SpendingUnsettled => refusal
+                .detail_as::<cortexkit_role_routing::errors::SpendingUnsettled>()
+                .is_some(),
             RefusalCode::AccountUnservable => {
                 refusal.detail_as::<AccountUnservableDetail>().is_some()
             }

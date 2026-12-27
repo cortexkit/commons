@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.23
+
+- **For spenders and owners:** the `wait` verdict lets capable spenders retry the same question for up to 30 seconds when earlier spending is not yet available. Helpers bound the retry pause and preserve the original deadline.
+
 ## 0.1.22
 
 - **For spenders:** the contract says which call of the Rust client tells an older service from one that is still adding

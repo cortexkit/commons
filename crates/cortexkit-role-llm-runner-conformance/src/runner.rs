@@ -306,6 +306,15 @@ where
                     )
                     .await
                     .map(|()| Ending::Passed)
+                } else if spec.name == crate::spending_unsettled::CHOICE_RESTART {
+                    crate::spending_unsettled::restart(
+                        subject,
+                        &mut driver,
+                        work_dir,
+                        &declared,
+                        &mint,
+                    )
+                    .await
                 } else if spec.name == "session_retention_pending_durable" {
                     crate::session_retention::crash(
                         subject,
@@ -686,6 +695,7 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name == crate::refusal_causes::NAME
             || spec.name.starts_with("wait_for_account_")
             || spec.name.starts_with("spend_check_wait_")
+            || spec.name.starts_with("spending_unsettled_")
             || spec.name.starts_with("follows_folder_")
             || spec.name.starts_with("reply_method_")
             || spec.name.starts_with("keep_warm_")

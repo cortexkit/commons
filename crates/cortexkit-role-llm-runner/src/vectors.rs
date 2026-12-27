@@ -866,6 +866,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/spend-check-wait.json"),
     ),
     (
+        "spending-unsettled.json",
+        include_str!("../test-vectors/llm-runner-v1/spending-unsettled.json"),
+    ),
+    (
         "persistent-reasoning.json",
         include_str!("../test-vectors/llm-runner-v1/persistent-reasoning.json"),
     ),
@@ -1484,6 +1488,56 @@ mod tests {
         assert_eq!(
             file["fork_refusal"]["code"],
             errors::SPEND_CHECK_UNAVAILABLE
+        );
+    }
+
+    #[test]
+    fn spending_unsettled_samples_agree_across_surfaces() {
+        use crate::{
+            awaits::AwaitParty,
+            capabilities,
+            describe::check_describe,
+            errors,
+            read::HeadMeta,
+            run::{RunReason, RunResult, RunStatus},
+            send::{SendReply, SendState, REASON_SPENDING_UNSETTLED},
+        };
+
+        let file = load("spending-unsettled.json");
+        let mut describe = file["describe"].clone();
+        assert!(check_describe(&describe)
+            .unwrap()
+            .declares(capabilities::SPENDING_UNSETTLED));
+        describe["capabilities"] = serde_json::json!([capabilities::SPENDING_UNSETTLED]);
+        assert!(check_describe(&describe).is_err());
+
+        let paused: RunStatus = round_trip("spending pause", &file["paused"]);
+        let head: HeadMeta = round_trip("head during spending pause", &file["head"]);
+        let pending: SendReply = round_trip("pending send", &file["pending_send"]);
+        assert_eq!(paused.state, "paused");
+        assert_eq!(paused.reason, Some(RunReason::SpendingUnsettled));
+        assert_eq!(pending.send_state(), SendState::Pending);
+        assert_eq!(paused.awaits, pending.send_awaits);
+        assert_eq!(paused.awaits, head.last_run_state.unwrap().awaits);
+        let wait = paused.awaits.unwrap();
+        assert_eq!(wait.reason, Some(RunReason::SpendingUnsettled));
+        assert_eq!(wait.party, AwaitParty::Runner);
+        assert_eq!(wait.deadline_ms, Some(wait.since_ms + 30_000));
+
+        let ended: SendReply = round_trip("not delivered", &file["send_status"]);
+        let result: RunResult = round_trip("ended run", &file["run_result"]);
+        assert_eq!(ended.send_state(), SendState::NotDelivered);
+        assert_eq!(ended.reason.as_deref(), Some(REASON_SPENDING_UNSETTLED));
+        assert_eq!(ended.run_id.as_deref(), Some(result.run_id.as_str()));
+        let error = result.error.unwrap();
+        assert_eq!(error.provider_code, errors::SPENDING_UNSETTLED);
+        assert!(errors::CODES.contains(&errors::SPENDING_UNSETTLED));
+        assert!(errors::provider_codes::CODES.contains(&errors::SPENDING_UNSETTLED));
+        assert!(errors::is_retryable(&error.provider_code));
+        assert!(!errors::is_wait(&error.provider_code));
+        assert_eq!(
+            result.awaits,
+            Some(errors::ending_awaits(&error, wait.deadline_ms.unwrap()))
         );
     }
 

@@ -1,6 +1,7 @@
 use super::*;
 use cortexkit_role_routing_conformance::wire::account_continue::{
-    parse_continue_request, ContinueAnswer, ContinueHold, ContinueOffer, ContinueRefusal,
+    parse_continue_request_with_consumers, ContinueAnswer, ContinueHold, ContinueOffer,
+    ContinueRefusal,
 };
 
 impl FakeRoute {
@@ -30,7 +31,8 @@ impl FakeRoute {
                 json!({}),
             )));
         }
-        let request = parse_continue_request(params, &describe)?;
+        let request =
+            parse_continue_request_with_consumers(params, &describe, &self.spend_consumer_words())?;
         let signed_out = request.exhausted.limit_window == "signed_out";
         if signed_out && !self.signed_out_control && self.defects.continue_signed_out_undeclared {
             return to_value(ContinueAnswer::Hold(ContinueHold::new(
@@ -170,7 +172,10 @@ impl FakeRoute {
                 .first()
                 .map(|c| c.account.clone());
         }
-        if account.is_some() && self.spend_check_unavailable(state, &route.provider) {
+        if account.is_some()
+            && request.choice.is_none()
+            && self.spend_check_unavailable(state, &route.provider)
+        {
             if self.fault("spend_check_records_continuation") {
                 state.continue_answers.insert(
                     key,
@@ -184,6 +189,30 @@ impl FakeRoute {
                 );
             }
             return Err(Self::spend_check_refusal());
+        }
+        if let Some(selected) = account.as_ref().filter(|_| {
+            route.provider == cortexkit_role_routing_conformance::fixture::PRICED_PROVIDER
+        }) {
+            if let Err(refusal) = self.check_unsettled(
+                state,
+                &selected.credential_id,
+                &route.model,
+                request.choice.as_ref(),
+            ) {
+                if self.fault("unsettled_records_continuation") {
+                    state.continue_answers.insert(
+                        key,
+                        (
+                            request,
+                            ContinueAnswer::Hold(ContinueHold::new(
+                                "spending_unsettled",
+                                json!({}),
+                            )),
+                        ),
+                    );
+                }
+                return Err(refusal);
+            }
         }
         let answer = if let Some(account) = account {
             let decision_id = state.next("continue-decision");

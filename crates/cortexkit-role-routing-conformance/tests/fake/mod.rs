@@ -361,6 +361,8 @@ struct State {
     /// (runner, admission id) to its first body and answer.
     admissions: HashMap<(String, String), (AccountForRequest, AccountForAnswer)>,
     spend_check_away: bool,
+    unsettled_retry_ms: Option<i64>,
+    unsettled_checks: Vec<cortexkit_role_routing_conformance::SpendingQuestion>,
     spend_check_cached_errors: BTreeSet<(String, String)>,
     started_admissions: BTreeSet<(String, String)>,
     finished_admissions: BTreeSet<(String, String)>,
@@ -1033,6 +1035,7 @@ impl RoutingSubject for FakeSubject {
             relative_iq: self.relative_iq,
             stamp: stamp.clone(),
             spend_check_wait_consumer: false,
+            spending_unsettled_consumer: false,
         })
     }
 
@@ -1044,12 +1047,28 @@ impl RoutingSubject for FakeSubject {
         let mut route = self.route(stamp).await?;
         route.spend_check_wait_consumer = capabilities
             .contains(&cortexkit_role_routing_conformance::wire::SPEND_CHECK_WAIT_CONSUMER);
+        route.spending_unsettled_consumer = capabilities
+            .contains(&cortexkit_role_routing_conformance::wire::SPENDING_UNSETTLED_CONSUMER);
         Ok(Some(route))
     }
 
     async fn configure_spend_check_outage(&self, away: bool) -> Result<bool, String> {
         self.state.lock().unwrap().spend_check_away = away;
         Ok(true)
+    }
+
+    async fn configure_spending_unsettled(
+        &self,
+        retry_after_ms: Option<i64>,
+    ) -> Result<bool, String> {
+        self.state.lock().unwrap().unsettled_retry_ms = retry_after_ms;
+        Ok(true)
+    }
+
+    async fn spending_unsettled_checks(
+        &self,
+    ) -> Result<Option<Vec<cortexkit_role_routing_conformance::SpendingQuestion>>, String> {
+        Ok(Some(self.state.lock().unwrap().unsettled_checks.clone()))
     }
 
     async fn spend_check_effects(
@@ -1092,6 +1111,7 @@ pub struct FakeRoute {
     relative_iq: bool,
     stamp: RouteStamp,
     spend_check_wait_consumer: bool,
+    spending_unsettled_consumer: bool,
 }
 
 #[async_trait]
@@ -1193,6 +1213,75 @@ fn meets(requirements: &Requirements, model: &CatalogModel, iq_ceiling: u8) -> b
 }
 
 impl FakeRoute {
+    fn spend_consumer_words(&self) -> Vec<&'static str> {
+        use cortexkit_role_routing_conformance::wire::{
+            SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
+        };
+        let mut words = Vec::new();
+        if self.spend_check_wait_consumer {
+            words.push(SPEND_CHECK_WAIT_CONSUMER);
+        }
+        if self.spending_unsettled_consumer {
+            words.push(SPENDING_UNSETTLED_CONSUMER);
+        }
+        words
+    }
+
+    fn check_unsettled(
+        &self,
+        state: &mut State,
+        credential: &str,
+        model: &str,
+        supplied: Option<&cortexkit_role_routing_conformance::wire::errors::SpendingChoice>,
+    ) -> Result<(), Refusal> {
+        use cortexkit_role_routing_conformance::wire::{
+            accepts_spending_unsettled,
+            errors::{SpendingChoice, SpendingUnsettled},
+        };
+        use cortexkit_role_routing_conformance::SpendingQuestion;
+        let refuse = |delay, choice| {
+            Refusal::with(
+                RefusalCode::SpendingUnsettled,
+                "Earlier spending is still being added up.",
+                &SpendingUnsettled::new(delay, choice),
+            )
+        };
+        let choice = SpendingChoice::new(format!("{credential}/{model}")).unwrap();
+        let accepts_wait = accepts_spending_unsettled(&self.spend_consumer_words())
+            || (self.spending_unsettled_consumer && self.fault("unsettled_only_one_word"));
+        let question = || {
+            SpendingQuestion::new(
+                credential,
+                accepts_wait || self.fault("unsettled_asks_on_legacy"),
+            )
+        };
+        if let Some(first) = supplied.filter(|first| **first != choice) {
+            if self.fault("unsettled_asks_about_changed_choice") {
+                state.unsettled_checks.push(question());
+            }
+            if !self.fault("unsettled_grants_changed_choice") {
+                return Err(refuse(None, first.clone()));
+            }
+        }
+        state.unsettled_checks.push(question());
+        if let Some(first) = supplied.filter(|_| state.spend_check_away) {
+            return if self.fault("unsettled_grants_without_answer") {
+                Ok(())
+            } else {
+                Err(refuse(None, first.clone()))
+            };
+        }
+        if let Some(delay) = state.unsettled_retry_ms.filter(|_| accepts_wait) {
+            let delay = if self.fault("unsettled_changes_delay") {
+                1_000
+            } else {
+                delay
+            };
+            return Err(refuse(Some(delay), supplied.cloned().unwrap_or(choice)));
+        }
+        Ok(())
+    }
+
     fn spend_check_unavailable(&self, state: &State, provider: &str) -> bool {
         state.spend_check_away
             && provider == cortexkit_role_routing_conformance::fixture::PRICED_PROVIDER
@@ -2599,9 +2688,16 @@ impl FakeRoute {
         {
             params.as_object_mut().unwrap().remove("warm_credential");
         }
+        let mut consumer_words = self.spend_consumer_words();
+        if params.get("choice").is_some() && self.fault("unsettled_accepts_choice_without_words") {
+            use cortexkit_role_routing_conformance::wire::{
+                SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
+            };
+            consumer_words.extend([SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER]);
+        }
         let request =
-            cortexkit_role_routing_conformance::wire::account::parse_account_for_request_serving(
-                &params, &declared,
+            cortexkit_role_routing_conformance::wire::account::parse_account_for_request_with_consumers(
+                &params, &declared, &consumer_words,
             )
             .map_err(|mut refusal| {
                 if defects.malformed_pool_wrong_detail
@@ -2615,7 +2711,7 @@ impl FakeRoute {
                 refusal
             })?;
         let key = (self.principal().to_owned(), request.admission_id.clone());
-        if self.spend_check_unavailable(state, &request.provider) {
+        if request.choice.is_none() && self.spend_check_unavailable(state, &request.provider) {
             if self.fault("spend_check_records_admission") {
                 state.spend_check_cached_errors.insert(key);
             } else if self.fault("spend_check_places_admission") {
@@ -3004,6 +3100,30 @@ impl FakeRoute {
                 },
             }
         };
+        if request.provider == cortexkit_role_routing_conformance::fixture::PRICED_PROVIDER {
+            let selected = &catalog.accounts[account];
+            if let Err(refusal) = self.check_unsettled(
+                state,
+                &selected.credential_id,
+                &request.model,
+                request.choice.as_ref(),
+            ) {
+                if self.fault("unsettled_records_admission") {
+                    state.spend_check_cached_errors.insert(key);
+                }
+                if self.fault("unsettled_passes_over_account") {
+                    if let Some(other) = usable.iter().copied().find(|index| *index != account) {
+                        state.unsettled_checks.push(
+                            cortexkit_role_routing_conformance::SpendingQuestion::new(
+                                &catalog.accounts[other].credential_id,
+                                true,
+                            ),
+                        );
+                    }
+                }
+                return Err(refusal);
+            }
+        }
         self.check_account_concurrency(state, &request, &catalog.accounts[account].account_id)?;
         let code = if request.decision_id.is_some() {
             AccountReasonCode::Decision

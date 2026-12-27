@@ -5,7 +5,7 @@ use cortexkit_role_budget::{RefuseReason, Scope, SpendLimit};
 use crate::encoded_len;
 use crate::realtime::CallProtocol;
 
-pub use cortexkit_role_budget::{SPEND_CHECK_UNAVAILABLE, SPEND_LIMIT_REACHED};
+pub use cortexkit_role_budget::{SPENDING_UNSETTLED, SPEND_CHECK_UNAVAILABLE, SPEND_LIMIT_REACHED};
 
 pub type CheckResult = Result<(), CheckError>;
 

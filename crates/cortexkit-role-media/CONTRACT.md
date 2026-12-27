@@ -85,6 +85,12 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   spending limit. The refusal or terminal failure is `spend_check_unavailable`,
   class transient, with `retry_after_ms`. See `budget/v1`, "When the owner is
   absent or slow", for when to wait, including strict media without an owner.
+- [pinned] `media.refusal.spending_unsettled` (added in 0.3.10): the budget owner answers `wait`,
+  because earlier spending isn't added up yet. A job, stream or call that hasn't begun asks the
+  same question again for up to 30 seconds, less where the caller's request ends sooner. A live call or
+  stream goes on only within the time that is allowed already, so its provider asks for the next
+  stretch at least 30 seconds before that ends. The refusal or terminal failure is `spending_unsettled`,
+  class transient, with `retry_after_ms`. See `budget/v1`, "When earlier spending isn't added up yet".
 - [pinned] `media.wire.extension`: Groups, engine kind, latency class, bias unit,
   job status, refusal class, charge basis, authentication method, measurement
   unit and role, call protocol, realtime purpose, realtime watch type and tool,
@@ -1001,7 +1007,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   provider's grace period or 30 days, which a kit run can't force.
   `media.front.hand_off_message`,
   `media.front.hand_off_send_id` and `media.packs.privacy` are `caller_side`,
-  checked by crate helpers' tests. `media.refusal.spend_limit` and
-  `media.refusal.spend_check_unavailable` are
+  checked by crate helpers' tests. `media.refusal.spend_limit`,
+  `media.refusal.spend_check_unavailable` and `media.refusal.spending_unsettled` are
   `informative_dependency`: they need a budget owner (`budget/v1`), which the
   kit adapter does not provide. Other pinned ids are provider-observable.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.101
+
+- **For runners:** the kit checks how a spending wait resumes, expires, and preserves a routing choice and recorded send receipt.
+
 ## 0.19.100
 
 - **For runners:** checks `follows_folder` (§9.37) with adapter-controlled scope epochs and observed run directories, using `cortexkit-role-llm-runner` 0.10.95.

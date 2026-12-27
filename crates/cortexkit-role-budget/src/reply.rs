@@ -13,7 +13,8 @@ pub fn decode_verdict_reply(body: &[u8]) -> Result<Verdict, ReplyDecodeError> {
     decode_reply(body)
 }
 
-/// Read the optional word alongside a verdict. Only an `allow` carries a word.
+/// Read the optional word alongside an `allow`. A `wait` carries no word
+/// but counts as `set` when updating [`crate::LastLimits`].
 pub fn decode_verdict_reply_with_limits(
     body: &[u8],
 ) -> Result<(Verdict, Option<Limits>), ReplyDecodeError> {
@@ -151,6 +152,13 @@ fn result_object<'de, D: Deserializer<'de>>(
 ) -> Result<Option<Map<String, Value>>, D::Error> {
     // Only an absent `result` can be a refusal; a present null is not an object.
     Map::deserialize(deserializer).map(Some)
+}
+
+pub(super) fn read_retry_after_ms<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<i64>, D::Error> {
+    // A bad pause must not turn a decision to wait into a missing verdict.
+    Value::deserialize(deserializer).map(|value| value.as_i64())
 }
 
 pub(super) fn approval_object<'de, D: Deserializer<'de>>(

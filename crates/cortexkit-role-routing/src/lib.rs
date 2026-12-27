@@ -164,6 +164,14 @@ pub const RUNNER_OPS: &[&str] = &[ops::ROUTE_ACCOUNT_FOR, ops::ROUTE_ACCOUNT_OBS
 /// router's bus reader.
 /// A runner names this in `route.open` when it can retry an unanswered spending check.
 pub const SPEND_CHECK_WAIT_CONSUMER: &str = "spend-check-wait/v1";
+/// A caller that can wait for earlier spending to be added up.
+pub const SPENDING_UNSETTLED_CONSUMER: &str = "spending-unsettled/v1";
+
+/// A route must name both spending-check words to receive or repeat `spending_unsettled`.
+pub fn accepts_spending_unsettled(consumer_capabilities: &[&str]) -> bool {
+    consumer_capabilities.contains(&SPENDING_UNSETTLED_CONSUMER)
+        && consumer_capabilities.contains(&SPEND_CHECK_WAIT_CONSUMER)
+}
 
 pub mod capabilities {
     /// Consumer demand, ladder, placement, selectors and kind declarations.
