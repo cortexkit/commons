@@ -375,6 +375,11 @@ the owner compares first, before it changes anything:
   and present are different. An approval covers what its card said. What the owner's record
   of the earlier request doesn't say, for example the `kind` of an old hold, counts as
   different.
+- **[pinned]** A `request_id` that the owner knows from something else than a placed
+  hold of a model, for example from a step that extended a hold or from a media call,
+  never covers the new request, also where a plain repeat would be checked fresh.
+- **[pinned]** While a person's no to this `request_id` counts, the answer is that refusal,
+  whatever else the owner knows of the `request_id`.
 - **[pinned]** If it covers the new one, the answer is that of any repeat. If not, it is
   `{decision: "placement_mismatch"}`: no hold, no approval used up, no card filed or
   closed, nothing extended and nothing tidied up, not even a hold that has expired.
@@ -518,11 +523,20 @@ transcript delivered; dictation ends keeping its text.
 
 ### Holds
 
-**[pinned]** A hold reserves the sum of its estimates minus the priced spend
-matched to it, never below 0. Matched priced spend counts as spend. Passing
-`hold_id` adds `est_cost_nanos` to that hold; a runner extends its run's hold
-before each step, a live call each minute. A continuation that moves a run to
-another account passes the run's `hold_id` (with its own `request_id` and the
+**[pinned]** A hold reserves what it stands for minus the priced spend matched to
+it, never below 0. Matched priced spend counts as spend. A new hold stands for its
+estimate. Passing `hold_id` adds `est_cost_nanos` to that hold; a runner extends its
+run's hold before each step, a live call each minute.
+
+**[pinned]** An extension always reserves the whole new estimate, also when an earlier
+step cost more than expected (changed in 0.1.20; before, the overrun was taken from it):
+the owner starts from the higher of what the hold stood for and what has been matched to
+it, then adds the new estimate. The owner may do the same afterwards for an extension that
+came after a late bill's time. It promises nothing about spending that was never reported
+or that has no time. A hold for a whole run ("An estimate for a whole run") keeps its own
+rule.
+
+**[pinned]** A continuation that moves a run to another account passes the run's `hold_id` (with its own `request_id` and the
 new `decision_id`), and the hold stays one hold under its original match key.
 If the owner no longer knows a hold it is asked to extend (after a restart),
 it places it again under that id rather than refusing.

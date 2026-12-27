@@ -632,6 +632,9 @@ pub struct WatchEvent {
     pub tool: Option<WatchTool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failure: Option<Failure>,
+    /// Why, beside `failure` (`media.failure.causes`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub causes: Option<serde_json::Value>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -653,6 +656,7 @@ impl WatchEvent {
             at_ms,
             tool: None,
             failure: None,
+            causes: None,
             say_id: None,
             text: None,
         }
@@ -663,6 +667,10 @@ impl WatchEvent {
     }
     pub fn with_failure(mut self, failure: Failure) -> Self {
         self.failure = Some(failure);
+        self
+    }
+    pub fn with_causes(mut self, causes: serde_json::Value) -> Self {
+        self.causes = Some(causes);
         self
     }
     pub fn with_say(mut self, say_id: String, text: String) -> Self {

@@ -89,7 +89,7 @@ impl StreamEvent {
 }
 
 wire_struct!(StreamSuccess { segments: Vec<Segment>, no_speech: bool } optional { bias_applied: BiasApplied => with_bias_applied });
-wire_struct!(StreamFailure { segments: Vec<Segment>, failure: Failure });
+wire_struct!(StreamFailure { segments: Vec<Segment>, failure: Failure } optional { causes: serde_json::Value => with_causes });
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(untagged)]

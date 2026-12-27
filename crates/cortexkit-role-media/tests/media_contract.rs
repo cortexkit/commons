@@ -35,6 +35,26 @@ fn media_contract_paid_call_ended_event_keeps_failure() {
     round_trip::<WatchEvent>(&json!({"type":"ended","call_id":"call-1","at_ms":1}));
 }
 
+/// `media.failure.causes`: beside the failure, in every answer that a person's
+/// app learns of it from, and as sent, also when nobody here can read it.
+#[test]
+fn a_failure_keeps_its_causes_beside_it() {
+    let failure =
+        json!({"code":"engine_unavailable","message":"No engine answered.","class":"transient"});
+    for causes in [
+        json!([{"module":"colliculus","code":"provider_too_slow","group":"wait","later":{"a":[1]}}]),
+        json!("not a list"),
+    ] {
+        let status = json!({"status":"failed","failure":failure,"causes":causes});
+        check_status(&round_trip::<StatusAnswer>(&status)).unwrap();
+        let ended =
+            json!({"type":"ended","call_id":"call-1","at_ms":1,"failure":failure,"causes":causes});
+        check_watch_event(&round_trip::<WatchEvent>(&ended)).unwrap();
+        let stream = json!({"segments":[],"failure":failure,"causes":causes});
+        check_stream_answer(&round_trip::<StreamAnswer>(&stream)).unwrap();
+    }
+}
+
 #[test]
 fn media_contract_paid_call_ended_answer_keeps_failure() {
     round_trip::<CallEndedAnswer>(&vector("realtime-spend-limit.json")["ended_answer"]);
