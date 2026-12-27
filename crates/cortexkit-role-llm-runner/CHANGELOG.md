@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.100
+
+- **For runners:** §9.37 says where the path of a missing folder may stand: in every answer that somebody asks for, also in its causes, and in no message that is sent around. Before, it named two places only, which the rule about causes in §6.1.2 contradicted. Text only.
+
 ## 0.10.99
 
 - §9.35 says what a send without `wait_for_account` gets from a runner that starts every turn at

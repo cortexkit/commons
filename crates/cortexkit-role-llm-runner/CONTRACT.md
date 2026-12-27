@@ -9566,8 +9566,19 @@ and records stay the same, and nothing is stored under a new key.
   `{field: "scope", problem: "workdir_missing", path: "<the live epoch's workdir>"}`. A queued
   send ends `not_delivered` with the reason `start_refused` and its `run_id` (§9), and
   that run's `error` has `class: "permanent"`, `provider_code: "invalid_params"` and the same
-  `detail`. The path stands in these two places only, never in a notice or a send-state
-  notification.
+  `detail`.
+- [pinned] **Where the path may stand** (from 0.10.100): only in what somebody asks for, never in
+  what is sent around, because that goes to more readers and stays in their stores.
+  - It may stand in the direct refusal, in the run's `error`, and, with a runner that declares
+    `causes`, as `folder` of the cause `folder_missing` wherever §6.1.2 puts the run's or the
+    send's list: the answers of `run.status`, `run.result`, `session.send`, `session.send_status`
+    and `session.head`, and the `error` unit of a stream that the reader opened for this run.
+    A named successor that may look up its predecessor's receipt (§9.7) sees the folder there, too,
+    also without the right to read the chat.
+  - A notice, a `send.status` message and every other event leave the whole cause
+    `folder_missing` out. `folder` is a required value, so a cause without it doesn't exist.
+    `reason` and `run_id` stay, and with them the reader asks for the rest.
+  - A runner without `causes` has the path in the refusal and the run's `error` only.
 - [pinned] The refusal is final for that `send_id`. Only the program that sent the
   words sends them again, with a new id: the scope's owner for its own messages, an app for
   what a person typed. Nobody does it for another one.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.105
+
+- Takes `cortexkit-role-llm-runner` 0.10.100.
+
 ## 0.19.104
 
 - Takes `cortexkit-role-llm-runner` 0.10.99.
