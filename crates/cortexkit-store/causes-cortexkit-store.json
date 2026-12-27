@@ -1,0 +1,102 @@
+{
+  "schema": "cortexkit.causes/v1",
+  "owner": "cortexkit-store",
+  "causes": [
+    {
+      "code": "database_damaged",
+      "group": "disk",
+      "about": "The database of a part is damaged. Bringing the part back from a backup repairs it; without a backup its data is lost.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module"
+        }
+      ]
+    },
+    {
+      "code": "database_foreign",
+      "group": "defect",
+      "about": "The database or its deletion records belong to a different part or store. Restore the backup that belongs to this store.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module"
+        }
+      ]
+    },
+    {
+      "code": "database_in_use",
+      "group": "wait",
+      "about": "Another process is using the database or has taken it over. Wait for it to finish or use the part that is already running.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module"
+        }
+      ]
+    },
+    {
+      "code": "database_internal",
+      "group": "defect",
+      "about": "This build cannot open the database as configured. Report the problem to the maintainers.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module"
+        }
+      ]
+    },
+    {
+      "code": "database_newer",
+      "group": "update",
+      "about": "The database was written by a newer version of the part. Use a version of the part that can read it.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module"
+        }
+      ]
+    },
+    {
+      "code": "database_unavailable",
+      "group": "disk",
+      "about": "The part could not access its database or finish preparing it. If the storage is available and the problem persists, report it.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module"
+        }
+      ]
+    },
+    {
+      "code": "deletions_unreadable",
+      "group": "disk",
+      "about": "The part cannot read all of its deletion records and will not serve data that may have been deleted. Restore the newest deletion records for this store from backup.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module"
+        }
+      ]
+    },
+    {
+      "code": "disk_full",
+      "group": "disk",
+      "about": "The database cannot be written because its storage is full. Free up space on that storage.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module"
+        }
+      ]
+    }
+  ]
+}

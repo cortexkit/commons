@@ -62,6 +62,7 @@
 //! [`build_report`] projects validated doctor results and raw log tails into
 //! canonical JSON using a per-report [`ReportContext`] and [`ReportInput`].
 
+pub mod causes;
 mod evidence;
 mod jcs;
 mod manifest;
@@ -89,6 +90,9 @@ pub use report::{build_local_report, build_report, ReportContext, ReportError, R
 pub use run_error::{Crash, RunError};
 pub use secrets::redact_secrets;
 pub use wire::{DecodeError, MAX_OUTPUT_BYTES};
+
+/// The published doctor cause list, in canonical JSON.
+pub const CAUSES_JSON: &str = include_str!("../causes-cortexkit-doctor.json");
 
 /// How thoroughly the doctor check callback inspects the module's stores.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

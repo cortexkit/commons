@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.7
+
+- Built with `cortexkit-doctor` 0.7.7. The kit tests that the doctor's published
+  cause list can be read; module conformance rules are unchanged.
+
 ## 0.7.6
 
 - Built with `cortexkit-doctor` 0.7.6. `check.unasked_members` now rejects an

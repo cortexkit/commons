@@ -1,0 +1,84 @@
+{
+  "schema": "cortexkit.causes/v1",
+  "owner": "cortexkit-doctor",
+  "causes": [
+    {
+      "code": "not_checked_elsewhere",
+      "group": "disk",
+      "about": "The check does not follow a store link outside its folder. Use the store in the part's own folder to have it checked.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "not_checked_in_use",
+      "group": "wait",
+      "about": "The store was used during the check. Run the check when the part is stopped.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "not_checked_maybe_in_use",
+      "group": "wait",
+      "about": "The store has a log of recent changes but no lock file where the check looks. If the part is running, check again after it stops.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "not_checked_needs_start",
+      "group": "other",
+      "about": "The store needs to be opened for writing before it can be checked. Start the part once, then stop it and check again.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "not_checked_network_disk",
+      "group": "disk",
+      "about": "The store is on network storage, where the check cannot tell whether another computer is using it. The check needs the store to be on local storage.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "not_checked_unreadable",
+      "group": "disk",
+      "about": "The system could not tell whether the store is safe to read. If the check still cannot read it when the part is stopped, report it.",
+      "values": [
+        {
+          "name": "module",
+          "type": "thing",
+          "of": "module",
+          "optional": true
+        }
+      ]
+    }
+  ]
+}

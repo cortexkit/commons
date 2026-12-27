@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.11
+
+- `StoreError::cause`, `sqlite_error_cause` and `MigrationOutcome::cause` give
+  callers facts they can explain in the person's language, without changing
+  existing errors or migration outcomes. The package ships the store's list as
+  `causes-cortexkit-store.json`.
+
 ## 0.5.10
 
 - Text that a module deletes no longer stays readable in its database file and in
