@@ -13,6 +13,7 @@ Shared Rust crates for the [CortexKit](https://github.com/cortexkit) fleet: role
 |---|---|---|
 | [cortexkit-agent-identity](crates/cortexkit-agent-identity/README.md) | Typed agent identity, session, fleet and context reads for the agent registry (0.1.8). | [Published](https://crates.io/crates/cortexkit-agent-identity) |
 | [cortexkit-anthropic-policy](crates/cortexkit-anthropic-policy/README.md) | Anthropic authentication headers, beta tokens, account limits, credits, and quota-header policy. | [Published](https://crates.io/crates/cortexkit-anthropic-policy) |
+| [cortexkit-approval-statement](crates/cortexkit-approval-statement/README.md) | What a person's device signs to approve something on a computer, and the checks on it. | Not published |
 | [cortexkit-bus-inmemory](crates/cortexkit-bus-inmemory/README.md) | Deterministic, process-local implementation of the bus traits. | [Published](https://crates.io/crates/cortexkit-bus-inmemory) |
 | [cortexkit-bus-naming](crates/cortexkit-bus-naming/README.md) | Validation of message-plane names, topology limits, and grants. | [Published](https://crates.io/crates/cortexkit-bus-naming) |
 | [cortexkit-bus-nats](crates/cortexkit-bus-nats/README.md) | NATS and JetStream backend for the bus traits. | [Published](https://crates.io/crates/cortexkit-bus-nats) |

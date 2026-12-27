@@ -661,6 +661,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexkit-approval-statement"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "p256",
+ "ring",
+ "serde_jcs",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "cortexkit-bus-client"
 version = "0.7.5"
 dependencies = [

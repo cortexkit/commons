@@ -1,0 +1,20 @@
+[package]
+name = "cortexkit-approval-statement"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = true
+description = "The statements that a person's device signs to approve something on a CortexKit computer, and the checks on them."
+include = ["Cargo.toml", "README.md", "CONTRACT.md", "CHANGELOG.md", "src/**", "tests/**", "test-vectors/**"]
+
+[dependencies]
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+ring = { version = "0.17", default-features = false, features = ["alloc"] }
+serde_jcs = "0.2"
+serde_json = "1"
+sha2 = "0.10"
+
+[dev-dependencies]
+base64 = "0.22"
