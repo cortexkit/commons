@@ -17,6 +17,15 @@
             ]
           },
           {
+            "name": "choices",
+            "type": "choices",
+            "options": [
+              "see_calendar",
+              "send_email",
+              "read_contacts"
+            ]
+          },
+          {
             "name": "count",
             "type": "count"
           },
@@ -114,6 +123,13 @@
           "from": "daemon"
         },
         "choice": "expired",
+        "choices": {
+          "choices": [
+            "see_calendar",
+            "send_email"
+          ],
+          "total": 3
+        },
         "count": 3,
         "size": 2048,
         "money": {

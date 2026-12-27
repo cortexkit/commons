@@ -6,12 +6,15 @@
 //! builder per type name of the table, and keeps any other JSON value in
 //! `Value::Other` so a lenient read never loses or drops it silently.
 
-use crate::grammar::is_valid_value_text;
+use crate::grammar::{is_valid_option, is_valid_value_text};
 use crate::{MAX_NAMES, MAX_SAFE_INTEGER};
 use serde::de::Deserializer;
 use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as JsonValue};
+use std::collections::BTreeSet;
+
+const MAX_CHOICES: usize = 20;
 
 /// The value types a `cortexkit.causes/v1` list names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -28,6 +31,7 @@ pub enum ValueType {
     Money,
     Time,
     Duration,
+    Choices,
 }
 
 impl ValueType {
@@ -37,6 +41,7 @@ impl ValueType {
         Self::Names,
         Self::Quote,
         Self::Choice,
+        Self::Choices,
         Self::Count,
         Self::Size,
         Self::Money,
@@ -52,6 +57,7 @@ impl ValueType {
             Self::Names => "names",
             Self::Quote => "quote",
             Self::Choice => "choice",
+            Self::Choices => "choices",
             Self::Count => "count",
             Self::Size => "size",
             Self::Money => "money",
@@ -100,6 +106,8 @@ pub enum Value {
     /// A JSON value that does not have one of the contract's wire forms,
     /// kept as it arrived by a lenient read. `check()` and `allows()` refuse it.
     Other(JsonValue),
+    /// Wire form `{choices: [string], total: integer}` (`choices`).
+    Choices { choices: Vec<String>, total: u64 },
 }
 
 impl Value {
@@ -132,6 +140,19 @@ impl Value {
     {
         Self::Names {
             names: names.into_iter().map(Into::into).collect(),
+            total,
+        }
+    }
+
+    /// A `choices` value: 1 to 20 distinct words from the list's `options`
+    /// and the total count they come from.
+    pub fn choices<I, S>(choices: I, total: u64) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self::Choices {
+            choices: choices.into_iter().map(Into::into).collect(),
             total,
         }
     }
@@ -187,10 +208,11 @@ impl Value {
 
     /// Reads a JSON value without knowing its list type.
     ///
-    /// The four object shapes (`thing`, `names`, `quote`, `money`) are told
-    /// apart by their exact member names and member JSON kinds. Every other
-    /// JSON value becomes `Value::Other` (strings and unsigned integers always
-    /// match `String` and `Integer`). Never fails and never panics.
+    /// Object shapes are told apart by their exact member names and member
+    /// JSON kinds. A `choices` object must also meet the limits on its words
+    /// and `total`. Unrecognized shapes become `Value::Other` (strings and
+    /// unsigned integers always match `String` and `Integer`). Never fails and
+    /// never panics.
     pub fn from_json(json: &JsonValue) -> Self {
         match json {
             JsonValue::String(s) => Self::String(s.clone()),
@@ -200,6 +222,7 @@ impl Value {
             },
             JsonValue::Object(map) => Self::thing_from_map(map)
                 .or_else(|| Self::names_from_map(map))
+                .or_else(|| Self::choices_from_map(map))
                 .or_else(|| Self::quote_from_map(map))
                 .or_else(|| Self::money_from_map(map))
                 .unwrap_or_else(|| Self::Other(json.clone())),
@@ -231,6 +254,22 @@ impl Value {
             .collect::<Option<Vec<_>>>()?;
         let total = map.get("total")?.as_u64()?;
         Some(Self::Names { names, total })
+    }
+
+    fn choices_from_map(map: &Map<String, JsonValue>) -> Option<Self> {
+        if !map.keys().all(|k| k == "choices" || k == "total") {
+            return None;
+        }
+        let choices = map
+            .get("choices")?
+            .as_array()?
+            .iter()
+            .map(|item| item.as_str().map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?;
+        let total = map.get("total")?.as_u64()?;
+        let value = Self::Choices { choices, total };
+        value.content_error().ok()?;
+        Some(value)
     }
 
     fn quote_from_map(map: &Map<String, JsonValue>) -> Option<Self> {
@@ -275,6 +314,15 @@ impl Value {
                 map.insert("total".to_owned(), JsonValue::from(*total));
                 JsonValue::Object(map)
             }
+            Self::Choices { choices, total } => {
+                let mut map = Map::new();
+                map.insert(
+                    "choices".to_owned(),
+                    JsonValue::Array(choices.iter().cloned().map(JsonValue::String).collect()),
+                );
+                map.insert("total".to_owned(), JsonValue::from(*total));
+                JsonValue::Object(map)
+            }
             Self::Quote { text, from } => {
                 let mut map = Map::new();
                 map.insert("text".to_owned(), JsonValue::String(text.clone()));
@@ -300,6 +348,7 @@ impl Value {
             ValueType::Thing => matches!(self, Self::Thing { .. }),
             ValueType::Name | ValueType::Choice => matches!(self, Self::String(_)),
             ValueType::Names => matches!(self, Self::Names { .. }),
+            ValueType::Choices => matches!(self, Self::Choices { .. }),
             ValueType::Quote => matches!(self, Self::Quote { .. }),
             ValueType::Count | ValueType::Size | ValueType::Time | ValueType::Duration => {
                 matches!(self, Self::Integer(_))
@@ -309,7 +358,7 @@ impl Value {
     }
 
     /// Checks the value's own rules that hold without a list: string lengths
-    /// and control characters, integer range, `names` count and `total`.
+    /// and control characters, integer range, and list counts and totals.
     pub(crate) fn content_error(&self) -> Result<(), &'static str> {
         match self {
             Self::Thing { id, name } => {
@@ -344,6 +393,29 @@ impl Value {
                 }
                 if names.iter().any(|name| !is_valid_value_text(name)) {
                     return Err("each name must be 1 to 400 characters without control characters");
+                }
+                Ok(())
+            }
+            Self::Choices { choices, total } => {
+                if !(1..=MAX_CHOICES).contains(&choices.len()) {
+                    return Err("choices holds 1 to 20 words");
+                }
+                if *total > MAX_SAFE_INTEGER {
+                    return Err("choices total exceeds 2^53 - 1");
+                }
+                if *total < choices.len() as u64 {
+                    return Err("choices total is smaller than the number of words shown");
+                }
+                let mut seen = BTreeSet::new();
+                for word in choices {
+                    if !is_valid_option(word) {
+                        return Err(
+                            "each choice must be 1 to 400 characters without control characters",
+                        );
+                    }
+                    if !seen.insert(word) {
+                        return Err("each choice can appear only once");
+                    }
                 }
                 Ok(())
             }
@@ -384,11 +456,15 @@ impl Value {
         }
     }
 
-    /// Whether the choice text is one of `options` (for `choice` only).
-    pub(crate) fn choice_in_options(&self, options: &[String]) -> bool {
+    /// The first word not in `options`, for `choice` and `choices` values.
+    pub(crate) fn choice_not_in_options(&self, options: &[String]) -> Option<&str> {
         match self {
-            Self::String(text) => options.iter().any(|option| option == text),
-            _ => false,
+            Self::String(word) if !options.contains(word) => Some(word),
+            Self::Choices { choices, .. } => choices
+                .iter()
+                .find(|word| !options.contains(word))
+                .map(String::as_str),
+            _ => None,
         }
     }
 }
@@ -412,7 +488,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn all_ten_builders_have_contract_wire_forms() {
+    fn all_builders_have_contract_wire_forms() {
         let cases = [
             (Value::thing("p-1"), json!({"id": "p-1"})),
             (
@@ -430,6 +506,10 @@ mod tests {
                 json!({"text": "busy", "from": "operator"}),
             ),
             (Value::choice("expired"), json!("expired")),
+            (
+                Value::choices(["see_calendar", "send_email"], 3),
+                json!({"choices": ["see_calendar", "send_email"], "total": 3}),
+            ),
             (Value::count(3), json!(3)),
             (Value::size(1024), json!(1024)),
             (
@@ -451,7 +531,7 @@ mod tests {
             assert_eq!(decoded, value, "round-trip of {expected_json}");
             assert_eq!(Value::from_json(&expected_json), value);
         }
-        assert_eq!(ValueType::ALL.len(), 10);
+        assert_eq!(ValueType::ALL.len(), 11);
         for ty in ValueType::ALL {
             assert_eq!(ty.as_str(), serde_json::to_value(ty).expect("type json"));
         }
@@ -471,6 +551,49 @@ mod tests {
     }
 
     #[test]
+    fn choices_read_at_most_twenty_words() {
+        let mut words: Vec<_> = (0..20).map(|i| format!("word_{i}")).collect();
+        let input = json!({"choices": words, "total": 20});
+        assert_eq!(Value::from_json(&input), Value::choices(words.clone(), 20));
+
+        words.push("word_20".into());
+        assert_invalid_choices(&words, 21);
+    }
+
+    #[test]
+    fn choices_read_each_word_only_once() {
+        assert_invalid_choices(&["send_email", "see_calendar", "send_email"], 3);
+    }
+
+    #[test]
+    fn choices_read_total_at_least_the_number_of_words() {
+        assert_invalid_choices(&["see_calendar", "send_email"], 1);
+    }
+
+    #[test]
+    fn choices_read_only_valid_words_and_safe_integers() {
+        assert_invalid_choices(&[] as &[&str], 1);
+        assert_invalid_choices(&[""], 1);
+        assert_invalid_choices(&["see\ncalendar"], 1);
+        assert_invalid_choices(&["x".repeat(401)], 1);
+        assert_invalid_choices(&["send_email"], 9_007_199_254_740_992);
+
+        let input = json!({"choices": ["send_email"], "total": 9_007_199_254_740_991u64});
+        assert_eq!(
+            Value::from_json(&input),
+            Value::choices(["send_email"], 9_007_199_254_740_991)
+        );
+    }
+
+    fn assert_invalid_choices(words: &[impl AsRef<str>], total: u64) {
+        let words: Vec<_> = words.iter().map(AsRef::as_ref).collect();
+        let input = json!({"choices": words, "total": total});
+        let decoded: Value = serde_json::from_value(input.clone()).expect("lenient read");
+        assert_eq!(decoded, Value::Other(input), "invalid choices were read");
+        assert!(Value::choices(words, total).content_error().is_err());
+    }
+
+    #[test]
     fn malformed_json_values_become_other_and_survive() {
         let inputs = [
             json!(null),
@@ -483,6 +606,9 @@ mod tests {
             json!({"id": "x", "extra": 1}),
             json!({"nanos": "12", "currency": "USD"}),
             json!({"names": ["a", 3], "total": 1}),
+            json!({"choices": ["a", 3], "total": 2}),
+            json!({"choices": ["a"], "total": 1, "extra": true}),
+            json!({"choices": ["a"]}),
             json!({"text": "a", "from": 4}),
         ];
         for input in inputs {

@@ -179,6 +179,8 @@ impl ThingOf {
     pub const MODULE: &str = "module";
     /// A model.
     pub const MODEL: &str = "model";
+    /// A plugin, identified by its package name.
+    pub const PLUGIN: &str = "plugin";
 
     /// Every `of` kind this version names, in the order of the contract.
     pub const KNOWN: &[&str] = &[
@@ -189,6 +191,7 @@ impl ThingOf {
         Self::PROGRAM,
         Self::MODULE,
         Self::MODEL,
+        Self::PLUGIN,
     ];
 }
 
@@ -233,10 +236,12 @@ mod tests {
 
     #[test]
     fn thing_of_known() {
-        assert_eq!(ThingOf::KNOWN.len(), 7);
+        assert_eq!(ThingOf::KNOWN.len(), 8);
         for kind in ThingOf::KNOWN {
             assert!(ThingOf::from(*kind).known());
         }
+        assert_eq!(ThingOf::PLUGIN, "plugin");
+        assert!(ThingOf::from("plugin").known());
         let later = ThingOf::from("workspace");
         assert!(!later.known());
         assert_eq!(later.as_str(), "workspace");

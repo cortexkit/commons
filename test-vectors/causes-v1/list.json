@@ -42,6 +42,27 @@
       "retired": true
     },
     {
+      "code": "permissions_missing",
+      "group": "permission",
+      "about": "The plugin lacks permissions. Grant them to connect it.",
+      "values": [
+        {
+          "name": "permissions",
+          "type": "choices",
+          "options": [
+            "see_calendar",
+            "send_email",
+            "read_contacts"
+          ]
+        },
+        {
+          "name": "plugin",
+          "type": "thing",
+          "of": "plugin"
+        }
+      ]
+    },
+    {
       "code": "two_keys_stored",
       "group": "sign_in",
       "about": "Two keys are saved for one provider, and only one can be read. Remove one of them.",

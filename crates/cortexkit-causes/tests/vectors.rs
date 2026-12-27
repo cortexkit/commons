@@ -180,7 +180,20 @@ fn vector_health_report_and_row_read_beside_state_and_summary() {
 }
 
 #[test]
-fn vector_values_cover_all_ten_types_and_thing_variants() {
+fn vector_health_ok_information_reads_beside_summary() {
+    let health = read_json("health-ok-information.json");
+    assert_eq!(health["status"], "ok");
+    assert_eq!(health["summary"], "Standing by: Rowan watches Seedbox.");
+    let causes = Causes::from_object(&health).expect("informational cause");
+    assert_eq!(causes.len(), 1);
+    let cause = causes.first();
+    assert_eq!(cause.code, "watch_standing_by");
+    assert_eq!(cause.check(), Ok(()));
+    assert_eq!(causes.add_to_object(Some(health.clone())), health);
+}
+
+#[test]
+fn vector_values_cover_all_types_and_thing_variants() {
     let v = read_json("values.json");
     let list = CauseList::parse(v["list"].to_string()).expect("values list parses");
     assert_eq!(list.check(), Ok(()));
@@ -199,13 +212,14 @@ fn vector_values_cover_all_ten_types_and_thing_variants() {
         );
     }
 
-    // The ten Rust builders produce the exact wire values in the sample.
+    // The Rust builders produce the exact wire values in the sample.
     let built_values = [
         ("thing", Value::thing("comp-7")),
         ("name", Value::name("settings.json")),
         ("names", Value::names(["alpha", "beta"], 5)),
         ("quote", Value::quote_from("device is busy", "daemon")),
         ("choice", Value::choice("expired")),
+        ("choices", Value::choices(["see_calendar", "send_email"], 3)),
         ("count", Value::count(3)),
         ("size", Value::size(2048)),
         ("money", Value::money(12_500_000_000, "USD")),
@@ -397,6 +411,11 @@ fn vector_list_json_is_canonical_to_json_output() {
         )
         .with_cause(
             CauseDefinition::new("old_setup_step", Group::SETTINGS, "This setup step is no longer used.").retired(),
+        )
+        .with_cause(
+            CauseDefinition::new("permissions_missing", Group::PERMISSION, "The plugin lacks permissions. Grant them to connect it.")
+                .with_value(ValueSpec::choices("permissions", ["see_calendar", "send_email", "read_contacts"]))
+                .with_value(ValueSpec::thing("plugin", ThingOf::PLUGIN)),
         );
     assert_eq!(built.to_json(), text);
 
@@ -411,6 +430,14 @@ fn vector_list_json_is_canonical_to_json_output() {
             StaticCauseDefinition::new("mode_not_allowed", "input", "This mode cannot be used here. Choose one of the listed modes.")
                 .with_values(&[StaticValueSpec::choice("mode", &["auto", "manual", "off"])]),
             StaticCauseDefinition::new("old_setup_step", "settings", "This setup step is no longer used.").retired(),
+            StaticCauseDefinition::new("permissions_missing", "permission", "The plugin lacks permissions. Grant them to connect it.")
+                .with_values(&[
+                    StaticValueSpec {
+                        options: Some(&["see_calendar", "send_email", "read_contacts"]),
+                        ..StaticValueSpec::new("permissions", ValueType::Choices)
+                    },
+                    StaticValueSpec::thing("plugin", ThingOf::PLUGIN),
+                ]),
             StaticCauseDefinition::new("two_keys_stored", "sign_in", "Two keys are saved for one provider, and only one can be read. Remove one of them.")
                 .with_values(&[
                     StaticValueSpec::thing("provider", "provider"),
@@ -435,6 +462,10 @@ fn vector_list_json_is_canonical_to_json_output() {
                 ValueType::Choice => {
                     Value::choice(spec.options.as_ref().expect("options")[0].clone())
                 }
+                ValueType::Choices => Value::choices(
+                    spec.options.as_ref().expect("options")[..2].iter().cloned(),
+                    3,
+                ),
                 ValueType::Count | ValueType::Size | ValueType::Time | ValueType::Duration => {
                     Value::count(1)
                 }

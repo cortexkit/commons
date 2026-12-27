@@ -479,6 +479,76 @@
           }
         ]
       }
+    },
+    {
+      "name": "choices_without_options",
+      "error": "missing_choice_options",
+      "why": "choices value has no options",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "permissions_missing",
+            "group": "permission",
+            "about": "Grant the missing permissions to connect the plugin.",
+            "values": [{"name": "permissions", "type": "choices"}]
+          }
+        ]
+      }
+    },
+    {
+      "name": "choices_empty_options",
+      "error": "missing_choice_options",
+      "why": "choices value has an empty options list",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "permissions_missing",
+            "group": "permission",
+            "about": "Grant the missing permissions to connect the plugin.",
+            "values": [{"name": "permissions", "type": "choices", "options": []}]
+          }
+        ]
+      }
+    },
+    {
+      "name": "choices_bad_option",
+      "error": "invalid_choice_option",
+      "why": "choices option has a control character",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "permissions_missing",
+            "group": "permission",
+            "about": "Grant the missing permissions to connect the plugin.",
+            "values": [{"name": "permissions", "type": "choices", "options": ["see\ncalendar"]}]
+          }
+        ]
+      }
+    },
+    {
+      "name": "choices_duplicate_option",
+      "error": "duplicate_choice_option",
+      "why": "one choices option stands twice",
+      "list": {
+        "schema": "cortexkit.causes/v1",
+        "owner": "insula",
+        "causes": [
+          {
+            "code": "permissions_missing",
+            "group": "permission",
+            "about": "Grant the missing permissions to connect the plugin.",
+            "values": [
+              {"name": "permissions", "type": "choices", "options": ["send_email", "send_email"]}
+            ]
+          }
+        ]
+      }
     }
   ],
   "invalid_json_texts": [
