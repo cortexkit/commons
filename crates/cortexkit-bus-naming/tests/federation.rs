@@ -385,6 +385,7 @@ fn federation_leaf_grants_scope_inbox_apis_to_issuing_hub() {
         assert_eq!(
             inbox_entries,
             [
+                format!("$JS.ACK.{stream}.>"),
                 format!("$JS.hub.API.CONSUMER.CREATE.{stream}"),
                 format!("$JS.hub.API.CONSUMER.CREATE.{stream}.>"),
                 format!("$JS.hub.API.CONSUMER.INFO.{stream}.>"),
@@ -410,7 +411,7 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
     for box_text in [SAMPLE_BOX, "fedcba9876543210fedcba9876543210"] {
         let box_id = BoxId::parse(box_text).unwrap();
         let grant = leaf_user_grant(&box_id, &hub_name);
-        assert_eq!(grant.publish.len(), 134);
+        assert_eq!(grant.publish.len(), 129);
         assert_eq!(grant.subscribe.len(), 5);
         let inbox_suffix = format!("{box_text}_{hub_name}");
         for entries in [&grant.publish, &grant.subscribe] {
@@ -553,7 +554,7 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
             "STREAM.MSG.GET.HUB_MEMORY",
             "DIRECT.GET.HUB_MEMORY",
             "DIRECT.GET.HUB_MEMORY.ck.fleet.memory.project.pj-example",
-            "CONSUMER.CREATE.HUB_MEMORY.example",
+            "CONSUMER.CREATE.HUB_MEMORY",
             "CONSUMER.INFO.HUB_MEMORY.example",
         ] {
             assert!(may_publish(&format!("$JS.hub.API.{suffix}")), "{suffix}");
@@ -1058,23 +1059,116 @@ fn federation_plexus_events_stream_suppresses_repeats_for_a_day_and_keeps_a_mont
     assert!(!events.deny_delete);
 }
 
+/// The same request makes a reader and changes one that exists, and a
+/// confirmation counts for whoever's name it carries. So on a shared stream a
+/// computer uses its own names only, and names that the hub picked.
+#[test]
+fn federation_no_computer_uses_another_ones_reader_name() {
+    let own = sample_box();
+    let other = BoxId::parse("fedcba9876543210fedcba9876543210").unwrap();
+    let named = |box_id: &BoxId| {
+        [
+            (HUB_ROOMS_STREAM, hub_rooms_consumer_name(box_id)),
+            (HUB_ROOMS_STREAM, hub_rooms_repair_consumer_name(box_id)),
+            (
+                HUB_PLEXUS_EVENTS_STREAM,
+                hub_plexus_events_consumer_name(box_id),
+            ),
+        ]
+    };
+    let leaf = leaf_user_grant(&own, &sample_hub()).publish;
+    let users: Vec<(&str, Vec<String>)> = std::iter::once(("leaf", leaf))
+        .chain(HUB_MODULES.map(|module| (module, hub_module_grant(&own, module).unwrap().publish)))
+        .collect();
+    let ack = |reader: &str| format!("$JS.ACK.{reader}.1.2.3.1700000000000000000.0");
+    for (user, publish) in &users {
+        let may = |subject: &str| {
+            publish
+                .iter()
+                .any(|pattern| subject_matches(pattern, subject))
+        };
+        for (stream, name) in named(&other) {
+            for verb in [
+                "CREATE",
+                "DURABLE.CREATE",
+                "DELETE",
+                "PAUSE",
+                "RESET",
+                "UNPIN",
+                "MSG.NEXT",
+                "LEADER.STEPDOWN",
+            ] {
+                for tail in ["", ".ck.fleet.any", ".ck.fleet.room.>"] {
+                    let subject = format!("$JS.hub.API.CONSUMER.{verb}.{stream}.{name}{tail}");
+                    assert!(!may(&subject), "{user}: {subject}");
+                }
+            }
+            let subject = ack(&format!("{stream}.{name}"));
+            assert!(!may(&subject), "{user}: {subject}");
+            // Nor with words of its own where the numbers belong.
+            for (own_stream, own_name) in named(&own) {
+                let subject = ack(&format!("{stream}.{name}.{own_stream}.{own_name}"));
+                assert!(!may(&subject), "{user}: {subject}");
+            }
+        }
+        // No list of the readers, so nobody learns the names that the hub picked.
+        for stream in [
+            HUB_ROOMS_STREAM,
+            HUB_MEMORY_STREAM,
+            HUB_PLEXUS_EVENTS_STREAM,
+        ] {
+            for verb in ["NAMES", "LIST"] {
+                assert!(
+                    !may(&format!("$JS.hub.API.CONSUMER.{verb}.{stream}")),
+                    "{user}"
+                );
+            }
+        }
+    }
+    for (stream, name) in named(&own) {
+        let module = if stream == HUB_ROOMS_STREAM {
+            "prefrontal"
+        } else {
+            "plexus"
+        };
+        for (user, publish) in users
+            .iter()
+            .filter(|(user, _)| ["leaf", module].contains(user))
+        {
+            let mut needed = vec![
+                format!("$JS.hub.API.CONSUMER.CREATE.{stream}.{name}"),
+                format!("$JS.hub.API.CONSUMER.CREATE.{stream}.{name}.ck.fleet.any.>"),
+                format!("$JS.hub.API.CONSUMER.INFO.{stream}.{name}"),
+            ];
+            needed.push(ack(&format!("{stream}.{name}")));
+            for subject in needed {
+                assert!(
+                    publish
+                        .iter()
+                        .any(|pattern| subject_matches(pattern, &subject)),
+                    "{user}: {subject}"
+                );
+            }
+        }
+    }
+}
+
 // Subjects a reader or writer of the Service Connections event stream or watch
 // bucket would use on the hub.
-const PLEXUS_PROBES: [&str; 16] = [
+const PLEXUS_PROBES: [&str; 15] = [
     "ck.fleet.plexus.events.github.push",
     "$JS.hub.API.STREAM.INFO.HUB_PLEXUS_EVENTS",
     "$JS.hub.API.DIRECT.GET.HUB_PLEXUS_EVENTS",
     "$JS.hub.API.CONSUMER.CREATE.HUB_PLEXUS_EVENTS",
-    "$JS.hub.API.CONSUMER.CREATE.HUB_PLEXUS_EVENTS.reader.ck.fleet.plexus.events.github.push",
+    "$JS.hub.API.CONSUMER.CREATE.HUB_PLEXUS_EVENTS.plexus-github-0123456789abcdef0123456789abcdef.ck.fleet.plexus.events.github.>",
     "$JS.hub.API.CONSUMER.INFO.HUB_PLEXUS_EVENTS.reader",
-    "$JS.ACK.HUB_PLEXUS_EVENTS.reader.1.2.3.1700000000000000000.0",
+    "$JS.ACK.HUB_PLEXUS_EVENTS.plexus-github-0123456789abcdef0123456789abcdef.1.2.3.1700000000000000000.0",
     "$JS.FC.HUB_PLEXUS_EVENTS.reader.reply",
     "$JS.hub.API.$KV.plexus-watches.github.repo",
     "$JS.hub.API.STREAM.INFO.KV_plexus-watches",
     "$JS.hub.API.DIRECT.GET.KV_plexus-watches",
     "$JS.hub.API.DIRECT.GET.KV_plexus-watches.$KV.plexus-watches.github.repo",
     "$JS.hub.API.CONSUMER.CREATE.KV_plexus-watches",
-    "$JS.hub.API.CONSUMER.CREATE.KV_plexus-watches.watch.$KV.plexus-watches.github.repo",
     "$JS.hub.API.CONSUMER.INFO.KV_plexus-watches.watch",
     "$JS.FC.KV_plexus-watches.watch.reply",
 ];
@@ -1094,28 +1188,32 @@ fn federation_plexus_alone_gets_its_event_stream_and_watch_bucket() {
         .map(String::as_str)
         .collect();
     let mut expected = Vec::new();
+    let reader = format!("HUB_PLEXUS_EVENTS.plexus-github-{SAMPLE_BOX}");
     for stream in ["HUB_PLEXUS_EVENTS", "KV_plexus-watches"] {
         for api in [
             "STREAM.INFO.{}",
             "DIRECT.GET.{}",
             "DIRECT.GET.{}.>",
             "CONSUMER.CREATE.{}",
-            "CONSUMER.CREATE.{}.>",
             "CONSUMER.INFO.{}.>",
         ] {
             expected.push(format!("$JS.hub.API.{}", api.replace("{}", stream)));
+        }
+        if stream == "HUB_PLEXUS_EVENTS" {
+            expected.push(format!("$JS.hub.API.CONSUMER.CREATE.{reader}.>"));
+            expected.push(format!("$JS.hub.API.CONSUMER.CREATE.{reader}"));
         }
     }
     expected.extend(
         [
             "ck.fleet.plexus.events.>",
-            "$JS.ACK.HUB_PLEXUS_EVENTS.>",
             "$JS.FC.HUB_PLEXUS_EVENTS.*.*",
             "$JS.hub.API.$KV.plexus-watches.>",
             "$JS.FC.KV_plexus-watches.*.*",
         ]
         .map(str::to_owned),
     );
+    expected.push(format!("$JS.ACK.{reader}.>"));
     assert_eq!(own, expected);
     assert_eq!(
         grant.subscribe,
