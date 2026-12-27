@@ -29,7 +29,11 @@ pub fn retry_class(code: &str, detail: &Value) -> RetryClass {
         RetryClass::RetryAt(at)
     } else if matches!(
         code,
-        "account_selection_unavailable" | "catalog_withdrawn" | "routing_not_ready"
+        "account_selection_unavailable"
+            | "catalog_withdrawn"
+            | "routing_not_ready"
+            | "spend_check_unavailable"
+            | "spending_unsettled"
     ) {
         RetryClass::Transient
     } else {
@@ -98,6 +102,17 @@ mod tests {
                 },
                 "{code}: retry classification must agree with timed status"
             );
+        }
+    }
+
+    /// These stand in §9.1. The runner handles them before it comes here; who
+    /// doesn't must not take them for final.
+    #[test]
+    fn a_spending_check_that_is_missing_or_not_ready_is_transient() {
+        for code in ["spend_check_unavailable", "spending_unsettled"] {
+            let detail = json!({"retry_after_ms": 1000});
+            assert_eq!(retry_class(code, &detail), RetryClass::Transient, "{code}");
+            assert_eq!(retry_class(code, &Value::Null), RetryClass::Transient);
         }
     }
 

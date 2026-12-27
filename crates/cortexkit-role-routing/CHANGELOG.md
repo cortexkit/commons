@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.21
+
+- **For routers and runners:** `budget_hold` names the budget owner that gave the hold, in the optional `owner`. A hold goes to no other module; `BudgetHold::owner` also answers for holds from before.
+- **For routers:** project settings that can't be read right now are not `unresolved`. A delegated request without a saved copy is refused with `routing_not_ready` until they can be read (§5.6). `no_route` has the new reason `project_settings`.
+- **For callers:** `routing_not_ready` may carry `retry_after_ms` and a `reason`; `project_settings` says that routing waits for the project's settings.
+- `refusals::retry_class` calls `spend_check_unavailable` and `spending_unsettled` transient, as the contract does. It said permanent.
+
 ## 0.10.20
 
 - **For routers and runners:** `renew` and `reassign` can repeat their question with the `choice` of a `spending_unsettled` refusal, as the contract says for every mode. The parser refused it there.

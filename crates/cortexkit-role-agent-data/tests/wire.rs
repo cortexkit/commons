@@ -872,3 +872,53 @@ fn every_vector_store_uses_a_listed_sync_class() {
         "no vector declares a sync_class, so this test checks nothing"
     );
 }
+
+#[test]
+fn a_detail_with_causes_reads_as_without_them() {
+    let causes = json!([{"code": "plugin_missing_there", "group": "settings"}]);
+    let typed = [
+        ("unknown_ref", json!({"ref_kind": "session", "ref": "r"})),
+        ("invalid_state", json!({"step": "prepared"})),
+        ("busy", json!({"refs": []})),
+        (
+            "incompatible_version",
+            json!({"found": "1", "required": "2"}),
+        ),
+        ("external_not_present", json!({"note": "n"})),
+        (
+            "carried_stream_invalid",
+            json!({"sessionRef": "s", "reason": "below_floor"}),
+        ),
+        (
+            "digest_mismatch",
+            json!({"reason": "staging_digest_mismatch"}),
+        ),
+        ("participant_failed", json!({"reason": "disk"})),
+        ("not_exportable", json!({})),
+    ];
+    let read = |code: &str, detail: &Value| {
+        let body: ErrorBody =
+            serde_json::from_value(json!({"code": code, "message": "m", "detail": detail}))
+                .unwrap();
+        let shown = |result: Result<String, serde_json::Error>| result.map_err(|e| e.to_string());
+        [
+            shown(body.typed_detail().map(|d| format!("{d:?}"))),
+            shown(body.digest_mismatch_detail().map(|d| format!("{d:?}"))),
+            shown(body.participant_failed_detail().map(|d| format!("{d:?}"))),
+        ]
+    };
+    for (code, detail) in typed {
+        let plain = read(code, &detail);
+        assert!(plain.iter().all(Result::is_ok), "{code}: {plain:?}");
+        for held in [causes.clone(), json!("damaged")] {
+            let mut with = detail.clone();
+            with["causes"] = held;
+            assert_eq!(read(code, &with), plain, "{code}");
+        }
+        let mut other = detail.clone();
+        other["cause"] = json!("x");
+        if code != "not_exportable" {
+            assert!(read(code, &other).iter().any(Result::is_err), "{code}");
+        }
+    }
+}

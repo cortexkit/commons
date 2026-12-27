@@ -427,6 +427,10 @@ pub struct AccountReason {
 pub struct BudgetHold {
     pub hold_id: String,
     pub expires_at_ms: u64,
+    /// The module id of the budget owner that gave the hold. It goes to no other
+    /// module. Without it the hold is from before 0.10.21; see [`Self::owner`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
 }
 
 impl BudgetHold {
@@ -434,7 +438,19 @@ impl BudgetHold {
         Self {
             hold_id: hold_id.into(),
             expires_at_ms,
+            owner: None,
         }
+    }
+
+    pub fn with_owner(mut self, owner: impl Into<String>) -> Self {
+        self.owner = Some(owner.into());
+        self
+    }
+
+    /// The budget owner that this hold belongs to. The only one that had been
+    /// released before holds named theirs is `astrocyte`.
+    pub fn owner(&self) -> &str {
+        self.owner.as_deref().unwrap_or("astrocyte")
     }
 }
 
@@ -750,5 +766,25 @@ mod tests {
         .unwrap();
         assert_eq!(reason.code, AccountReasonCode::Other("warm_spare".into()));
         assert_eq!(reason.quota_fetched_at_ms, None);
+    }
+
+    #[test]
+    fn a_hold_names_its_budget_owner_or_is_from_before() {
+        let old: BudgetHold =
+            serde_json::from_value(json!({"hold_id": "h", "expires_at_ms": 1})).unwrap();
+        assert_eq!(
+            (old.owner(), old.clone()),
+            ("astrocyte", BudgetHold::new("h", 1))
+        );
+        assert_eq!(
+            serde_json::to_value(&old).unwrap(),
+            json!({"hold_id": "h", "expires_at_ms": 1})
+        );
+        let named = old.with_owner("another");
+        assert_eq!(named.owner(), "another");
+        assert_eq!(
+            serde_json::to_value(&named).unwrap(),
+            json!({"hold_id": "h", "expires_at_ms": 1, "owner": "another"})
+        );
     }
 }

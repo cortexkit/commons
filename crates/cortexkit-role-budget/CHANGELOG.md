@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.24
+
+- **For everybody who stores a hold:** a hold belongs to the owner that gave it. Store the owner's module id with it and never send it to another module ("Holds"). Text only; nothing changes on the wire of this contract.
+
 ## 0.1.23
 
 - **For spenders and owners:** the `wait` verdict lets capable spenders retry the same question for up to 30 seconds when earlier spending is not yet available. Helpers bound the retry pause and preserve the original deadline.

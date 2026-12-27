@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.5
+
+- Any refusal may carry `causes` in its `detail` (`cortexkit-causes`), so that an app can say in the person's language why a move ended. The typed details still refuse every other member that they don't know. Contract, §6.2: when a participant may send it.
+
 ## 0.5.4
 
 - Contract text, §7.10: says what "the old copy is hidden" means. No code or sample changes.
