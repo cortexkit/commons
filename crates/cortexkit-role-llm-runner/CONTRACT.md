@@ -9488,6 +9488,10 @@ absent or slow". This section says what a chat shows and how it ends.
   meanwhile or ends the step and starts it again is its own affair. The run never moves
   to another account or model for this, and tools that already run finish and are stored. If the answer is a
   limit, the run waits or ends as at any limit.
+- [pinned] **Another module has taken over the limits.** A run whose hold, or the
+  approval that it waits for, belongs to another owner than the one that serves `budget/v1` now
+  doesn't wait and doesn't go on there (`budget/v1`, "Holds"). It ends `error` with `spend_check_unavailable`, and what it
+  finished stays. The next turn is a new run and asks the new owner.
 - [pinned] **A new send** stays `pending` for at most 60 seconds, with
   `send_awaits {party: "runner", reason: "spend_check", since_ms, deadline_ms}`.
   Then it ends `not_delivered` with the reason `spend_check_unavailable`, its run

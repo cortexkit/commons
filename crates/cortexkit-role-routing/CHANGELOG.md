@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.22
+
+- **For routers and runners:** a run whose hold belongs to another budget owner than today's ends instead of asking the new one without `hold_id` (§9.1, `budget/v1` 0.1.25). The 30 seconds for a project that the service doesn't know start anew when it didn't answer in between (§5.6). Text only.
+
 ## 0.10.21
 
 - **For routers and runners:** `budget_hold` names the budget owner that gave the hold, in the optional `owner`. A hold goes to no other module; `BudgetHold::owner` also answers for holds from before.

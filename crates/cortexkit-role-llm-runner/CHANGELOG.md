@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.97
+
+- **For runners:** a run whose hold or pending approval belongs to another owner of the limits than the one that serves `budget/v1` now ends with `spend_check_unavailable` instead of going on there (§9.36). An owner that is only away is waited for, as before. Text only.
+
 ## 0.10.96
 
 - **For runners and apps:** `spending_unsettled` describes and ends a bounded wait for earlier spending to be added up; it is not a reached limit.

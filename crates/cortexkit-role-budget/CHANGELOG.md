@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.25
+
+- **For spenders:** a run or a live call never goes on at another owner of the limits. When another module has taken over, it ends at its next question with `spend_check_unavailable`, and new work asks the new owner ("Holds"). Store the owner with an approval that you wait for, too. Text only; owners change nothing.
+
 ## 0.1.24
 
 - **For everybody who stores a hold:** a hold belongs to the owner that gave it. Store the owner's module id with it and never send it to another module ("Holds"). Text only; nothing changes on the wire of this contract.

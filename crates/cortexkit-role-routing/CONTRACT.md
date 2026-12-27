@@ -1071,8 +1071,8 @@ This section binds a provider declaring `select_hold_control` (§4).
   `route.select_panel` in every mode. The refusal may carry `retry_after_ms`. Any other request goes
   on as `unresolved`. A project named by the stamp can be missing from the list
   because it is new. It counts as `unresolved` only when the service has said so for
-  30 seconds, from its first such answer on; a time in which it doesn't answer never
-  counts towards them.
+  30 seconds without a gap, from its first such answer on. When it didn't answer in
+  between, the 30 seconds start anew with its next such answer.
 - [pinned] `select::check_answer` holds the reachable-route, pin and
   `project_settings` presence rules. Prompt-cache tie-breaking is router policy
   and cannot be checked from an answer.
@@ -1544,8 +1544,8 @@ The answer (`account::AccountForAnswer`):
   carries `budget_hold {hold_id, expires_at_ms, owner?}`: the runner records it with
   the run and extends it with `hold_id` before each step on that sign-in.
   `owner` (added in 0.10.21) is the module id of the budget owner that gave the hold.
-  The hold goes to no other module (`budget/v1`, "Holds"): when another one serves
-  `budget/v1` by then, router and runner drop it and ask without `hold_id`. Without
+  The hold goes to no other module, and the run doesn't go on at one: when another module
+  serves `budget/v1` by then, the runner ends the run (`budget/v1`, "Holds"). Without
   `owner` it is `astrocyte`'s. `budget_hold`
   is absent when no hold was placed, and a runner never reads its absence as
   "no limit". On `refuse` or `pending` the router refuses
