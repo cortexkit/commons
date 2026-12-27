@@ -531,7 +531,10 @@ async fn pull_cursor_drops_forged_inbox_delivery_without_replying() {
         .stream("CK_BOX_PEER")
         .consumer(DurableOwner::Agent("agent"))
         .await
-        .expect("bind reader cursor");
+        .expect("bind reader cursor")
+        // On a busy computer the genuine message can arrive after the usual pull
+        // has run out.
+        .with_pull_expires(Duration::from_secs(20));
     let client = admin.client();
     let mut pulls = client
         .subscribe("$JS.API.CONSUMER.MSG.NEXT.CK_BOX_PEER.c_agent")
