@@ -63,6 +63,49 @@ fn module_helper_writes_optional_members_only_for_the_exact_entry() {
     }
 }
 
+#[test]
+fn check_document_negotiates_library_and_program_causes() {
+    use cortexkit_causes::{Cause, Value};
+
+    let store = crate::store::NotRead::InUse.finding();
+    let program = finding("History needs attention.", &["Prune history"], 1);
+    let old_store = Finding::new(
+        FindingId::new("store.in_use").unwrap(),
+        Severity::Info,
+        "The store is in use, so it wasn't checked.",
+        vec![],
+        Fix::none(false),
+    )
+    .unwrap();
+    let old = json_line(&CheckOutput::new(vec![old_store, program.clone()]).unwrap()).unwrap();
+    let own_cause = Cause::new("history_backlog", "limit")
+        .with_module(MODULE)
+        .with_value("count", Value::count(1));
+    let origin_cause = Cause::new("queue_full", "limit").with_module("upstream-part");
+    let program = program
+        .with_causes(vec![own_cause.clone(), origin_cause.clone()])
+        .unwrap();
+    let output = CheckOutput::new(vec![store, program]).unwrap();
+
+    for reads in [None, Some("finding-extras/v1,causes/v10, causes/v1")] {
+        assert_eq!(check_document(&output, reads.map(OsStr::new)).unwrap(), old);
+    }
+
+    for reads in ["causes/v1", "causes/v1,finding-extras/v1"] {
+        let actual = check_document(&output, Some(OsStr::new(reads))).unwrap();
+        let decoded = CheckOutput::decode(&actual).unwrap();
+        assert_eq!(decoded, output);
+        assert_eq!(
+            decoded.findings()[0].causes(),
+            &[Cause::new("not_checked_in_use", "wait").with_module("cortexkit-doctor")],
+        );
+        assert_eq!(
+            decoded.findings()[1].causes(),
+            &[own_cause.clone(), origin_cause.clone()]
+        );
+    }
+}
+
 enum Reply<T> {
     Return(T),
     Panic,

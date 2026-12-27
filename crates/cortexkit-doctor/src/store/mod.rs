@@ -35,8 +35,10 @@ use std::{
     time::SystemTime,
 };
 
+use cortexkit_causes::StaticCauseDefinition;
 use cortexkit_lease::FileLeaseStore;
 
+use crate::causes;
 use crate::{Finding, FindingId, Fix, Severity};
 
 /// SQL to run on the connection before the first read: no waiting for a lock,
@@ -85,47 +87,64 @@ impl NotRead {
     /// The finding a check reports instead of the store's own findings:
     /// `store.in_use` if somebody has or may have the store in use, and
     /// `store.not_checked` if it can't be read for another reason. Both have
-    /// severity `info` and no fix.
+    /// severity `info` and no fix. The module helper writes the cause only for
+    /// callers that ask for `causes/v1`.
     ///
     /// Finding ids are unique in a check's output, so a module with several
     /// stores reports each of the two ids at most once.
     pub fn finding(&self) -> Finding {
-        let (id, summary) = match self {
-            Self::InUse => ("store.in_use", "The store is in use, so it wasn't checked."),
+        let (id, summary, definition) = self.finding_parts();
+        let id = FindingId::new(id).expect("a fixed, valid id");
+        Finding::new(id, Severity::Info, summary, vec![], Fix::none(false))
+            .expect("a fixed, valid summary")
+            .with_causes(vec![causes::make(definition)])
+            .expect("a fixed, valid cause")
+    }
+
+    fn finding_parts(&self) -> (&'static str, &'static str, StaticCauseDefinition) {
+        match self {
+            Self::InUse => (
+                "store.in_use",
+                "The store is in use, so it wasn't checked.",
+                causes::NOT_CHECKED_IN_USE,
+            ),
             Self::NetworkFileSystem => (
                 "store.in_use",
                 "The store is on a network file system, where another computer may be using it, so it wasn't checked.",
+                causes::NOT_CHECKED_NETWORK_DISK,
             ),
             Self::LogWithoutLease => (
                 "store.in_use",
                 "The store has a log of recent changes but no lock file beside it, so it may be in use and wasn't checked.",
+                causes::NOT_CHECKED_MAYBE_IN_USE,
             ),
             Self::LogNeedsWrite => (
                 "store.not_checked",
                 "The store's newest changes can't be read without changing its files, so it wasn't checked.",
+                causes::NOT_CHECKED_NEEDS_START,
             ),
             Self::InterruptedWrite => (
                 "store.not_checked",
                 "The last write to the store was interrupted and is undone at the module's next start, so the store wasn't checked.",
+                causes::NOT_CHECKED_NEEDS_START,
             ),
             Self::LinkElsewhere => (
                 "store.not_checked",
                 "The store is a link to a file in another folder, so it wasn't checked.",
+                causes::NOT_CHECKED_ELSEWHERE,
             ),
             Self::CannotAsk(_) => (
                 "store.not_checked",
                 "The system couldn't tell whether the store is in use, so it wasn't checked.",
+                causes::NOT_CHECKED_UNREADABLE,
             ),
-        };
-        let id = FindingId::new(id).expect("a fixed, valid id");
-        Finding::new(id, Severity::Info, summary, vec![], Fix::none(false))
-            .expect("a fixed, valid summary")
+        }
     }
 }
 
 impl std::fmt::Display for NotRead {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.finding().summary())?;
+        f.write_str(self.finding_parts().1)?;
         match self {
             Self::CannotAsk(error) => write!(f, " ({error})"),
             _ => Ok(()),

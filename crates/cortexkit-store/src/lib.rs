@@ -36,11 +36,17 @@
 //! can't bring removed data back. It removes through [`SqliteStore::remove`].
 //! A store that has adopted the journal refuses a plain [`open_sqlite`].
 
+pub mod causes;
+
+/// The published store cause list, in canonical JSON.
+pub const CAUSES_JSON: &str = include_str!("../causes-cortexkit-store.json");
+
 pub use cortexkit_lease::LeaseError;
 pub use cortexkit_store_types::{
     postgres_database_name, sqlite_store_path, Isolation, StorageBackend, StorageDescriptor,
 };
 
+use cortexkit_causes::Cause;
 use cortexkit_lease::{LeaseKey, LeaseStore};
 
 /// An ordered schema migration: DDL and/or seed `INSERT`s applied exactly once.
@@ -86,6 +92,13 @@ impl MigrationOutcome {
     /// The store was written by a binary carrying a longer chain than this one.
     pub fn store_ahead(&self) -> bool {
         self.recorded > self.chain_max
+    }
+
+    /// The structured cause for a newer database, only when [`Self::store_ahead`] is true.
+    /// The caller still decides whether it can serve the database.
+    pub fn cause(&self, module_id: &str) -> Option<Cause> {
+        self.store_ahead()
+            .then(|| causes::database_newer(module_id))
     }
 }
 
@@ -159,6 +172,33 @@ pub enum StoreError {
 }
 
 impl StoreError {
+    /// The structured cause for this error. `module_id` identifies whose database it is.
+    pub fn cause(&self, module_id: &str) -> Cause {
+        use causes::*;
+
+        let definition = match self {
+            Self::Damaged(_) => DATABASE_DAMAGED,
+            Self::Lease(LeaseError::Held { .. }) | Self::Fenced { .. } => DATABASE_IN_USE,
+            Self::OwnershipMismatch { .. } | Self::RemovalsOwnerMismatch { .. } => DATABASE_FOREIGN,
+            Self::StorageFull(_) => DISK_FULL,
+            Self::RemovalsUnreadable { .. }
+            | Self::RemovalsBehindStore { .. }
+            | Self::RemovalsMissing { .. } => DELETIONS_UNREADABLE,
+            Self::Io(error) | Self::Lease(LeaseError::Io(error)) => {
+                if error.kind() == std::io::ErrorKind::StorageFull {
+                    DISK_FULL
+                } else {
+                    DATABASE_UNAVAILABLE
+                }
+            }
+            Self::Backend(_) | Self::SchemaVersionsUnavailable { .. } | Self::Migration(_) => {
+                DATABASE_UNAVAILABLE
+            }
+            Self::UnsupportedBackend(_) | Self::RemovalsHandlerRequired => DATABASE_INTERNAL,
+        };
+        make(definition, module_id)
+    }
+
     /// Whether SQLite reported that storage was full.
     #[cfg_attr(
         feature = "sqlite",
@@ -365,6 +405,26 @@ mod sqlite_backend {
             error.sqlite_error_code(),
             Some(rusqlite::ErrorCode::DatabaseCorrupt | rusqlite::ErrorCode::NotADatabase)
         )
+    }
+
+    /// The structured cause for a borrowed SQLite error from the given module's database.
+    /// Uses SQLite's primary result code, not the driver's message.
+    pub fn sqlite_error_cause(error: &rusqlite::Error, module_id: &str) -> Cause {
+        use causes::*;
+
+        let definition = if sqlite_error_is_storage_full(error) {
+            DISK_FULL
+        } else if sqlite_error_is_damaged(error) {
+            DATABASE_DAMAGED
+        } else if matches!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+        ) {
+            DATABASE_IN_USE
+        } else {
+            DATABASE_UNAVAILABLE
+        };
+        make(definition, module_id)
     }
 
     // `map_sqlite_error` builds `StoreError` from the two predicates above, so the
@@ -2624,7 +2684,7 @@ mod sqlite_backend {
 #[cfg(feature = "sqlite")]
 pub use sqlite_backend::{
     acquire_store_lease, open_sqlite, open_sqlite_with, open_sqlite_with_removals,
-    prepare_sqlite_connection, read_schema_versions, sqlite_error_is_damaged,
+    prepare_sqlite_connection, read_schema_versions, sqlite_error_cause, sqlite_error_is_damaged,
     sqlite_error_is_storage_full, DriveCacheFlush, Removal, RemovalJournal, RemovalRecord,
     RemovalsHandler, SqliteOpenOptions, SqliteStore, StoreLease,
 };
@@ -3234,7 +3294,7 @@ mod tests {
     /// runs returned the same `Ok(())`, and a v1 store under a reset chain
     /// started a daemon that could answer nothing.
     #[test]
-    fn store_ahead_of_chain_is_reported_not_hidden() {
+    fn store_ahead_of_chain_is_reported_with_a_cause() {
         let (root, d) = tmp();
         {
             let s = open_sqlite(&d).expect("newer binary");
@@ -3252,6 +3312,7 @@ mod tests {
             assert_eq!(outcome.applied, 2);
             assert_eq!(outcome.recorded, 9);
             assert!(!outcome.store_ahead(), "a store at its chain is not ahead");
+            assert_eq!(outcome.cause(&d.module_id), None);
         }
         // The older (or reset) binary: chain max 1 against a store at 9.
         let store = open_sqlite(&d).expect("older binary");
@@ -3269,6 +3330,10 @@ mod tests {
         assert!(
             outcome.store_ahead(),
             "the skip must be visible to the caller"
+        );
+        assert_eq!(
+            outcome.cause(&d.module_id),
+            Some(causes::database_newer(&d.module_id))
         );
         // And nothing was applied or re-applied: M1's seed rows are still exactly two.
         let n: i64 = store

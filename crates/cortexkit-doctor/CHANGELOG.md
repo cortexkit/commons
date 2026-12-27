@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.7
+
+- Store checks that could not read the database now explain why with structured
+  causes, sent to callers that ask with `causes/v1`. The finding IDs and summaries
+  are unchanged. The package ships the list as `causes-cortexkit-doctor.json`.
+
 ## 0.7.6
 
 - A finding can carry causes so an app can explain it in the person's language.

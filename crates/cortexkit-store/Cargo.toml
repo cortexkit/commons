@@ -1,17 +1,19 @@
 [package]
 name = "cortexkit-store"
-version = "0.5.10"
+version = "0.5.11"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "Backend mechanics (open, versioned migrations, single-writer lease) for CortexKit module storage."
+include = ["src/**", "tests/**", "README.md", "CHANGELOG.md", "causes-cortexkit-store.json"]
 
 [features]
 default = ["sqlite"]
 sqlite = ["dep:rusqlite", "dep:serde_json"]
 
 [dependencies]
+cortexkit-causes = { version = "0.1.1", path = "../cortexkit-causes" }
 cortexkit-store-types = { version = "0.2.1", path = "../cortexkit-store-types" }
 cortexkit-lease = { version = "0.1.16", path = "../cortexkit-lease" }
 rusqlite = { version = "0.43", features = ["bundled"], optional = true }
