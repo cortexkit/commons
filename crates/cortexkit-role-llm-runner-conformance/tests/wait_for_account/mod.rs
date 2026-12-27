@@ -150,6 +150,47 @@ async fn wait_for_account_cases_pass_on_faithful_fake() {
 }
 
 #[tokio::test]
+async fn wait_for_account_hold_accepts_structured_causes_on_held_sends() {
+    let mut runner = subject(true, None);
+    runner.capabilities.insert(Capability::Causes);
+    let report = exercise_filtered(&runner, true).await;
+    for name in ALL_CASES {
+        assert_feature_passed(&report, name);
+    }
+    assert_none_failed_but(&report, &[]);
+}
+
+#[tokio::test]
+async fn wait_for_account_hold_polls_for_a_delayed_waiting_send() {
+    let report = exercise_filtered(
+        &subject(true, Some((HOLD, "head_delayed_after_hold"))),
+        true,
+    )
+    .await;
+    assert_feature_passed(&report, HOLD);
+    assert_none_failed_but(&report, &[]);
+}
+
+#[tokio::test]
+async fn wait_for_account_omitted_member_can_start_a_paused_run() {
+    for case in [ABSENT_REFUSES, REPEAT_AFTER_REFUSAL] {
+        for (variant, send_status) in [
+            ("plain_run_pauses", true),
+            ("plain_run_id_on_status", true),
+            ("plain_run_id_on_status", false),
+        ] {
+            let mut runner = subject(true, Some((case, variant)));
+            if !send_status {
+                runner.capabilities.remove(&Capability::SendStatus);
+            }
+            let report = exercise_filtered(&runner, true).await;
+            assert_feature_passed(&report, case);
+            assert_none_failed_but(&report, &[]);
+        }
+    }
+}
+
+#[tokio::test]
 async fn wait_for_account_hook_absence_keeps_only_hook_cases_inapplicable() {
     let mut no_hook = subject(true, None);
     no_hook.account_wait_fixture = false;
@@ -267,7 +308,11 @@ const FAULTS_B: [(&str, &str, &str); 8] = [
 ];
 
 const FAULTS_C: [(&str, &str, &str); 8] = [
-    (ABSENT_REFUSES, "absent_accepts_pending", "was answered"),
+    (
+        ABSENT_REFUSES,
+        "absent_accepts_pending",
+        "did not get a run_id",
+    ),
     (
         ABSENT_REFUSES,
         "absent_wrong_refusal_code",
@@ -338,4 +383,44 @@ async fn wait_for_account_defects_group_c_fail_only_their_case() {
 #[tokio::test]
 async fn wait_for_account_defects_group_d_fail_only_their_case() {
     assert_faults_fail_only_their_case(&FAULTS_D).await;
+}
+
+#[tokio::test]
+async fn wait_for_account_omitted_member_rejects_paused_run_in_waiting_send() {
+    assert_faults_fail_only_their_case(&[(
+        ABSENT_REFUSES,
+        "plain_run_shows_in_head",
+        "appeared in session.head.waiting_send",
+    )])
+    .await;
+}
+
+#[tokio::test]
+async fn wait_for_account_omitted_member_rejects_run_without_awaits() {
+    assert_faults_fail_only_their_case(&[(
+        REPEAT_AFTER_REFUSAL,
+        "plain_run_omits_awaits",
+        "did not report a lasting wait with awaits",
+    )])
+    .await;
+}
+
+#[tokio::test]
+async fn wait_for_account_omitted_member_rejects_run_that_ends_before_release() {
+    assert_faults_fail_only_their_case(&[(
+        ABSENT_REFUSES,
+        "plain_run_ends_early",
+        "ended while the account was limited",
+    )])
+    .await;
+}
+
+#[tokio::test]
+async fn wait_for_account_omitted_member_rejects_duplicate_prompt_after_release() {
+    assert_faults_fail_only_their_case(&[(
+        REPEAT_AFTER_REFUSAL,
+        "plain_run_sends_twice",
+        "wrote its prompt 2 times after release",
+    )])
+    .await;
 }
