@@ -9375,14 +9375,17 @@ itself. Stopping the running turn alone leaves all of these open.
 ### 9.35 `wait_for_account`: a message that waits until an account can take it
 
 A person writes to a chat while the limit of their plan is used up. Without this
-group the send is refused as an account wait (§12.1), and the app has to keep
-the words. A phone that is put away can't send them later. With it the runner
+group most runners refuse the send as an account wait (§12.1), and the app has to
+keep the words. A phone that is put away can't send them later. With it the runner
 keeps the message and sends it by itself.
 
 - [pinned] `wait_for_account` is an opt-in describe group (added in 0.10.86). It
   adds the optional top-level member `wait_for_account: true` to `session.send`.
-  Absent means that the send is refused as without the group; `false`, `null` or
-  another value is refused `invalid_params` naming `wait_for_account`. It needs a
+  Absent means that everything is as without the group: most runners refuse such
+  a send, and one that starts every turn at once and pauses it at the limit goes
+  on doing that. Such a paused turn is no waiting send, so `waiting_send` (below)
+  doesn't show it. `false`, `null` or another value is refused `invalid_params`
+  naming `wait_for_account`. The member needs a
   `send_id`, also from a sender that may otherwise leave it out (§9): without one
   the send is refused `invalid_params` naming `send_id`, because nobody could
   follow the message or take it back. Send the member only to a runner that
