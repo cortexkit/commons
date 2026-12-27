@@ -9306,8 +9306,9 @@ itself. Stopping the running turn alone leaves all of these open.
 - [pinned] **While it's on, no turn starts or goes on by itself:** no waiting or
   new send, no answer that a restart cut, no run that waits for an account, for
   capacity, at a spending limit, for a sign-in, or for the late result of a held
-  call. A late result is taken and stored as always, and its run goes on after
-  the hold. The runner also sends no request that only keeps a prompt cache
+  call. A late result is taken and stored as always, with its files, and
+  acknowledged, so that nothing waits behind it; its run goes on, and the next
+  call of its sequence is sent, only after the hold. The runner also sends no request that only keeps a prompt cache
   warm. Sends are accepted as always and wait in their order, and can be taken
   back as any waiting send.
 - [pinned] **Not affected:** a turn that runs (the owner stops it with

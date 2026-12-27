@@ -378,8 +378,9 @@ the owner compares first, before it changes anything:
 - **[pinned]** A `request_id` that the owner knows from something else than a placed
   hold of a model, for example from a step that extended a hold or from a media call,
   never covers the new request, also where a plain repeat would be checked fresh.
-- **[pinned]** While a person's no to this `request_id` counts, the answer is that refusal,
-  whatever else the owner knows of the `request_id`.
+- **[pinned]** While a person's no to a placement under this `request_id` counts, the answer is
+  that refusal, whatever else the owner knows of the `request_id`. A no to a step's extension
+  isn't one to a placement.
 - **[pinned]** If it covers the new one, the answer is that of any repeat. If not, it is
   `{decision: "placement_mismatch"}`: no hold, no approval used up, no card filed or
   closed, nothing extended and nothing tidied up, not even a hold that has expired.
