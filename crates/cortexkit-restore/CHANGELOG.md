@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.6
+
+- The contract says what happens to a Fonso that moved between computers before the loss, lives on a
+  third one, or was in the middle of a move when the backup was made (section 2). The code is the same.
+
 ## 0.1.5
 
 - `Handoff::verify_with` calls back with the bytes read so far. A command that hashes

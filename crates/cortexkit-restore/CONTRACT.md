@@ -94,6 +94,33 @@ nobody can guess what it asks for.
 - For `copy`, `ck` compares every entry's bytes with its `digest` right before it moves the entry into the data folder on the same volume. So what the backup
   checked about a database when it was made still holds, and the module doesn't have to check the whole file again.
 
+**[pinned] A Fonso that moved.** Before the loss a Fonso may have moved from one computer to another. Then the backup and the store here can
+both have its conversation, or the Fonso lives on a third computer now, or the backup was made in the middle of the move. Every module that
+keeps something for a Fonso or a conversation follows the same rules, because messages, summaries and tasks of different ages don't fit
+together:
+
+- **What lives here stays as it is here,** with everything that belongs to it, when the backup is another computer's. The backup's version of it isn't
+  used, also when it's newer. It lives here when the module's own store has it and no move has closed it here. If a move closed it here
+  and the backup's is open, the backup's is used. A module that can only take over its store as a whole refuses with
+  `fonso_not_made_here` instead. With this computer's own backup, the backup's version is used, as for everything else.
+- **What came from a backup and wasn't used since is no second version.** The Fonso may live on another computer and move here later. The module then
+  answers as for a copy that stands at the cut, and what arrives takes its place. If something was written into it here since the restore,
+  these are two versions that went on apart, see the next rule but one. The module remembers over a restart that nothing was written.
+- **The module that keeps the messages also compares them.** The lost computer may have gone on with the conversation after the other one had taken
+  the Fonso over. If what arrives doesn't contain everything that the restored copy has, these are two versions that went on apart. The module compares the
+  messages of the same conversation themselves: an equal number or text of the last one proves nothing. If it can't compare them, it answers
+  the same.
+- **Two versions that went on apart stay as they are, both.** The move ends, the Fonso stays where it lives, and the person is told that the conversation here
+  has messages which the other computer doesn't have. No module picks one by itself. A question that lets the person choose one for all
+  modules needs a member of its own in the move contract; until `entorhinal` offers it, the page about restoring says so.
+- **A move that wasn't finished when the backup was made ends with the restore.** Nobody goes on with it: the module that led it has forgotten
+  it. So a module lifts a freeze for a move that was leaving, drops what it had only received, and keeps no reservation that waits for the
+  other computer. Where the Fonso lives then decides alone. `entorhinal` settles that before it says that a Fonso lives here: if the other
+  computer had already taken it, it lives there.
+- **A restored Fonso acts only after its home is confirmed.** The module that names the owners of conversations to the service (`scope.sync`) names those of a
+  restored Fonso and its workers only when `entorhinal` has said, after the restore, that it lives here; without an answer, also offline, it
+  names none. So no other module can write into a restored conversation of a Fonso that lives somewhere else.
+
 **[pinned]** A reader refuses: another `format`; a `module` that isn't its own; no `entries` member; an entry id or a path that
 stands twice; a path that is not clean and relative; a path that
 leaves the folder through a link, or an entry that is itself a link; a document over 1 MiB; more than 4096 entries. A path that
