@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.94
+
+- **For runners:** targets `cortexkit-role-llm-runner` 0.10.89. The new opt-in
+  `causes_refused_send` case checks the first published runner cause and unchanged
+  error code and message. A declaring adapter supplies `causes_refusal_routes`.
+
 ## 0.19.93
 
 - For `cortexkit-role-llm-runner` 0.10.88. The `adopt_import` cases take a runner that shows the import itself as a completed run. As before, it has to be the same after the adoption.

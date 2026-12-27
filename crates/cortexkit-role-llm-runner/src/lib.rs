@@ -33,6 +33,10 @@ pub mod cache;
 mod call_carrier;
 pub mod call_input_receipt;
 pub mod call_yield;
+#[cfg(feature = "causes")]
+pub mod causes;
+#[cfg(feature = "causes")]
+pub use causes::CAUSES_JSON;
 pub mod compaction;
 pub mod content_digest;
 pub mod delivery_order;
@@ -377,6 +381,8 @@ pub mod capabilities {
     /// CONTRACT §9.33). Adds no op of its own beyond `session.send` and no
     /// discovery metadata.
     pub const ON_SPEND_LIMIT: &str = "on_spend_limit";
+    /// Structured causes beside the runner's existing codes and states.
+    pub const CAUSES: &str = "causes";
     /// Opaque session storage/backup/cost labels with listed backup classes.
     pub const SESSION_CLASS: &str = "session_class";
     /// Read the system text and tools exactly as the session's plan built them.
@@ -724,6 +730,7 @@ pub mod capabilities {
         ),
         (CLIENT_MESSAGE_ID, &[ops::SESSION_SEND]),
         (ON_SPEND_LIMIT, &[ops::SESSION_SEND]),
+        (CAUSES, &[ops::SESSION_SEND, ops::SESSION_HEAD]),
         (SESSION_CLASS, &[ops::SESSION_SEND]),
         (SESSION_HOLD, &[ops::SESSION_HOLD]),
         (WAIT_FOR_ACCOUNT, &[ops::SESSION_SEND, ops::SESSION_HEAD]),

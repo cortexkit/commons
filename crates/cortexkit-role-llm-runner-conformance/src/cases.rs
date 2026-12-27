@@ -319,6 +319,9 @@ where
                 crate::turn_end_stamp::run(case, name).await
             }
         }),
+        crate::refusal_causes::NAME => {
+            Box::pin(async move { crate::refusal_causes::run(case).await })
+        }
         name if name.starts_with("on_spend_limit_") => Box::pin(async move {
             {
                 crate::on_spend_limit::run(case, name).await

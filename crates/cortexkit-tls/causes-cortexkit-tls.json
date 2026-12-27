@@ -1,0 +1,102 @@
+{
+  "schema": "cortexkit.causes/v1",
+  "owner": "cortexkit-tls",
+  "causes": [
+    {
+      "code": "certificate_expired",
+      "group": "connection",
+      "about": "The server's certificate has expired or is not yet valid. Check the computer's clock; if it is correct, the server's administrator can check the certificate.",
+      "values": [
+        {
+          "name": "host",
+          "type": "name",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "certificate_not_trusted",
+      "group": "connection",
+      "about": "This computer cannot verify the server's certificate. If this is a managed network, ask its administrator to check the certificate and the computer's trust settings.",
+      "values": [
+        {
+          "name": "host",
+          "type": "name",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "certificate_wrong_address",
+      "group": "connection",
+      "about": "The server's certificate does not cover the requested host. Check the address; if it is correct, ask the server's administrator to check the certificate.",
+      "values": [
+        {
+          "name": "host",
+          "type": "name",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "no_secure_connection",
+      "group": "connection",
+      "about": "A secure connection could not be made, and the error does not identify a specific certificate or proxy fault.",
+      "values": [
+        {
+          "name": "host",
+          "type": "name",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "proxy_needs_sign_in",
+      "group": "connection",
+      "about": "The proxy requires a sign-in that did not succeed. Check the proxy sign-in or ask the network administrator.",
+      "values": [
+        {
+          "name": "host",
+          "type": "name",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "proxy_not_usable",
+      "group": "connection",
+      "about": "The proxy setting cannot be used. Check the proxy settings or ask the network administrator.",
+      "values": [
+        {
+          "name": "host",
+          "type": "name",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "proxy_refused",
+      "group": "connection",
+      "about": "The proxy refused the connection to the server or did not give a usable reply. Ask the network administrator to check the proxy.",
+      "values": [
+        {
+          "name": "host",
+          "type": "name",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "proxy_unreachable",
+      "group": "connection",
+      "about": "The proxy could not be reached, did not answer, or could not be contacted securely. Check the network and proxy settings.",
+      "values": [
+        {
+          "name": "host",
+          "type": "name",
+          "optional": true
+        }
+      ]
+    }
+  ]
+}

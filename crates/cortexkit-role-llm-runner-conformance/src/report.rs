@@ -1436,6 +1436,8 @@ pub const CASES: &[CaseSpec] = &[
         "a send's client_message_id appears on the display row of the user message it created and on no other row, and nowhere in the default session.read page"),
     case("client_message_id_resend_with_another_id_refused", &[Capability::ClientMessageId, Queue],
         "a re-send under the same send_id with the same client_message_id is a retry; with another id or without one it is refused send_id_reuse naming client_message_id; an id outside [A-Za-z0-9_-]{1,64} is refused invalid_params naming it"),
+    case(crate::refusal_causes::NAME, &[Capability::Causes],
+        "a refused send on a causes/v1 route has a first detail.causes entry owned by llm-runner and allowed by its list; its outer code and message match the same refusal on a route without causes/v1"),
     case("on_spend_limit_refuse_before_start", &[Capability::OnSpendLimit, Queue, RunOps, TranscriptReads],
         "on_spend_limit: refuse with a spending limit before the first model step: session.send refuses spend_limit_reached with budget/v1 limit detail and stores nothing, or the accepted send ends not_delivered with reason spend_limit_reached and its run ends error without a model step with that code and detail; it never pauses and model_invocations stays unchanged; N/A without prepare_spend_limit"),
     case("on_spend_limit_refuse_mid_run", &[Capability::OnSpendLimit, Queue, RunOps, TranscriptReads],

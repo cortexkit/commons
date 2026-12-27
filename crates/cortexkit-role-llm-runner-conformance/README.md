@@ -384,6 +384,16 @@ provider. Never rebuild expected observations from the runner's configuration
 or its management replies. Native body decoding belongs to the adapter;
 opaque part keys come from the served envelope, not a reader's invented index.
 
+## Structured reasons for a refused send (`causes`)
+
+`causes_refused_send` applies only when `role.describe` declares `causes`
+(contract §6.1.3). The adapter's `causes_refusal_routes` opens the real routes
+for a send the runner will refuse before starting work, for example because
+its model is unavailable. The same send is refused on both routes. On the route
+that names `causes/v1`, the first `detail.causes` entry explicitly names
+`llm-runner` and matches its published list. The outer code and message match
+the control route, which may also carry causes.
+
 ## Spending limits without a person waiting (`on_spend_limit`)
 
 Contract §9.33 lets a `session.send` carry `on_spend_limit: "refuse"` so that a

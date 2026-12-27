@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.89
+
+- **For runners:** declare `causes` to carry structured causes beside the existing
+  codes, errors and states. The optional Cargo feature `causes` builds the shared
+  cause list and `LlmRunnerCause` constructors; the feature is off by default.
+- **For callers:** the `causes` capability does not change codes or messages.
+  `RunAwaits` preserves structured causes on a waiting send, including on the head.
+
 ## 0.10.88
 
 - Where a run's causes stand (§6.1.2): `error.detail.causes` with an error, else `causes` beside `state`

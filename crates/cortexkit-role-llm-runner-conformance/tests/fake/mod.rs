@@ -100,6 +100,7 @@ mod plan_mid_run_apply;
 mod post_tool_hooks;
 pub use post_tool_hooks::HookFault;
 mod promote;
+mod refusal_causes;
 mod rich_ui;
 mod run_reads;
 mod saved_output;
@@ -296,6 +297,8 @@ pub struct Defects {
     pub session_class: Option<(&'static str, &'static str)>,
     /// (case name, fault) breaking one `on_spend_limit` rule on that case's sessions only.
     pub on_spend_limit: Option<(&'static str, &'static str)>,
+    /// Break one rule of the refused-send causes fixture.
+    pub refusal_causes: Option<&'static str>,
     /// (case name, fault) breaking one `wait_for_account` rule on that case's sessions only.
     pub wait_for_account: Option<(&'static str, &'static str)>,
     pub plan_view: Option<(&'static str, &'static str)>,
@@ -7840,11 +7843,15 @@ pub struct FakeRoute {
     module: Arc<Module>,
     session: String,
     stamp: RouteStamp,
+    refusal_consumer: Option<bool>,
 }
 
 #[async_trait]
 impl RunnerRoute for FakeRoute {
     async fn request(&self, method: &str, params: Value) -> Result<Reply, RouteFailure> {
+        if let Some(reply) = refusal_causes::refuse(self, method, &params) {
+            return Ok(reply);
+        }
         if self.module.world.serves(groups::FORK_ANSWER) {
             if method.starts_with("session.fork_") {
                 return fork_answer::request(self, method, params).await;
@@ -9810,11 +9817,31 @@ impl LlmRunnerSubject for FakeSubject {
             module: handle.0.clone(),
             session: session.to_owned(),
             stamp: stamp.clone(),
+            refusal_consumer: None,
         })
+    }
+
+    async fn causes_refusal_routes(
+        &self,
+        handle: &FakeHandle,
+        session: &str,
+    ) -> Result<(FakeRoute, FakeRoute), HarnessError> {
+        assert!(self.capabilities.contains(&Capability::Causes));
+        let stamp = self.owner_stamp();
+        let mut plain = self.session_route(handle, session, &stamp).await?;
+        let mut opted_in = self.session_route(handle, session, &stamp).await?;
+        plain.refusal_consumer = Some(false);
+        opted_in.refusal_consumer = Some(true);
+        Ok((plain, opted_in))
     }
 
     fn send_fields(&self, session: &str, first: bool) -> Map<String, Value> {
         let mut fields = Map::new();
+        if first && session.contains("causes-refusal") {
+            fields.insert("model".into(), json!(refusal_causes::UNAVAILABLE_MODEL));
+            fields.insert("plan".into(), json!({"tools": [SCRIPTED_TOOL]}));
+            return fields;
+        }
         if first && !self.without_plans {
             fields.insert("plan".into(), json!({ "tools": [SCRIPTED_TOOL] }));
             fields.insert("model".into(), json!("fake-model"));

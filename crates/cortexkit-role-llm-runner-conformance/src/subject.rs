@@ -241,6 +241,8 @@ pub enum Capability {
     /// The `on_spend_limit` group: `session.send` with `on_spend_limit`
     /// (llm-runner §9.33).
     OnSpendLimit,
+    /// The `causes` group: structured explanations beside the existing codes.
+    Causes,
     /// The `wait_for_account` group: `session.send` with `wait_for_account`
     /// and `session.head` with `waiting_send` (llm-runner §9.35).
     WaitForAccount,
@@ -425,6 +427,7 @@ impl Capability {
         Self::BlockOrder,
         Self::ClientMessageId,
         Self::OnSpendLimit,
+        Self::Causes,
         Self::WaitForAccount,
         Self::RunCause,
         Self::StepEvents,
@@ -537,6 +540,7 @@ impl Capability {
             Self::BlockOrder => groups::BLOCK_ORDER,
             Self::ClientMessageId => groups::CLIENT_MESSAGE_ID,
             Self::OnSpendLimit => groups::ON_SPEND_LIMIT,
+            Self::Causes => groups::CAUSES,
             Self::WaitForAccount => groups::WAIT_FOR_ACCOUNT,
             Self::RunCause => groups::RUN_CAUSE,
             Self::StepEvents => groups::STEP_EVENTS,
@@ -2329,6 +2333,25 @@ pub trait LlmRunnerSubject: Harness {
         session: &str,
         stamp: &RouteStamp,
     ) -> Result<Self::Route, HarnessError>;
+
+    /// Prepare a session whose normal first `session.send` must be refused
+    /// before work starts, for example because its model is unavailable. Use
+    /// the real admission path, not a malformed request or a spending refusal.
+    /// `send_fields(session, true)` supplies any fields the fixture needs.
+    ///
+    /// Return two real owner routes to the same session: the control first,
+    /// then the one naming `causes/v1` in `route.open.consumer_capabilities`.
+    /// Only that capability differs. The same send is refused on both routes
+    /// without recording or running it. Required when `causes` is declared.
+    async fn causes_refusal_routes(
+        &self,
+        _handle: &Self::Handle,
+        _session: &str,
+    ) -> Result<(Self::Route, Self::Route), HarnessError> {
+        Err(HarnessError::new(
+            "causes_refusal_routes is not implemented",
+        ))
+    }
 
     /// Fields cases add to every `session.send` they make into
     /// `session`, beside the role's `prompt`, `send_id` and `delivery`.

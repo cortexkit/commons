@@ -1173,6 +1173,7 @@ pub mod tool_result_reasons {
 
 /// Named `cause` values for refusals and run errors. Causes remain open strings
 /// so future values can be decoded.
+/// Structured `causes` entries are separate; see the crate's top-level `causes` module.
 pub mod causes {
     /// The model list is trusted, but it is not the list this run or side
     /// question was prepared with. New work succeeds at once (§14.8).
