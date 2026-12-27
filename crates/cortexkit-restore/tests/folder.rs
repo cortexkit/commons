@@ -730,6 +730,29 @@ fn verify_refuses_non_utf8_file_names() {
 }
 
 #[test]
+fn a_document_that_cant_be_read_is_refused_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let document = dir.path().join("restored.json");
+    std::fs::write(&document, r#"{"format":"engram-restore/v2"}"#).unwrap();
+    assert!(Restored::take(dir.path()).is_err());
+    assert!(matches!(
+        Restored::refuse_in(dir.path(), "Not a code"),
+        Err(FolderError::InvalidRefusalCode { .. })
+    ));
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    Restored::refuse_in(dir.path(), "update_required").unwrap();
+    assert!(document.exists());
+    let refusal: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("restored-refused.json")).unwrap())
+            .unwrap();
+    assert_eq!(refusal, json!({"code": "update_required"}));
+    assert_eq!(
+        format!("{:?}", Restored::status(dir.path()).unwrap()),
+        r#"Refused { code: "update_required" }"#
+    );
+}
+
+#[test]
 fn restored_take_done_refuse_progress_and_status_for_ck() {
     let data = tempfile::tempdir().unwrap();
 

@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use cortexkit_causes::Cause;
+use cortexkit_causes::{Cause, Causes};
 use serde::{de::Error as _, Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -414,6 +414,33 @@ impl Answer {
             sentence: sentence.into(),
             ..Self::default()
         }
+    }
+
+    /// The refusal for too little space. Both sizes stand in `values`, so that an
+    /// app can say them; leave out what the program couldn't measure.
+    pub fn no_room(
+        sentence: impl Into<String>,
+        needs_bytes: Option<u64>,
+        free_bytes: Option<u64>,
+    ) -> Self {
+        let mut answer = Self::refused(codes::NO_ROOM, sentence);
+        let values: serde_json::Map<_, _> =
+            [("needs_bytes", needs_bytes), ("free_bytes", free_bytes)]
+                .into_iter()
+                .filter_map(|(name, size)| Some((name.to_owned(), Value::from(size?))))
+                .collect();
+        if !values.is_empty() {
+            answer.extra.insert("values".into(), Value::Object(values));
+        }
+        answer
+    }
+
+    /// What went wrong, as facts. A refusal with a code of the module's own needs
+    /// this, because only the module's list says what the code means.
+    pub fn with_causes(mut self, causes: &Causes) -> Self {
+        let rows = serde_json::to_value(causes).expect("causes are plain data");
+        self.extra.insert("causes".into(), rows);
+        self
     }
 
     /// Adds something to do after a successful placement or a no-op. The

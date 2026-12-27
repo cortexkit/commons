@@ -166,8 +166,12 @@ call, with the reason on standard error and no answer. Everything else counts as
   version), `other_module`, `folder_unreadable` (the folder breaks a rule of section 2), `in_use` (the module still runs), `no_room`,
   `no_destination`, `would_delete` (section 3), `here_unreadable` (what is here now can't be read, so nobody can say what would be lost), `undelivered` (section 3), `plan_changed` and `run_unknown` (section 5).
   These shared codes belong to `cortexkit-restore` in `causes-cortexkit-restore.json`; a reader uses that list to make a cause without
-  changing the outer answer. Only `no_room` has values: `needs_bytes` and `free_bytes`, both optional sizes. A code only one module gives
-  belongs to that module's own list.
+  changing the outer answer. Only `no_room` has values: `needs_bytes` and `free_bytes`, both optional sizes, in a member `values`:
+  `{"result": "refused", "code": "no_room", "values": {"needs_bytes": 23, "free_bytes": 3}, "sentence": "…"}`. The `needs_bytes` beside `result` belongs to the good results.
+- **A refusal with a code of the module's own carries `causes`,** rows of the form `cortexkit.causes/v1` with that code, its group and its
+  values, from the module's own list: `"causes": [{"code": "needs_recovery_key", "group": "vault_locked"}]`. Nobody else knows the
+  group of such a code. A reader fills in the module, takes `causes` before `code`, and without it shows a general sentence. A refusal
+  with a shared code doesn't need the member.
 - `sentence` is English and names no module.
 - `comes_back` and `here_now` count things. If a count can't be read, a reader leaves out a row without `ids`, but refuses a row with `ids`.
   **`here_now` names by `ids` and

@@ -575,6 +575,12 @@ fn answers_vectors() -> Value {
             answer_line_bytes(&refusal),
         );
     }
+    add_valid(
+        "refused no_room with both sizes",
+        &["/b", "--json"],
+        1,
+        answer_line_bytes(&Answer::no_room("Not enough room.", Some(23), Some(3))),
+    );
     let module_code = Answer::refused("example_local_rule", "A module-specific rule refused.");
     add_valid(
         "refused with a module's own code",
