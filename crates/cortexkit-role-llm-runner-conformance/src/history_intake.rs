@@ -1,11 +1,20 @@
 //! Initial host-history intake, observed while the adapter holds its progress.
 
-use cortexkit_role_llm_runner::{capabilities, history::HistoryPage, ops, read::ReadMessage};
+use cortexkit_role_llm_runner::{
+    capabilities,
+    history::HistoryPage,
+    live::event_types,
+    ops,
+    read::{ReadMessage, ReadRequest},
+    subscribe::{kinds, SubscribeEvent, SubscribeFrom, SubscribeRequest, HISTORY_INTAKE_ENDED},
+    PROVIDES,
+};
 use serde_json::{json, Map};
 
 use crate::{
     cases::{Case, Ending},
-    drive::{call, decode, expect_ok, head, read_all, wait_run_end},
+    drive::{call, decode, expect_ok, head, read, read_all, wait_run_end},
+    route::SubscribeOutcome,
     send_helpers::send,
     subject::{LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
     Capability, RunnerRoute,
@@ -77,16 +86,30 @@ pub(crate) async fn run<S: LlmRunnerSubject>(
 where
     S::Route: RunnerRoute,
 {
-    if !case
-        .checked_describe()
-        .await?
-        .declares(capabilities::HISTORY_INTAKE)
-    {
+    let describe = case.checked_describe().await?;
+    if !describe.declares(capabilities::HISTORY_INTAKE) {
         return Ok(Ending::Inapplicable(
             "history_intake is not declared".into(),
         ));
     }
-    if ![
+    let check_event = name == "history_intake_ended_event";
+    let serves = |op: &str| {
+        describe
+            .major(PROVIDES)
+            .is_some_and(|major| major.ops.iter().any(|served| served == op))
+    };
+    if check_event {
+        if !serves(ops::SESSION_SUBSCRIBE) {
+            return Ok(Ending::Inapplicable(
+                "history intake completion needs session.subscribe".into(),
+            ));
+        }
+        if case.subject.history_intake_predates_ended_event() {
+            return Ok(Ending::Inapplicable(
+                "adapter reports a runner from before 0.10.95".into(),
+            ));
+        }
+    } else if ![
         Capability::TranscriptReads,
         Capability::Queue,
         Capability::RunOps,
@@ -122,6 +145,16 @@ where
     let first_head = head(&session.route).await?;
     if first_head.history_intake.as_deref() != Some("running") {
         return Err("history_intake is missing while the seeded intake is running".into());
+    }
+    if check_event {
+        return ended_event(
+            case.subject,
+            &session.name,
+            &session.route,
+            describe.declares(capabilities::LIVE_EVENTS),
+            serves(ops::SESSION_READ),
+        )
+        .await;
     }
     let history = case.declared.contains(&Capability::HostHistory);
     let first = snapshot(&session.route, first_head.history_version, history).await?;
@@ -209,6 +242,129 @@ where
         .contains(&texts[2])
     {
         return Err("completed intake omits its final seeded entry".into());
+    }
+    Ok(Ending::Passed)
+}
+
+async fn replay<R: RunnerRoute>(
+    route: &R,
+    from: SubscribeFrom,
+) -> Result<Vec<SubscribeEvent>, String> {
+    let params =
+        serde_json::to_value(SubscribeRequest::new(from)).expect("subscribe request serializes");
+    match route
+        .subscribe(params)
+        .await
+        .map_err(|error| error.message)?
+    {
+        SubscribeOutcome::Refused(error) => {
+            Err(format!("intake subscription was refused: {error:?}"))
+        }
+        SubscribeOutcome::Events(events) => events
+            .into_iter()
+            .map(|event| decode("intake event", event))
+            .collect(),
+    }
+}
+
+fn is_completion(event: &SubscribeEvent) -> bool {
+    event
+        .body
+        .get("runner_event")
+        .and_then(|value| value.as_str())
+        == Some(HISTORY_INTAKE_ENDED)
+}
+
+async fn ended_event<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    subject: &S,
+    session: &str,
+    route: &S::Route,
+    typed: bool,
+    reads: bool,
+) -> Result<Ending, String> {
+    if !subject
+        .advance_history_intake(session)
+        .await
+        .map_err(|error| error.to_string())?
+    {
+        return Err("intake fixture cannot advance after beginning".into());
+    }
+    let prefix = replay(route, SubscribeFrom::Start).await?;
+    if prefix.iter().any(is_completion) {
+        return Err("history_intake_ended appeared while the final import was still held".into());
+    }
+    let cursor = prefix
+        .into_iter()
+        .rev()
+        .find(|event| event.kind == kinds::CONTROL)
+        .and_then(|event| event.cursor)
+        .ok_or("the held import prefix has no durable event cursor")?;
+    if !subject
+        .finish_history_intake(session)
+        .await
+        .map_err(|error| error.to_string())?
+    {
+        return Err("intake fixture cannot finish after beginning".into());
+    }
+    // At this cursor only the final imported entry is still held. Plain
+    // streaming leaves its message control's native members unspecified.
+    let events = replay(route, SubscribeFrom::After(cursor)).await?;
+    let mut completions = events
+        .iter()
+        .enumerate()
+        .filter(|(_, event)| is_completion(event));
+    let (end, event) = completions
+        .next()
+        .ok_or("no history_intake_ended event was replayed")?;
+    if completions.next().is_some() || event.kind != kinds::CONTROL || event.cursor.is_none() {
+        return Err(
+            "expected exactly one durable history_intake_ended control with a cursor".into(),
+        );
+    }
+
+    let last_mid = if typed && reads {
+        Some(
+            read(route, &ReadRequest::tail())
+                .await?
+                .messages
+                .pop()
+                .ok_or("the completed intake has no last imported message")?
+                .mid,
+        )
+    } else {
+        None
+    };
+    let durable = |event: &SubscribeEvent| event.kind == kinds::CONTROL && event.cursor.is_some();
+    let ordered = if typed {
+        events
+            .iter()
+            .rposition(|event| {
+                let Some(payload) = event.body.get("event") else {
+                    return false;
+                };
+                durable(event)
+                    && payload["type"] == event_types::MESSAGE_FINISHED
+                    && payload["mid"].as_str().is_some_and(|mid| {
+                        !mid.is_empty() && last_mid.as_ref().is_none_or(|last| mid == last)
+                    })
+            })
+            .is_some_and(|message| message < end)
+    } else {
+        events[..end].iter().any(durable)
+    };
+    if !ordered {
+        return Err(
+            "history_intake_ended did not follow the final imported message's control".into(),
+        );
+    }
+    let head = expect_ok(
+        ops::SESSION_HEAD,
+        call(route, ops::SESSION_HEAD, json!({})).await?,
+    )?;
+    if head.get("history_intake").is_some() {
+        return Err(
+            "head still carried history_intake after the history_intake_ended event".into(),
+        );
     }
     Ok(Ending::Passed)
 }

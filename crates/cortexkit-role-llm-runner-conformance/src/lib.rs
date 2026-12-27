@@ -56,6 +56,7 @@ pub use call_yield::CallYieldObservation;
 mod call_control_dependencies;
 mod stop_all;
 pub use stop_all::{StopAllObservation, StopAllTarget};
+mod follows_folder;
 mod history_intake;
 mod host_history;
 mod host_start;
@@ -144,12 +145,13 @@ pub use routed_accounts::RecordingRoutingPeer;
 pub use runner::{run_suite, run_suite_with, SetupError};
 pub use subject::{
     AccountWaitCause, ArchivePruningPart, AttachmentMimeFixture, AttributionFixture, Capability,
-    LiveIdsObservation, LlmRunnerSubject, ModelRequestObservation, ModelToolResultObservation,
-    PlanNotesFixture, PlanSenderIdentity, RawModelRequestObservation, RefreshPlan, RefreshVariant,
-    Script, ScriptedLateEntry, ScriptedPart, ScriptedToolCall, ScriptedToolOutcome, ScriptedTurn,
-    ScriptedUsage, SpendCheckActivity, SpendLimitPoint, StoredToolResult,
-    SystemTextDefaultObservation, ToolResultCutObservation, ToolResultLimitObservation,
-    ToolResultObservation, UserCommandFixture, UserCommandObservation, NO_MODEL_HOLD,
+    FollowsFolderScenario, LiveIdsObservation, LlmRunnerSubject, ModelRequestObservation,
+    ModelToolResultObservation, PlanNotesFixture, PlanSenderIdentity, RawModelRequestObservation,
+    RefreshPlan, RefreshVariant, Script, ScriptedLateEntry, ScriptedPart, ScriptedToolCall,
+    ScriptedToolOutcome, ScriptedTurn, ScriptedUsage, SpendCheckActivity, SpendLimitPoint,
+    StoredToolResult, SystemTextDefaultObservation, ToolResultCutObservation,
+    ToolResultLimitObservation, ToolResultObservation, UserCommandFixture, UserCommandObservation,
+    NO_MODEL_HOLD,
 };
 
 /// The one tool every scripted call names. The runner adapter's scripted tool

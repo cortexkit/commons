@@ -79,6 +79,7 @@ pub type CallYieldSnapshot = call_yield::Snapshot;
 pub mod block_order;
 mod call_outcomes;
 mod display;
+mod follows_folder;
 mod fork_answer;
 mod held_calls;
 mod history;
@@ -271,6 +272,7 @@ fn queues_plain_sends(session: &str) -> bool {
         || session.contains("stop_all_holds_queued_send")
         || session.starts_with("cf-session-hold-")
         || session.starts_with("cf-start-refused-")
+        || session.starts_with("cf-follows_folder_missing_queued-")
         || session.starts_with("cf-wait_for_account")
 }
 
@@ -311,6 +313,9 @@ pub struct Defects {
     pub fork: ForkDefect,
     pub history_intake_fixture: bool,
     pub history_intake: Option<&'static str>,
+    pub history_intake_legacy: bool,
+    pub follows_folder_fixture: bool,
+    pub follows_folder: Option<(&'static str, &'static str)>,
     /// Enable the optional stable-prefix plan-note fixture.
     pub plan_notes_fixture: bool,
     /// Deliberate plan-note contract violation, selected by the kit self-tests.
@@ -941,6 +946,7 @@ struct World {
     call_yield: call_yield::State,
     fork_ingress: Mutex<fork_answer::Ingress>,
     intakes: Mutex<BTreeMap<String, history_intake::Intake>>,
+    folders: Mutex<BTreeMap<String, follows_folder::Fixture>>,
     routing_peers:
         Mutex<BTreeMap<String, cortexkit_role_llm_runner_conformance::RecordingRoutingPeer>>,
     routed_methods: Vec<String>,
@@ -1550,6 +1556,7 @@ struct Sess {
     archive: Shared<Vec<Msg>>,
     /// The history version: raised at every lineage change but a cut.
     history_version: u64,
+    intake_finished: bool,
     /// The typed live events each record maps onto, by the record's index
     /// in `events`.
     live: Shared<Vec<(usize, Value)>>,
@@ -2211,12 +2218,7 @@ impl Module {
             return;
         }
         if kind == "intake_chunk" {
-            let sess = sessions.get_mut(&session).unwrap();
-            let ordinal = sess.push(record["body"].clone(), "", vec![]);
-            sess.at_mut(ordinal).written_at = record["at"].as_u64().unwrap_or(1);
-            if record["bump_version"] == true {
-                sess.history_version += 1;
-            }
+            history_intake::apply(&self.world, sessions.get_mut(&session).unwrap(), record);
             return;
         }
         if matches!(kind.as_str(), "start" | "import") {
@@ -4079,13 +4081,20 @@ impl Module {
                 return Ok(());
             };
             let run_id = format!("run-{}", sess.runs.len() + 1);
+            let queued = &sess.ordered[&id];
+            let workdir = match follows_folder::choose(&self.world, session, true) {
+                Ok(path) => path,
+                Err(path) => {
+                    follows_folder::refuse_queued(self, session, &id, queued, &run_id, &path)?;
+                    continue;
+                }
+            };
             self.commit(
                 session,
                 json!({ "kind": "order_end", "id": id, "state": "delivered", "run_id": run_id }),
             )?;
             // The run is keyed internally by the queue entry, but its cause
             // is the send's own `send_id`, as `run_started` names it.
-            let queued = &sess.ordered[&id];
             self.commit(
                 session,
                 json!({ "kind": "send", "send_id": format!("order:{id}"), "prompt": text,
@@ -4100,6 +4109,7 @@ impl Module {
             if self.world.early_idle_turn_receipt {
                 return Ok(());
             }
+            follows_folder::record_run(&self.world, session, &run_id, workdir);
             if self.world.pre_step_refusals.lock().unwrap().remove(session) {
                 self.commit(session, json!({"kind": "terminal", "run_id": run_id, "state": "error", "reason": "provider_error", "error": session_hold::start_error()}))?;
             } else {
@@ -5767,6 +5777,15 @@ impl Module {
         if let Some(reply) = on_spend_limit::refuse_at_send(&self.world, session, &request) {
             return Ok(reply);
         }
+        let workdir = match follows_folder::choose(&self.world, session, false) {
+            Ok(path) => path,
+            Err(path) => {
+                return Ok(refuse(
+                    errors::INVALID_PARAMS,
+                    Some(follows_folder::detail(&self.world, &path)),
+                ))
+            }
+        };
         if admitted {
             let lineage = if old.is_some() && defect != RetentionDefect::ReuseLineage {
                 format!("lin-{session}-{}", self.world.now())
@@ -5863,6 +5882,7 @@ impl Module {
                     "on_spend_limit": request.on_spend_limit,
                     "hold_before_chat": spend_check_wait::hold_before_chat(&self.world, session) }),
         )?;
+        follows_folder::record_run(&self.world, session, &run_id, workdir);
         if let Some(old) = &interrupted {
             // The interrupting message is written; now the turn it
             // interrupts ends `cancelled`, its model stream aborted. The fake
@@ -6128,6 +6148,9 @@ impl Module {
             return reply;
         }
         if let Some(reply) = wait_for_account::queued_answer(&self.world, sess, queued) {
+            return reply;
+        }
+        if let Some(reply) = follows_folder::queued_answer(&self.world, session, queued) {
             return reply;
         }
         let mut reply = ordered_reply(
@@ -6899,7 +6922,7 @@ impl Module {
                 serde_json::from_value(json!({ "source": "runner" })).expect(decode),
             );
         }
-        head.history_intake = history_intake::state(&self.world, session);
+        head.history_intake = history_intake::state(&self.world, session, sess.intake_finished);
         if self.world.serves(groups::SEALED_HISTORY) {
             head = sealed_formats::head(self, head);
         }
@@ -7594,6 +7617,9 @@ impl Module {
                 .enumerate()
                 .skip(after)
                 .flat_map(|(index, kind)| {
+                    if kind == history_intake::COMPLETION {
+                        return vec![json!(history_intake::completion_frame(&self.world, cursor(session, index + 1)))];
+                    }
                     let mut control =
                         json!({ "kind": "control", "cursor": cursor(session, index + 1), "record": kind });
                     if let Some(body) = sessions
@@ -7602,7 +7628,7 @@ impl Module {
                     {
                         control.as_object_mut().unwrap().extend(body.clone());
                     }
-                    [json!({ "kind": "display", "delta": kind }), control]
+                    vec![json!({ "kind": "display", "delta": kind }), control]
                 })
                 .collect(),
         )
@@ -8371,6 +8397,7 @@ impl FakeSubject {
                     fork_ingress: Mutex::new(fork_answer::Ingress::default()),
                     routing_peers: Mutex::new(BTreeMap::new()),
                     intakes: Mutex::new(BTreeMap::new()),
+                    folders: Mutex::new(BTreeMap::new()),
                     routed_methods: self.routed_methods.clone(),
                     host_created_at: Mutex::new(BTreeMap::new()),
                     read_tool_times: Mutex::new(BTreeMap::new()),
@@ -9674,6 +9701,26 @@ impl LlmRunnerSubject for FakeSubject {
 
     async fn finish_history_intake(&self, session: &str) -> Result<bool, HarnessError> {
         history_intake::advance(self, session, true)
+    }
+
+    fn history_intake_predates_ended_event(&self) -> bool {
+        self.defects.history_intake_legacy
+    }
+
+    async fn arrange_follows_folder(
+        &self,
+        session: &str,
+        scenario: cortexkit_role_llm_runner_conformance::FollowsFolderScenario,
+    ) -> Result<Option<String>, HarnessError> {
+        follows_folder::arrange(self, session, scenario)
+    }
+
+    async fn follows_folder_run_workdir(
+        &self,
+        session: &str,
+        run_id: &str,
+    ) -> Result<String, HarnessError> {
+        follows_folder::observed(&self.world(), session, run_id)
     }
 
     async fn seed_session_history(

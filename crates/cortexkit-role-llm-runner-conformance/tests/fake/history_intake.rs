@@ -1,6 +1,9 @@
 //! A held import whose stored prefix is independent of a queued user turn.
 
 use super::*;
+use cortexkit_role_llm_runner::subscribe::{kinds, SubscribeEvent, HISTORY_INTAKE_ENDED};
+
+pub(super) const COMPLETION: &str = "intake_completion";
 
 pub struct Intake {
     texts: Vec<String>,
@@ -8,7 +11,11 @@ pub struct Intake {
     queued: Option<(RouteStamp, Value)>,
 }
 
-pub fn state(world: &World, session: &str) -> Option<String> {
+pub fn state(world: &World, session: &str, finished: bool) -> Option<String> {
+    if finished {
+        return (world.defects.history_intake == Some("event_stale_head"))
+            .then(|| "running".into());
+    }
     let intakes = world.intakes.lock().unwrap();
     let intake = intakes.get(session)?;
     if world.defects.history_intake == Some("early_marker") && intake.stored > 1 {
@@ -71,7 +78,7 @@ pub fn begin(subject: &FakeSubject, session: &str, texts: &[String]) -> Result<b
             queued: None,
         },
     );
-    append(&module, session, &texts[0], false)?;
+    append(&module, session, &texts[0], false, false)?;
     module
         .world
         .intakes
@@ -88,9 +95,54 @@ fn append(
     session: &str,
     text: &str,
     bump_version: bool,
+    finish: bool,
 ) -> Result<(), HarnessError> {
-    module.commit(session, json!({"kind":"intake_chunk","body":{"role":"user","text":text},"bump_version":bump_version}))
+    module.commit(session, json!({"kind":"intake_chunk","body":{"role":"user","text":text},"bump_version":bump_version,"finish":finish}))
         .map_err(|_| HarnessError::new("killed storing intake chunk"))
+}
+
+/// Store the final message and completion together, then replay their controls
+/// in the same order. The marker clears with that final import record.
+pub(super) fn apply(world: &World, sess: &mut Sess, record: &Value) {
+    let finish = record["finish"] == true;
+    let fault = world.defects.history_intake;
+    let emit = finish && !world.defects.history_intake_legacy && fault != Some("event_missing");
+    if emit && fault == Some("event_early") {
+        sess.events.push(COMPLETION.into());
+    }
+    let before = sess
+        .messages
+        .iter()
+        .map(|message| message.mid.clone())
+        .collect();
+    sess.events.push("intake_chunk".into());
+    let ordinal = sess.push(record["body"].clone(), "", vec![]);
+    sess.at_mut(ordinal).written_at = record["at"].as_u64().unwrap_or(1);
+    live_events(sess, "intake_chunk", record, &before, world);
+    if record["bump_version"] == true {
+        sess.history_version += 1;
+    }
+    if finish {
+        sess.intake_finished = true;
+    }
+    if emit && fault != Some("event_early") {
+        sess.events.push(COMPLETION.into());
+        if fault == Some("event_duplicate") {
+            sess.events.push(COMPLETION.into());
+        }
+    }
+}
+
+pub(super) fn completion_frame(world: &World, cursor: Map<String, Value>) -> SubscribeEvent {
+    let mut event = SubscribeEvent {
+        kind: kinds::CONTROL.into(),
+        cursor: (world.defects.history_intake != Some("event_no_cursor")).then_some(cursor),
+        body: Map::new(),
+    };
+    event
+        .body
+        .insert("runner_event".into(), json!(HISTORY_INTAKE_ENDED));
+    event
 }
 
 pub fn advance(subject: &FakeSubject, session: &str, finish: bool) -> Result<bool, HarnessError> {
@@ -103,12 +155,13 @@ pub fn advance(subject: &FakeSubject, session: &str, finish: bool) -> Result<boo
         (intake.texts.clone(), intake.stored)
     };
     let end = if finish { texts.len() } else { start + 1 };
-    for text in &texts[start..end] {
+    for (index, text) in texts.iter().enumerate().take(end).skip(start) {
         append(
             &module,
             session,
             text,
             !finish && subject.defects.history_intake == Some("version"),
+            finish && index + 1 == end,
         )?;
     }
     if finish {

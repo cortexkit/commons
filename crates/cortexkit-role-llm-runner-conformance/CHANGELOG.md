@@ -2,7 +2,8 @@
 
 ## 0.19.100
 
-- For `cortexkit-role-llm-runner` 0.10.95.
+- **For runners:** checks `follows_folder` (§9.37) with adapter-controlled scope epochs and observed run directories, using `cortexkit-role-llm-runner` 0.10.95.
+- Checks that streaming `history_intake` runners replay one durable completion after the final import. Adapters can identify runners from before 0.10.95 to skip the completion case.
 
 ## 0.19.99
 

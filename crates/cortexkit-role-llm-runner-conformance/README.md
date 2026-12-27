@@ -198,12 +198,31 @@ The unknown-zone refusal still uses the invented name `Example/Nowhere`.
 Cache-key cases check admission and unchanged state on refusal, not the
 provider's routing-hint mapping or cache hits.
 
-The independent `history_intake` group needs only `session.head`. Its two cases
-use the defaulted `begin_history_intake`, `advance_history_intake` and
-`finish_history_intake` hooks to hold a growing native-history import. They
-require read/send/run fixture operations, check raw history where served, and
-grade absent fixtures not applicable. Provider observations establish that an
-accepted send starts only after all imported entries have been stored.
+The independent `history_intake` group needs only `session.head`. The intake
+cases use the defaulted `begin_history_intake`, `advance_history_intake` and
+`finish_history_intake` hooks to hold a growing native-history import. The
+prefix and send cases require read/send/run fixture operations, check raw
+history where served, and grade absent fixtures not applicable. Provider
+observations establish that an accepted send starts only after all imported
+entries have been stored. On runners serving `session.subscribe`, the
+`history_intake_ended_event` case checks for exactly one durable completion
+control with a cursor after the final import, and for a head with no intake
+marker afterward. Override `history_intake_predates_ended_event` only if the
+runner implements a contract older than 0.10.95. The default checks the event
+without interpreting the runner's implementation version string.
+
+For `follows_folder` (§9.37), implement `arrange_follows_folder` to give the
+session a scope with an existing workdir, then arrange the requested later
+epoch or leave the latest live epoch stored while the owner stops answering.
+The adapter supplies and owns the directories and file, returns the exact
+path named by the epoch, and can return `None` when it cannot arrange a
+scenario. Leave the old directory in place for the move. For the queued
+refusal, stage the new epoch so it takes effect only after the held run ends
+and before the next queued run starts. Implement `follows_folder_run_workdir`
+for the successful-run cases: report the directory observed at actual run
+execution, independently of the configured path. The cases check the moved
+and stored workdirs, unchanged earlier message identities, and direct and
+queued refusal when the live path is missing or not a directory.
 
 Version **0.17.19** pins `cortexkit-role-llm-runner =0.8.15`. The independent
 `media_refs_*` cases use the defaulted `media_tool_result` fixture and check

@@ -686,6 +686,7 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name == crate::refusal_causes::NAME
             || spec.name.starts_with("wait_for_account_")
             || spec.name.starts_with("spend_check_wait_")
+            || spec.name.starts_with("follows_folder_")
             || spec.name.starts_with("reply_method_")
             || spec.name.starts_with("keep_warm_")
             || spec.name.starts_with("live_ids_")
