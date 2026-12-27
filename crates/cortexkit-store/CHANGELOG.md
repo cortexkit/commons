@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.15
+
+- A closure of `with_conn` or `with_conn_mut` that fails or panics after a raw `BEGIN` or `SAVEPOINT` no longer leaves its
+  transaction open. Later writes went into that transaction and were lost when the store closed.
+- Closing a store ends an open transaction first. With a rollback hook installed, the process could crash there.
+
 ## 0.5.14
 
 - `SqliteStore::migrate_marked` says in `MarkedOutcome::migrated.applied` how many steps this run made. It always said 0.

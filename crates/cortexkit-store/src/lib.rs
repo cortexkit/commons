@@ -983,6 +983,44 @@ mod sqlite_backend {
         _lease: Arc<dyn LeaseHandle>,
     }
 
+    /// Ends whatever transaction is open, including one that a raw `SAVEPOINT` began.
+    fn roll_back_open(conn: &Connection) {
+        if !conn.is_autocommit() {
+            let _ = conn.execute_batch("ROLLBACK");
+        }
+    }
+
+    /// Lends the writer to one closure. When the closure fails or panics, a
+    /// transaction that it began and left open is rolled back while the store is
+    /// still locked. Otherwise the next closure would write inside that
+    /// transaction, and nobody would ever commit it.
+    struct LentWriter<'a> {
+        conn: &'a mut Connection,
+        // False also for a transaction from an earlier call, which this one must
+        // not end.
+        roll_back: bool,
+    }
+
+    impl<'a> LentWriter<'a> {
+        fn new(conn: &'a mut Connection) -> Self {
+            let roll_back = conn.is_autocommit();
+            Self { conn, roll_back }
+        }
+
+        fn finish<T>(mut self, result: rusqlite::Result<T>) -> Result<T, StoreError> {
+            self.roll_back &= result.is_err();
+            result.map_err(map_sqlite_error)
+        }
+    }
+
+    impl Drop for LentWriter<'_> {
+        fn drop(&mut self) {
+            if self.roll_back {
+                roll_back_open(self.conn);
+            }
+        }
+    }
+
     impl Drop for SqliteStore {
         fn drop(&mut self) {
             // A checked-out reader borrows the store, so only idle connections can
@@ -993,6 +1031,10 @@ mod sqlite_backend {
                 .conn
                 .get_mut()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // SQLite rolls an open transaction back while it closes the connection,
+            // and by then the module's rollback hook may be freed already: calling it
+            // ends the process. So end the transaction before the close.
+            roll_back_open(conn);
             // This is best-effort: a busy or failed checkpoint must never panic
             // during destruction. Closing the writer still gives SQLite its normal
             // opportunity to checkpoint and remove the sidecar files.
@@ -1051,12 +1093,19 @@ mod sqlite_backend {
         /// `f` receives: calling this store's other methods inside `f` can wait
         /// for that same mutex forever. The same holds for [`Self::with_conn_mut`]
         /// and [`Self::with_conn_fenced`].
+        ///
+        /// When `f` returns an error or panics, a transaction that it began and
+        /// left open is rolled back, here and in [`Self::with_conn_mut`].
+        /// After `Ok`, an open transaction stays open for a later call, which has
+        /// to end it: what is still open when the store closes is lost.
         pub fn with_conn<T>(
             &self,
             f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
         ) -> Result<T, StoreError> {
-            let guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
-            f(&guard).map_err(map_sqlite_error)
+            let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+            let writer = LentWriter::new(&mut guard);
+            let result = f(writer.conn);
+            writer.finish(result)
         }
 
         /// Set up the writer connection under the store mutex when mutable access
@@ -1071,7 +1120,9 @@ mod sqlite_backend {
             f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
         ) -> Result<T, StoreError> {
             let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
-            f(&mut guard).map_err(map_sqlite_error)
+            let writer = LentWriter::new(&mut guard);
+            let result = f(writer.conn);
+            writer.finish(result)
         }
 
         /// Set how the writer flushes the drive's write cache on Apple platforms.
