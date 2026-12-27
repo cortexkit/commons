@@ -750,6 +750,7 @@ fn restored_take_done_refuse_progress_and_status_for_ck() {
     );
     let taken = Restored::take(data.path()).unwrap().expect("present");
     assert_eq!(taken.restored_at_ms, 1_798_290_000_000);
+    assert_eq!(taken.already_refused().unwrap(), None);
     assert_eq!(taken.handoff.module, "example");
 
     // Module needs longer: writes progress -> status Pending with progress.
@@ -777,6 +778,14 @@ fn restored_take_done_refuse_progress_and_status_for_ck() {
         RestoredStatus::Refused {
             code: "update_required".into()
         }
+    );
+
+    // The service may start the module once more: that start finds the refusal
+    // and doesn't take the data over after all.
+    let started_again = Restored::take(data.path()).unwrap().expect("present");
+    assert_eq!(
+        started_again.already_refused().unwrap().as_deref(),
+        Some("update_required")
     );
 
     // Invalid refusal codes are refused and never overwrite a good refusal.
