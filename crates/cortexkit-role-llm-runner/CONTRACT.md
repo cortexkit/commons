@@ -3161,7 +3161,7 @@ outer code, decide which operation to take, or infer whether work began.
 | `account_selection_refused` | `no_account_yet`; a recorded wait: `waits_for_account` |
 | `account_selection_final` | `no_account_fits`; with `cause: spending_placement_changed`: `spending_placement_changed` |
 | `spend_limit_reached` | `spending_limit`; with an open approval card: `spending_approval_pending`; spending check unavailable: `spending_check_away` where a retry is recorded |
-| `catalog_withdrawn` | A recorded automatic wait: `model_list_waits`; a replacement or withdrawal that ended an in-flight turn: `model_list_changed` |
+| `catalog_withdrawn`, by what follows | A recorded automatic wait: `model_list_waits`; a replacement or withdrawal that ended an in-flight turn: `model_list_changed` |
 | `provider_error` with 429, 529 or evidence of overload | `provider_busy` |
 | `provider_error` with another 5xx | `provider_has_a_fault` |
 | `provider_error` with another 4xx | `provider_refused`, without the provider's words, which can repeat the request |
