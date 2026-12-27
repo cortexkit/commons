@@ -55,6 +55,9 @@ use cortexkit_lease::{LeaseKey, LeaseStore};
 /// recorded, so seed data (for example a module's initial fact rows) belongs in a
 /// migration body and is inserted exactly once on first creation, never re-run on
 /// later opens.
+///
+/// To let an older program go on with a store that a newer one migrated, see
+/// `MarkedChain`.
 #[derive(Debug, Clone, Copy)]
 pub struct Migration {
     /// Strictly increasing version. Applied when greater than the recorded max.
@@ -577,7 +580,9 @@ mod sqlite_backend {
         }
     }
 
+    mod marked;
     mod removals;
+    pub use marked::{HarmlessStep, MarkedChain, MarkedOutcome};
     pub use removals::{
         open_sqlite_with_removals, Removal, RemovalJournal, RemovalRecord, RemovalsHandler,
     };
@@ -1207,7 +1212,29 @@ mod sqlite_backend {
             migrations: &[Migration],
         ) -> Result<MigrationOutcome, StoreError> {
             let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
-            run_migrations(&mut guard, namespace, migrations)
+            run_migrations(&mut guard, namespace, migrations, None)
+        }
+
+        /// Like [`Self::migrate`], for a chain that says which of its steps an
+        /// older program can go on with.
+        ///
+        /// The highest step that it can't go on with is written into the store
+        /// in the transaction of that step. Check
+        /// [`MarkedOutcome::can_serve`] on the result: a program that opens a
+        /// store with steps it doesn't know may use it only when it knows the
+        /// step that the store asks for.
+        ///
+        /// The README says which steps may be marked and what the first version
+        /// with marks has to do.
+        pub fn migrate_marked(
+            &self,
+            namespace: &str,
+            chain: MarkedChain<'_>,
+        ) -> Result<MarkedOutcome, StoreError> {
+            chain.validate()?;
+            let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+            run_migrations(&mut guard, namespace, chain.migrations(), Some(chain))?;
+            chain.check(&guard, namespace)
         }
     }
 
@@ -2206,6 +2233,7 @@ mod sqlite_backend {
         conn: &mut Connection,
         namespace: &str,
         migrations: &[Migration],
+        marks: Option<MarkedChain<'_>>,
     ) -> Result<MigrationOutcome, StoreError> {
         conn.execute_batch(
             "CREATE TABLE IF NOT EXISTS cortexkit_schema_version (\
@@ -2229,6 +2257,10 @@ mod sqlite_backend {
         ordered.sort_by_key(|m| m.version);
         let chain_max = ordered.last().map_or(0, |m| m.version);
         let mut applied = 0u32;
+        if let Some(chain) = marks.filter(|_| current <= chain_max) {
+            marked::write(conn, namespace, chain.needed_up_to(current))
+                .map_err(|e| map_migration_error(e, None))?;
+        }
 
         for m in ordered {
             if m.version <= current {
@@ -2257,6 +2289,7 @@ mod sqlite_backend {
                  VALUES (?1, ?2, ?3)",
                 rusqlite::params![namespace, m.version, now_unix()],
             )
+            .and_then(|_| marked::step_applied(&tx, namespace, m.version, marks))
             .map_err(|e| {
                 map_migration_error(
                     e,
@@ -2689,8 +2722,9 @@ mod sqlite_backend {
 pub use sqlite_backend::{
     acquire_store_lease, open_sqlite, open_sqlite_with, open_sqlite_with_removals,
     prepare_sqlite_connection, read_schema_versions, sqlite_error_cause, sqlite_error_is_damaged,
-    sqlite_error_is_storage_full, DriveCacheFlush, Removal, RemovalJournal, RemovalRecord,
-    RemovalsHandler, SqliteOpenOptions, SqliteStore, StoreLease,
+    sqlite_error_is_storage_full, DriveCacheFlush, HarmlessStep, MarkedChain, MarkedOutcome,
+    Removal, RemovalJournal, RemovalRecord, RemovalsHandler, SqliteOpenOptions, SqliteStore,
+    StoreLease,
 };
 
 #[cfg(all(test, feature = "sqlite"))]
