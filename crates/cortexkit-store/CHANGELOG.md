@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.14
+
+- `SqliteStore::migrate_marked` says in `MarkedOutcome::migrated.applied` how many steps this run made. It always said 0.
+
 ## 0.5.13
 
 - `SqliteStore::migrate_marked` takes a `MarkedChain`, which names the steps that an

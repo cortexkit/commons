@@ -92,7 +92,8 @@ fn an_older_program_goes_on_after_a_harmless_step_and_refuses_after_another() {
         let checked = store
             .with_conn(|conn| Ok(program(last).check(conn, "letters").unwrap()))
             .unwrap();
-        assert_eq!(checked, outcome);
+        assert_eq!(checked.migrated.recorded, outcome.migrated.recorded);
+        assert_eq!(checked.needed, outcome.needed);
         outcome
     };
     assert_eq!(run(2).needed, Some(2));
@@ -130,6 +131,20 @@ fn a_database_without_a_number_is_refused_until_a_marked_program_has_run() {
         .migrate_marked("letters", program(2))
         .unwrap()
         .can_serve());
+}
+
+#[test]
+fn the_outcome_counts_the_steps_that_this_run_made() {
+    let dir = TempDir::new();
+    let store = open_sqlite(&descriptor(dir.path())).unwrap();
+    let applied = |last| {
+        let outcome = store.migrate_marked("letters", program(last)).unwrap();
+        outcome.migrated.applied
+    };
+    assert_eq!(
+        [applied(2), applied(2), applied(4), applied(3)],
+        [2, 0, 2, 0]
+    );
 }
 
 #[test]
