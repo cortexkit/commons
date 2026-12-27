@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.17
+
+- Contract only, **for routers** (§9.1): in a limit that the router passes on, `held_nanos` goes only to
+  a runner that names `open-spend-limit/v1` on the route that asks.
+
 ## 0.10.16
 
 - Contract only: a release (§9.2.1) clears up and never makes an `admission_id` free for another question.
