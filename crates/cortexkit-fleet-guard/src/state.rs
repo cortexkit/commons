@@ -210,12 +210,43 @@ impl OwnRecord {
 pub struct State {
     pub(crate) next_arrival: u64,
     pub(crate) mark_base: Option<String>,
-    /// The fleet that the guard last caught up with. Permissions of any other fleet, and all
-    /// of them after a restore, are paused.
-    pub(crate) caught_up: Option<String>,
+    /// What the guard last caught up with. Permissions of any other fleet, and all of them
+    /// after a restore, are paused.
+    pub(crate) caught_up: Option<CaughtUp>,
     pub(crate) records: BTreeMap<Arc<str>, Entry>,
     pub(crate) containers: BTreeMap<u64, Container>,
     pub(crate) own: BTreeMap<Arc<str>, OwnRecord>,
+}
+
+/// The fleet that the guard has caught up with, and during which membership of it.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CaughtUp {
+    pub fleet: String,
+    /// `None` while the carrier has named none.
+    pub membership: Option<String>,
+}
+
+impl CaughtUp {
+    /// Versions before 0.3.9 read a state with an unknown member as damaged, and a module that
+    /// goes back to one would lose all its shared permissions. So both ids share the member that
+    /// they know. They take it for another fleet, pause, and catch up once more.
+    fn to_stored(&self) -> String {
+        match &self.membership {
+            Some(membership) => format!("{}\n{membership}", self.fleet),
+            None => self.fleet.clone(),
+        }
+    }
+
+    fn from_stored(text: &str) -> Self {
+        let (fleet, membership) = match text.split_once('\n') {
+            Some((fleet, membership)) => (fleet, Some(membership.to_owned())),
+            None => (text, None),
+        };
+        Self {
+            fleet: fleet.to_owned(),
+            membership,
+        }
+    }
 }
 
 /// What stands in the mark file beside the store, see [`crate::MARK_FILE`].
@@ -491,6 +522,15 @@ impl State {
         Some(Mark(format!("{:x}", hash.finalize())))
     }
 
+    /// Whether the guard has caught up with the current fleet, and this computer has belonged to
+    /// it ever since, as far as anybody can tell.
+    pub(crate) fn has_caught_up(&self, env: &Env<'_>) -> bool {
+        self.caught_up.as_ref().is_some_and(|last| {
+            let known = last.membership.as_deref().zip(env.membership());
+            env.fleet() == Some(&*last.fleet) && known.is_none_or(|(then, now)| then == now)
+        })
+    }
+
     /// Gives the state another [`Self::mark`] when a change of fleet pauses it, so that a state
     /// from before the change is noticed when it's restored. It needs no random number: a
     /// restored state can get to the same mark only by starting this pause itself.
@@ -728,7 +768,7 @@ impl Serialize for State {
             format: self.format(),
             next_arrival: self.next_arrival,
             mark_base: self.mark_base.clone(),
-            caught_up: self.caught_up.clone(),
+            caught_up: self.caught_up.as_ref().map(CaughtUp::to_stored),
             records: self
                 .records
                 .values()
@@ -787,7 +827,7 @@ impl Stored {
         let mut state = State {
             next_arrival: self.next_arrival,
             mark_base: self.mark_base,
-            caught_up: self.caught_up,
+            caught_up: self.caught_up.as_deref().map(CaughtUp::from_stored),
             ..State::default()
         };
         for entry in self.records {

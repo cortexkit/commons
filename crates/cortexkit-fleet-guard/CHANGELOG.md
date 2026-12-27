@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.9
+
+- **A module that was stopped while its computer was removed and came back pauses at its start.**
+  Before, it saw the same fleet as when it was stopped, and its old permissions counted until the
+  removals arrived. It needs Connected Devices 0.1.8, which names each `membership`. The guard keeps
+  the last one in its state, so a module that takes `Env` from `CarrierBook::env` has nothing to do.
+- `Taken::membership_changed` and `Env::membership` are new. `Taken::changed` counts it.
+- The state stays readable for older versions. After going back to one, a computer pauses once and
+  catches up again.
+
 ## 0.3.8
 
 - A backup from before the computer left its fleet starts a pause when it's restored. Its mark

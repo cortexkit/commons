@@ -3,7 +3,7 @@ use cortexkit_fleet_records::{self as records, Kind, Refusal as WireRefusal};
 use crate::{
     effect::{evaluate, Evaluation},
     held::{Grant, Held, SignedBy, KINDS},
-    state::{Container, Entry, Phase, Place, Room, State, Wait},
+    state::{CaughtUp, Container, Entry, Phase, Place, Room, State, Wait},
     Answer, Env, InEffect, Mark, OwnKind, Page, PageLimit, Record, RecordToSign, Refusal, Step,
     Waiting,
 };
@@ -239,7 +239,11 @@ impl<R: Rules> Guard<R> {
     ) -> Result<Step<()>, Refusal> {
         let mut next = begin(old, env);
         if let Some(fleet) = env.fleet().filter(|current| fleet_id == Some(current)) {
-            next.caught_up = Some(fleet.into());
+            let known = next.caught_up.take().and_then(|last| last.membership);
+            next.caught_up = Some(CaughtUp {
+                fleet: fleet.into(),
+                membership: env.membership().map(str::to_owned).or(known),
+            });
         }
         Ok(self.finish(old, next, None, (), env))
     }
@@ -262,8 +266,7 @@ impl<R: Rules> Guard<R> {
     /// Whether permissions from records are paused, so that a catch-up is still needed.
     /// `false` without a current fleet: there's nobody to catch up with.
     pub fn paused(&self, state: &State, env: &Env<'_>) -> bool {
-        env.fleet()
-            .is_some_and(|fleet| state.caught_up.as_deref() != Some(fleet))
+        env.fleet().is_some() && !state.has_caught_up(env)
     }
 
     /// Has to be the first step after a start. `mark` is the content of the mark file, or
@@ -347,9 +350,16 @@ impl<R: Rules> Guard<R> {
     ) -> Step<T> {
         // Away from the fleet, its removals may be missed. So it counts as caught up only for
         // as long as this computer stays in it.
-        if next.caught_up.is_some() && next.caught_up.as_deref() != env.fleet() {
+        if next.caught_up.is_some() && !next.has_caught_up(env) {
             next.caught_up = None;
             next.leave_mark();
+        }
+        // The first membership that is heard of. Whether it's the one during which the guard
+        // caught up can't be known, and pausing for that would stop every computer once.
+        if let Some(last) = &mut next.caught_up {
+            if last.membership.is_none() {
+                last.membership = env.membership().map(str::to_owned);
+            }
         }
         let Evaluation {
             in_effect,

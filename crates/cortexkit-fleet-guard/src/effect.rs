@@ -173,7 +173,7 @@ pub(crate) fn evaluate<R: Rules>(rules: &R, state: &mut State, env: &Env<'_>) ->
         outcomes.push((held.clone(), outcome));
     }
 
-    let paused = state.caught_up.as_deref() != env.fleet();
+    let paused = env.fleet().is_some() && !state.has_caught_up(env);
     Evaluation {
         in_effect: InEffect {
             rows: join(&giving, paused),
