@@ -301,9 +301,13 @@ impl NatsConnection {
             .subscribe(subject.to_owned())
             .await
             .map_err(|error| map_operation_error(subject, error, &mut events))?;
-        self.client
-            .flush()
+        // A flush that the client accepts in the moment in which it gives up the
+        // connection is never answered.
+        tokio::time::timeout(self.request_timeout, self.client.flush())
             .await
+            .map_err(|_| {
+                map_operation_error(subject, "the server didn't answer in time", &mut events)
+            })?
             .map_err(|error| map_operation_error(subject, error, &mut events))?;
         // Read only this receiver's copy; other operations still observe their
         // own permission events through the connection's broadcast.
