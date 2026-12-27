@@ -15,8 +15,9 @@ fn is_false(flag: &bool) -> bool {
 
 /// One value's definition in a [`CauseList`].
 ///
-/// Build with [`ValueSpec::new`], [`ValueSpec::thing`] or [`ValueSpec::choice`]
-/// and chain `.optional()` when the value is not always there.
+/// Build with [`ValueSpec::new`], [`ValueSpec::thing`], [`ValueSpec::choice`]
+/// or [`ValueSpec::choices`] and chain `.optional()` when the value is not
+/// always there.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[non_exhaustive]
 pub struct ValueSpec {
@@ -26,7 +27,7 @@ pub struct ValueSpec {
     /// What a `thing` is (`"of"` in the list). Only on `thing` values.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub of: Option<ThingOf>,
-    /// The words a `choice` value can take. Only on `choice` values.
+    /// The words a `choice` or `choices` value can take.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub options: Option<Vec<String>>,
     /// Absent or false means the value is there whenever the cause is sent.
@@ -57,6 +58,15 @@ impl ValueSpec {
         S: Into<String>,
     {
         Self::new(name, ValueType::Choice).with_options(options)
+    }
+
+    /// A `choices` value definition with its allowed words.
+    pub fn choices<I, S>(name: impl Into<String>, options: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        Self::new(name, ValueType::Choices).with_options(options)
     }
 
     pub fn with_of(mut self, of: impl Into<ThingOf>) -> Self {
@@ -240,7 +250,8 @@ impl CauseList {
     /// Whether this list says `cause` is sent as it stands: code present and
     /// not retired, matching `group` and (when set) `module` equal to `owner`,
     /// every required value present, no undeclared values, every value's
-    /// wire form matching its declared type, and `choice` values in `options`.
+    /// wire form matching its declared type, and every `choice` or `choices`
+    /// word in `options`.
     pub fn allows(&self, cause: &Cause) -> Result<(), AllowError> {
         let code = cause.code.as_str();
         let Some(def) = self.causes.iter().find(|entry| entry.code == code) else {
@@ -304,17 +315,13 @@ impl CauseList {
                     reason,
                 });
             }
-            if spec.value_type == ValueType::Choice {
+            if matches!(spec.value_type, ValueType::Choice | ValueType::Choices) {
                 let options = spec.options.as_deref().unwrap_or(&[]);
-                if !value.choice_in_options(options) {
-                    let found = match value {
-                        crate::Value::String(text) => text.clone(),
-                        other => other.to_json().to_string(),
-                    };
+                if let Some(found) = value.choice_not_in_options(options) {
                     return Err(AllowError::ChoiceNotInOptions {
                         code: cause.code.clone(),
                         value: name.clone(),
-                        found,
+                        found: found.to_owned(),
                     });
                 }
             }
@@ -384,7 +391,7 @@ impl CauseDefinition {
                         });
                     }
                 }
-                ValueType::Choice => {
+                ValueType::Choice | ValueType::Choices => {
                     if spec.of.is_some() {
                         return Err(ListError::OfNotAllowed {
                             code: self.code.clone(),
@@ -495,6 +502,7 @@ pub enum ListError {
         code: String,
         value: String,
     },
+    /// A `choice` or `choices` definition has no options or an empty list.
     MissingChoiceOptions {
         code: String,
         value: String,
@@ -585,7 +593,7 @@ impl fmt::Display for ListError {
             }
             Self::MissingChoiceOptions { code, value } => write!(
                 f,
-                "choice value {value:?} on {code:?} needs a non-empty \"options\" list"
+                "value {value:?} on {code:?} needs a non-empty \"options\" list"
             ),
             Self::InvalidChoiceOption {
                 code,
@@ -600,7 +608,7 @@ impl fmt::Display for ListError {
             Self::OptionsNotAllowed { code, value } => {
                 write!(
                     f,
-                    "\"options\" stands only on choice values: {code:?}.{value}"
+                    "\"options\" stands only on choice or choices values: {code:?}.{value}"
                 )
             }
         }
@@ -646,6 +654,7 @@ pub enum AllowError {
         value: String,
         expected: ValueType,
     },
+    /// A word in a `choice` or `choices` value is not a declared option.
     ChoiceNotInOptions {
         code: String,
         value: String,
@@ -701,7 +710,7 @@ impl fmt::Display for AllowError {
             ),
             Self::ChoiceNotInOptions { code, value, found } => write!(
                 f,
-                "choice value {value:?} on {code:?} is {found:?}, not one of its options"
+                "value {value:?} on {code:?} uses {found:?}, not one of its options"
             ),
             Self::InvalidValue {
                 code,

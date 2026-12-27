@@ -561,6 +561,68 @@ fn allows_checks_value_types_and_choice_options() {
 }
 
 #[test]
+fn choices_refuse_a_word_outside_the_list_options() {
+    let list = permissions_list(["see_calendar", "send_email"]);
+    assert_eq!(list.check(), Ok(()));
+    let cause = Cause::new("permissions_missing", Group::PERMISSION).with_value(
+        "permissions",
+        Value::choices(["see_calendar", "send_email"], 3),
+    );
+    assert_eq!(list.allows(&cause), Ok(()));
+
+    let cause = cause.with_value(
+        "permissions",
+        Value::choices(["see_calendar", "read_mail"], 3),
+    );
+    assert_eq!(cause.check(), Ok(()));
+    assert_eq!(
+        list.allows(&cause),
+        Err(AllowError::ChoiceNotInOptions {
+            code: "permissions_missing".into(),
+            value: "permissions".into(),
+            found: "read_mail".into(),
+        }),
+    );
+}
+
+#[test]
+fn choices_adding_an_option_breaks_list_compatibility() {
+    let old = permissions_list(["see_calendar", "send_email"]);
+    let reordered = permissions_list(["send_email", "see_calendar"]);
+    let added = permissions_list(["see_calendar", "send_email", "read_mail"]);
+    assert!(compatible(&old, &reordered).is_empty());
+    assert!(matches!(
+        compatible(&old, &added).as_slice(),
+        [Problem::ChangedChoiceOptions { code, value, .. }]
+            if code == "permissions_missing" && value == "permissions"
+    ));
+}
+
+fn permissions_list<const N: usize>(options: [&str; N]) -> CauseList {
+    CauseList::new("calendar-bridge").with_cause(
+        CauseDefinition::new(
+            "permissions_missing",
+            Group::PERMISSION,
+            "Grant the missing permissions to connect the calendar.",
+        )
+        .with_value(ValueSpec::choices("permissions", options)),
+    )
+}
+
+#[test]
+fn choices_old_style_reader_rejects_a_list_with_an_unknown_value_type() {
+    let known = permissions_list(["see_calendar"]).to_json();
+    assert!(CauseList::parse(&known).is_ok());
+    // A reader that predates a value type refuses the entire list as invalid
+    // JSON for this schema. It does not silently skip that declaration.
+    let unknown = known.replace("\"type\": \"choices\"", "\"type\": \"future_choices\"");
+    assert!(matches!(
+        CauseList::parse(&unknown),
+        Err(ListError::InvalidJson(message)) if message.contains("future_choices")
+    ));
+}
+
+#[test]
 fn allows_rejects_undeclared_values_and_bad_value_content() {
     let list = sample_list();
     assert!(matches!(

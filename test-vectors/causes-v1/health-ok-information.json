@@ -1,0 +1,15 @@
+{
+  "status": "ok",
+  "summary": "Standing by: Rowan watches Seedbox.",
+  "causes": [
+    {
+      "code": "watch_standing_by",
+      "group": "other",
+      "module": "garden-watch",
+      "values": {
+        "watcher": "Rowan",
+        "target": "Seedbox"
+      }
+    }
+  ]
+}

@@ -51,9 +51,21 @@ is never sent.
 **[pinned]** The outer `code` of an error stays what readers decide by. Adding causes never changes it
 and never splits it. `detail.causes` is not `detail.cause`, which some contracts use as a plain word.
 
+**[pinned]** Health with the status `ok` may have an entry that is only information, such as "Standing by:
+Birch watches GitHub". It says nothing is wrong, so a reader shows it without a warning. An entry whose
+code the reader doesn't know isn't shown there at all, nor is the general sentence of its group: the group
+would speak of a trouble that doesn't exist. It shows `summary` or nothing instead (since 0.1.2).
+
 **[pinned]** A passed-on error has the entry of the program that answers first, then those of the
 origin. When the way to another computer or module was the trouble, the first entry belongs to
 whoever owns that way, because the target was never asked.
+
+**[pinned]** Some error details are read strictly: a published reader drops the whole detail when it
+finds a member that it doesn't know. Into such a detail a program puts `causes` only on a route whose
+opener names `causes/v1` in the `consumer_capabilities` of `route.open`. A caller names it when each of
+its readers of such details skips unknown members. The contract that defines the detail says that it's
+one of these, and the rule goes with the detail wherever it stands, also inside a successful answer. Every
+other detail gets its causes without being asked.
 
 **[pinned]** Several things can be wrong at once. Then the list has an entry for each, and a reader
 shows at least the first. A reader never joins sentences of different entries into one.
@@ -96,6 +108,7 @@ values; names are 1 to 32 characters of `a-z`, `0-9` and `_`, the first a letter
 | `names` | `{names: [string], total: integer}` | a list of names, at most 20, with "and 3 more" from `total` |
 | `quote` | `{text: string, from?: string}` | words from outside, shown as a quote with who said them |
 | `choice` | string | one word of a fixed set that the list names; each is translated |
+| `choices` | `{choices: [string], total: integer}` | several words of a fixed set that the list names, 1 to 20, each once and translated, with "and 3 more" from `total` (since 0.1.2) |
 | `count` | integer | a number; also picks the plural form |
 | `size` | integer | bytes |
 | `money` | `{nanos: integer, currency: string}` | billionths of the currency's unit |
@@ -103,7 +116,7 @@ values; names are 1 to 32 characters of `a-z`, `0-9` and `_`, the first a letter
 | `duration` | integer | milliseconds |
 
 **[pinned]** A `thing` says in the program's list what it is, `"of"`: `fonso`, `computer`, `project`,
-`provider`, `program`, `module` or `model`. A reader often has its own name, picture and page for it,
+`provider`, `program`, `module`, `model` or `plugin` (its id is the package's name; since 0.1.2). A reader often has its own name, picture and page for it,
 and on a phone the person's own name for a computer wins. If the reader doesn't know the id and there
 is no `name`, it shows the id of a provider, a program, a module or a model. For a Fonso, a computer or
 a project it says a neutral word instead, never the id. A program doesn't look up a name only to send
@@ -127,11 +140,23 @@ the code says.
 code's own words say that repeating changes nothing. With `unknown` it says that the work may have
 happened, or may have cost something. A failure is no proof that nothing changed.
 
+**[pinned]** In a list, each entry's `started` speaks only of what its own sender knows. A program that can't
+tell, because it answered no and doesn't oversee the rest, leaves it out; it never sends `unknown` for that. The
+first entry comes from whoever holds the whole work, so a reader takes "Try again", or the doubt, from the
+first entry alone (since 0.1.2).
+
 ## The list of a program
 
 **[pinned]** Each program that sends causes prints its list with `--causes` and exits 0, without a
-connection, a store or a settings file. Its release package carries the same bytes as
-`causes-<owner>.json`. A library without a program publishes the file.
+connection, a store or a settings file. Its release has the same bytes as a file of its own,
+`causes-<owner>.json`, with its `.sha256`, beside the archives and never inside one. A folder that is
+handed over for a trial has it, too. A library without a program has the file in its package.
+
+**[pinned]** A cause that many programs share belongs to the library that finds it, and its words then
+stand once. `cortexkit-store` owns what can be wrong with a database, `cortexkit-doctor` what the
+check of a store says. A program sends such an entry as the library gives it, with the library's name
+as `module`, and doesn't list the code itself. Where the consequence matters more to the person than
+the reason ("Nothing can be approved"), the program puts an entry of its own first.
 
 ```
 {
@@ -153,16 +178,19 @@ connection, a store or a settings file. Its release package carries the same byt
 
 **[pinned]** Entries are sorted by code, and each code stands once. `about` is one English line for
 whoever writes and translates the words: when it happens, and what the person can do about it, if
-anything. A `choice` value names its words: `"options": ["expired", "revoked"]`. A
-value is there whenever the cause is sent, unless it is `optional`. A sentence has to be right without
+anything. A `choice` value names its words: `"options": ["expired", "revoked"]`, and a `choices` value
+does the same. A reader that finds a word it doesn't know in `choices` leaves it out and counts it as one
+of the "more". A value is there whenever the cause is sent, unless it is `optional`. A sentence has to be right without
 an optional value.
 
 **[pinned]** Between two releases a program may add codes and optional values. It never removes a code
 that a released version sends, never changes its group's meaning, and never changes or removes a
 value. A code that isn't sent any more stays in the list with `"retired": true`.
 
-**[pinned]** Before a release, the shared words must know every code of the list that isn't retired.
-On a person's computer the two can still differ, and then the group's general sentence stands.
+**[pinned]** An **app** is released only when the shared words that it carries know every code, in every
+list published by then, that isn't retired. A module isn't held back by missing words: it hands in the
+English for its codes before it publishes its list, and doesn't wait for the translations. On a person's
+computer the two can still differ, and then the group's general sentence stands.
 
 ## What isn't here
 

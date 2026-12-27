@@ -45,7 +45,7 @@ pub enum Problem {
     },
     /// A new value was added to an existing code without being `optional`.
     AddedRequiredValue { code: String, value: String },
-    /// The allowed words of a `choice` value were added to or removed from.
+    /// Words were added to or removed from a `choice` or `choices` value's options.
     ChangedChoiceOptions {
         code: String,
         value: String,
@@ -131,7 +131,7 @@ impl fmt::Display for Problem {
                 "new value {value:?} on {code:?} is required; added values must be optional"
             ),
             Self::ChangedChoiceOptions { code, value, .. } => {
-                write!(f, "options of choice value {code:?}.{value} changed")
+                write!(f, "options of value {code:?}.{value} changed")
             }
         }
     }
@@ -148,8 +148,8 @@ impl std::error::Error for Problem {}
 ///
 /// Refused: removing a code (retired or not), sending a retired code again,
 /// changing an existing code's group, removing or changing a value (its type,
-/// `of` on a `thing`, `optional` flag, or `options` on a `choice`), adding a
-/// required value to an existing code, or changing `owner`.
+/// `of` on a `thing`, `optional` flag, or `options` on a `choice` or `choices`),
+/// adding a required value to an existing code, or changing `owner`.
 ///
 /// The returned problems are deterministic and sorted by code.
 pub fn compatible(old: &CauseList, new: &CauseList) -> Vec<Problem> {
@@ -214,8 +214,8 @@ pub fn compatible(old: &CauseList, new: &CauseList) -> Vec<Problem> {
                     });
                 }
             }
-            if old_spec.value_type == ValueType::Choice
-                && new_spec.value_type == ValueType::Choice
+            if matches!(old_spec.value_type, ValueType::Choice | ValueType::Choices)
+                && new_spec.value_type == old_spec.value_type
                 && option_set(old_spec) != option_set(new_spec)
             {
                 problems.push(Problem::ChangedChoiceOptions {

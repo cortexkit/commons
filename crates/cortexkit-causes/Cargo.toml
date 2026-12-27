@@ -1,7 +1,7 @@
 # Pure wire types and checks for causes; no transport, clock or file access.
 [package]
 name = "cortexkit-causes"
-version = "0.1.1"
+version = "0.1.2"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true

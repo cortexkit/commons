@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+- The contract says where a list lies (beside the archives of a release, never inside one) and that causes which many programs share belong to the library that finds them: `cortexkit-store` for databases, `cortexkit-doctor` for its checks. A caller asks for causes in a strictly read detail with `causes/v1` in its route's `consumer_capabilities`.
+- A value of the new type `choices` holds several words of a fixed set (`Value::choices`, `ValueType::Choices`, `ValueSpec::choices`), and a `thing` can be a `plugin` (`ThingOf::PLUGIN`).
+- Health with the status `ok` may have an entry that is only information; the contract says how readers show it.
+- An app is released only when its shared words know every published code. A module isn't held back by missing translations.
+
 ## 0.1.1
 
 - The contract now lists doctor findings as a place for causes. The Rust API is unchanged.
