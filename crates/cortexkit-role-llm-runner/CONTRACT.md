@@ -3136,6 +3136,16 @@ state, polled without reading the transcript.
   another module follows the runner's entry unchanged, with the origin's `module`
   filled in if absent. Certificate and proxy causes come from `cortexkit-tls`.
   The existing outer code, English `message` and legacy `cause` are unchanged.
+- [pinned] (added in 0.10.90) **A model doesn't read causes.** When a runner
+  makes a tool result out of a refusal or an unknown outcome, whether it comes
+  from a tool provider, the service or another computer, it leaves
+  `detail.causes` out of what the model gets. The rest stays as it is, and a
+  `detail` that held only causes counts as absent, so the text is the same as
+  before a module had causes. The runner does this when it takes the result in,
+  and never changes a result that a request has already carried. Causes are
+  facts for a person's page, with names and ids of computers and files; `code`
+  and `message` tell the model the same. What an app shows of the call may keep
+  them.
 - [pinned] A malformed request has no structured causes. Otherwise ordinary
   details carry causes without a caller opt-in. The `spend_limit_reached`
   detail (§12) is strict: a reader compares the detail with a second encoding

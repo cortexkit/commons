@@ -6,7 +6,9 @@ use cortexkit_role_llm_runner::{
     ops,
     run::RunReason,
     send::{SendReply, REASON_START_REFUSED},
-    session_hold::{apply, check_request, SessionHoldReply, SessionHoldRequest, SessionHoldState},
+    session_hold::{
+        apply, check_request, SessionHoldReply, SessionHoldRequest, SessionHoldState, MAX_REV,
+    },
 };
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
@@ -49,7 +51,7 @@ fn session_hold_revision_and_open_words() {
         SessionHoldReply::new(awake, 0),
         round_trip(&v["wake_answer"])
     );
-    let other = json!({"on":true,"rev":u64::MAX,"reason":"quiet_hours_2"});
+    let other = json!({"on":true,"rev":MAX_REV - 1,"reason":"quiet_hours_2"});
     let decoded = check_request(other.as_object().unwrap()).unwrap();
     assert_eq!(decoded, round_trip(&other));
     assert_eq!(
@@ -162,4 +164,14 @@ fn session_hold_companion_cause_and_fork_delay_stay_optional() {
     );
     let older: ForkAccountHeldDetail = round_trip(&json!({"mismatch":"service_tier"}));
     assert_eq!((older.retry_after_s, older.retry_after_secs), (None, None));
+}
+
+#[test]
+fn a_revision_that_nobody_could_undo_is_refused() {
+    let check =
+        |on: bool, rev: u64| check_request(json!({"on": on, "rev": rev}).as_object().unwrap());
+    assert!(check(true, MAX_REV - 1).is_ok());
+    assert!(check(false, MAX_REV).is_ok());
+    assert_eq!(check(true, MAX_REV), Err("rev".into()));
+    assert_eq!(check(false, MAX_REV + 1), Err("rev".into()));
 }
