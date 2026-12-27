@@ -1,0 +1,758 @@
+{
+  "schema": "cortexkit.causes/v1",
+  "owner": "llm-runner",
+  "causes": [
+    {
+      "code": "access_ended",
+      "group": "provider",
+      "about": "The provider has ended the access of this account. Only the provider can change that.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "answer_too_long",
+      "group": "limit",
+      "about": "The answer reached its length limit, the model's own or a lower one that was asked for. The person can ask it to go on.",
+      "values": [
+        {
+          "name": "model",
+          "type": "thing",
+          "of": "model",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "chat_at_its_ceiling",
+      "group": "limit",
+      "about": "The chat has reached the length that is set for it."
+    },
+    {
+      "code": "chat_at_work",
+      "group": "wait",
+      "about": "The chat is working, and this can be done only while it rests."
+    },
+    {
+      "code": "chat_deleted",
+      "group": "not_found",
+      "about": "The chat was deleted, or its time to be kept has ended."
+    },
+    {
+      "code": "chat_elsewhere",
+      "group": "not_found",
+      "about": "The chat goes on at another computer, named in place.",
+      "values": [
+        {
+          "name": "place",
+          "type": "thing",
+          "of": "computer",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "chat_moving",
+      "group": "wait",
+      "about": "The chat is moving to another computer or program. The person sends again in a moment."
+    },
+    {
+      "code": "chat_on_hold",
+      "group": "wait",
+      "about": "The chat is on hold until its owner ends that. What was sent goes on afterwards."
+    },
+    {
+      "code": "chat_switched",
+      "group": "not_found",
+      "about": "The chat goes on in another program on this computer.",
+      "values": [
+        {
+          "name": "program",
+          "type": "thing",
+          "of": "program",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "chat_too_long",
+      "group": "limit",
+      "about": "The chat is longer than what the model reads. Another model that reads more can go on, or a new chat.",
+      "values": [
+        {
+          "name": "model",
+          "type": "thing",
+          "of": "model",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "chat_without_fonso",
+      "group": "input",
+      "about": "Nobody on this computer runs this chat. The person gives it to a Fonso first."
+    },
+    {
+      "code": "content_refused",
+      "group": "provider",
+      "about": "The provider's rules on content stopped the answer. The person puts it in other words or chooses another model.",
+      "values": [
+        {
+          "name": "about",
+          "type": "choice",
+          "options": [
+            "security",
+            "biology",
+            "other"
+          ],
+          "optional": true
+        },
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "credit_used_up",
+      "group": "limit",
+      "about": "The key or the account has no credit left at the provider. The person tops it up there.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "cut_by_restart",
+      "group": "other",
+      "about": "A restart cut the answer, and it couldn't go on by itself. The person can ask again."
+    },
+    {
+      "code": "effort_not_available",
+      "group": "input",
+      "about": "The chosen thinking effort isn't available for this model. The person chooses another one.",
+      "values": [
+        {
+          "name": "model",
+          "type": "thing",
+          "of": "model",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "file_kind_not_read",
+      "group": "input",
+      "about": "The model can't read this kind of file. The person chooses another model or sends it another way.",
+      "values": [
+        {
+          "name": "kind",
+          "type": "choice",
+          "options": [
+            "picture",
+            "pdf",
+            "sound",
+            "video",
+            "other"
+          ],
+          "optional": true
+        },
+        {
+          "name": "model",
+          "type": "thing",
+          "of": "model",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "file_too_large",
+      "group": "limit",
+      "about": "The file is larger than what can be sent.",
+      "values": [
+        {
+          "name": "limit",
+          "type": "size",
+          "optional": true
+        },
+        {
+          "name": "size",
+          "type": "size",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "file_unreadable",
+      "group": "disk",
+      "about": "A stored file of the chat can't be read any more."
+    },
+    {
+      "code": "folder_missing",
+      "group": "not_found",
+      "about": "The folder of the project isn't there. The person brings it back or chooses another one.",
+      "values": [
+        {
+          "name": "folder",
+          "type": "name"
+        }
+      ]
+    },
+    {
+      "code": "key_refused",
+      "group": "sign_in",
+      "about": "The provider doesn't accept the API key. The person stores a new one.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "memory_unavailable",
+      "group": "other",
+      "about": "The history of the chat couldn't be prepared for this answer, so it ended. The person tries again."
+    },
+    {
+      "code": "message_already_started",
+      "group": "input",
+      "about": "It's too late to take the message back or to change it, because it is on its way or answered already."
+    },
+    {
+      "code": "message_expired",
+      "group": "other",
+      "about": "The message waited longer than its sender allowed, so it wasn't sent any more."
+    },
+    {
+      "code": "message_not_delivered",
+      "group": "other",
+      "about": "It's proved that the message never reached the model.",
+      "values": [
+        {
+          "name": "program",
+          "type": "thing",
+          "of": "program",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "message_too_long",
+      "group": "limit",
+      "about": "The message is longer than what can be sent.",
+      "values": [
+        {
+          "name": "limit",
+          "type": "size",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "message_uncertain",
+      "group": "other",
+      "about": "It isn't known whether the model has got the message. Nothing sends it again by itself; the person looks at the chat first."
+    },
+    {
+      "code": "message_withdrawn",
+      "group": "input",
+      "about": "The message was taken back before it was read."
+    },
+    {
+      "code": "model_list_changed",
+      "group": "other",
+      "about": "The list of models was replaced or withdrawn during the turn, and the turn ended because of it. The person asks again."
+    },
+    {
+      "code": "model_list_waits",
+      "group": "wait",
+      "about": "The list of models was withdrawn or can't be checked yet, and it's recorded that it goes on by itself. Never for a final refusal."
+    },
+    {
+      "code": "model_missing",
+      "group": "not_found",
+      "about": "This model isn't available here. The person chooses another one.",
+      "values": [
+        {
+          "name": "model",
+          "type": "thing",
+          "of": "model"
+        },
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "model_retired",
+      "group": "provider",
+      "about": "The provider has stopped this model. The person chooses another one.",
+      "values": [
+        {
+          "name": "model",
+          "type": "thing",
+          "of": "model"
+        },
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "newer_part_needed",
+      "group": "update",
+      "about": "Another part of CortexKit is too old for this. The person updates it.",
+      "values": [
+        {
+          "name": "part",
+          "type": "thing",
+          "of": "module",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "no_account_fits",
+      "group": "other",
+      "about": "None of the accounts can do this, and waiting won't change it. The person chooses another model.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "no_account_yet",
+      "group": "other",
+      "about": "No account could be chosen in time, and the turn ended because of it. The person tries again."
+    },
+    {
+      "code": "no_network",
+      "group": "wait",
+      "about": "The computer has no internet connection, and it goes on by itself when there is one."
+    },
+    {
+      "code": "no_sign_in",
+      "group": "sign_in",
+      "about": "There is no active sign-in or key for the provider of this model. The person adds one or chooses another model.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider"
+        }
+      ]
+    },
+    {
+      "code": "part_not_answering",
+      "group": "connection",
+      "about": "Another part of CortexKit that the chat needs doesn't answer.",
+      "values": [
+        {
+          "name": "part",
+          "type": "thing",
+          "of": "module"
+        }
+      ]
+    },
+    {
+      "code": "part_refused",
+      "group": "other",
+      "about": "Another part of CortexKit that the chat needs refused.",
+      "values": [
+        {
+          "name": "part",
+          "type": "thing",
+          "of": "module"
+        }
+      ]
+    },
+    {
+      "code": "places_taken",
+      "group": "limit",
+      "about": "All places for this model were taken, and the turn ended because of it. The person tries again."
+    },
+    {
+      "code": "plan_used_up",
+      "group": "limit",
+      "about": "The plan's limit is used up. It comes back at the reset; until then another model or another account can go on. The value until is a reset that the provider named, never the time of the next look.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        },
+        {
+          "name": "until",
+          "type": "time",
+          "optional": true
+        },
+        {
+          "name": "window",
+          "type": "choice",
+          "options": [
+            "five_hour",
+            "seven_day",
+            "monthly",
+            "other"
+          ],
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "program_broken",
+      "group": "other",
+      "about": "The program that runs this chat doesn't start.",
+      "values": [
+        {
+          "name": "program",
+          "type": "thing",
+          "of": "program"
+        }
+      ]
+    },
+    {
+      "code": "program_ended",
+      "group": "other",
+      "about": "The program ended in the middle of the answer.",
+      "values": [
+        {
+          "name": "program",
+          "type": "thing",
+          "of": "program",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "program_not_allowed",
+      "group": "permission",
+      "about": "Rules of the company forbid the program that runs this chat.",
+      "values": [
+        {
+          "name": "program",
+          "type": "thing",
+          "of": "program"
+        }
+      ]
+    },
+    {
+      "code": "program_not_there",
+      "group": "not_found",
+      "about": "The program that runs this chat isn't installed.",
+      "values": [
+        {
+          "name": "program",
+          "type": "thing",
+          "of": "program"
+        }
+      ]
+    },
+    {
+      "code": "program_off",
+      "group": "settings",
+      "about": "The program that runs this chat is switched off in the settings.",
+      "values": [
+        {
+          "name": "program",
+          "type": "thing",
+          "of": "program"
+        }
+      ]
+    },
+    {
+      "code": "program_starting",
+      "group": "wait",
+      "about": "The program that runs this chat is starting. It goes on by itself.",
+      "values": [
+        {
+          "name": "program",
+          "type": "thing",
+          "of": "program",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "provider_busy",
+      "group": "provider",
+      "about": "The provider has too much to do at the moment. The person tries again later.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "provider_has_a_fault",
+      "group": "provider",
+      "about": "The provider failed on its side. The person tries again later.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "provider_refused",
+      "group": "provider",
+      "about": "The provider refused the request. Its own words stand only under the details to copy, because they can repeat what was sent.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "provider_silent",
+      "group": "provider",
+      "about": "The provider took too long to answer. The person tries again.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "provider_unreachable",
+      "group": "connection",
+      "about": "No connection to the provider. The person checks the internet.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "repeats_itself",
+      "group": "other",
+      "about": "The same tool call came again and again, so the answer was stopped.",
+      "values": [
+        {
+          "name": "tool",
+          "type": "name",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "restarting",
+      "group": "wait",
+      "about": "CortexKit restarts, and the answer goes on by itself afterwards."
+    },
+    {
+      "code": "runner_fault",
+      "group": "defect",
+      "about": "The runner failed inside."
+    },
+    {
+      "code": "sign_in_ended",
+      "group": "sign_in",
+      "about": "The provider doesn't accept the sign-in any more. The person signs in again.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "speed_not_available",
+      "group": "input",
+      "about": "The chosen speed isn't available for this model or account. The person chooses another one.",
+      "values": [
+        {
+          "name": "model",
+          "type": "thing",
+          "of": "model",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "spending_approval_pending",
+      "group": "wait",
+      "about": "A question to the person about spending is open. It goes on when they answer it."
+    },
+    {
+      "code": "spending_check_away",
+      "group": "wait",
+      "about": "It costs money, and the Spending Tracker doesn't answer, so it isn't sent. It's tried again by itself."
+    },
+    {
+      "code": "spending_limit",
+      "group": "limit",
+      "about": "A spending limit that the person has set stops this. They raise it or wait for the next period.",
+      "values": [
+        {
+          "name": "until",
+          "type": "time",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "spending_placement_changed",
+      "group": "input",
+      "about": "The price or the key changed since it was checked, so the earlier check doesn't count any more. The person sends again, and it's asked afresh."
+    },
+    {
+      "code": "steps_used_up",
+      "group": "limit",
+      "about": "The answer reached the number of steps that is set for it.",
+      "values": [
+        {
+          "name": "limit",
+          "type": "count",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "stop_not_finished",
+      "group": "other",
+      "about": "Something couldn't be stopped yet. The person tries again.",
+      "values": [
+        {
+          "name": "chats",
+          "type": "count",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "stop_too_old",
+      "group": "other",
+      "about": "This was an old request to stop everything, and newer work goes on. Nothing was stopped by it."
+    },
+    {
+      "code": "time_used_up",
+      "group": "limit",
+      "about": "The answer reached the time that is set for it."
+    },
+    {
+      "code": "too_much_attached",
+      "group": "limit",
+      "about": "The chat holds more pictures or files than the provider takes at once.",
+      "values": [
+        {
+          "name": "limit",
+          "type": "count",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "tool_not_run",
+      "group": "other",
+      "about": "The tool wasn't run.",
+      "values": [
+        {
+          "name": "tool",
+          "type": "name",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "tool_uncertain",
+      "group": "other",
+      "about": "It isn't certain whether the tool ran. Whoever repeats it may do the work twice.",
+      "values": [
+        {
+          "name": "tool",
+          "type": "name",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "waits_for_account",
+      "group": "wait",
+      "about": "No account is free yet, and it's recorded that it goes on by itself."
+    },
+    {
+      "code": "waits_for_place",
+      "group": "wait",
+      "about": "All places for this model are taken, and it's recorded that it goes on by itself when one is free."
+    },
+    {
+      "code": "waits_for_plan",
+      "group": "wait",
+      "about": "The plan's limit is used up, and it's recorded that the message or the answer goes on by itself after the reset. Nothing to do.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        },
+        {
+          "name": "until",
+          "type": "time",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "waits_for_sign_in",
+      "group": "sign_in",
+      "about": "The provider doesn't accept the sign-in any more, and it's recorded that the turn goes on by itself after the person has signed in again.",
+      "values": [
+        {
+          "name": "provider",
+          "type": "thing",
+          "of": "provider",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "code": "work_ended",
+      "group": "other",
+      "about": "The work that this turn belonged to has ended, so the turn was cut."
+    }
+  ]
+}

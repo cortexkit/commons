@@ -48,6 +48,24 @@ pub use provided::Provided;
 use system::{SystemProxies, SystemSettings};
 use variables::Variables;
 
+#[cfg(feature = "causes")]
+pub(crate) fn is_cause_host(value: &str, with_port: bool) -> bool {
+    let Some((host, port)) = address::split_port(value) else {
+        return false;
+    };
+    // A name in a cause is never a URL, user info or a path. Unbracketed IPv6
+    // is a host, but only the bracketed form can carry a separate proxy port.
+    address::is_host(host)
+        && (!value.starts_with('[') || host.contains(':'))
+        && if with_port {
+            port.is_some()
+        } else {
+            port.is_none()
+                && (value == host
+                    || value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) == Some(host))
+        }
+}
+
 /// The proxy for a connection to `host:port`, or none for a direct one.
 ///
 /// The schemes `http` and `ws` take the proxy that is set for HTTP, every other one

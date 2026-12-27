@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- **For callers:** the optional `causes` feature gives `Fault::cause` and the
+  published certificate and proxy cause list. Existing fault codes and error
+  messages are unchanged.
+
 ## 0.1.4
 
 - On Android the app gives the current network's proxy to `proxy::provide`. Until

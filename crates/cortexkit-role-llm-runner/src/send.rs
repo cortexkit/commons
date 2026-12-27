@@ -1803,7 +1803,18 @@ impl<'de> Deserialize<'de> for SendReply {
         }
         if wire.send_awaits.as_ref().is_some_and(|wait| {
             wait.reason == Some(crate::run::RunReason::AgentAsleep)
-                && *wait != RunAwaits::session_hold(wait.since_ms, wait.reason.clone())
+                && !matches!(
+                    wait,
+                    RunAwaits {
+                        party: crate::awaits::AwaitParty::Person,
+                        next_ms: None,
+                        deadline_ms: None,
+                        attempt: None,
+                        person: None,
+                        message: None,
+                        ..
+                    }
+                )
         }) {
             return Err(serde::de::Error::custom(
                 "send_awaits with agent_asleep must name the person and since_ms without other wait fields",

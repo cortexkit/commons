@@ -69,6 +69,11 @@ pub struct RunAwaits {
     pub person: Option<AwaitPerson>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<AwaitMessage>,
+    /// Structured causes only for a waiting send: `send_awaits` and
+    /// `session.head.waiting_send.awaits`. Run waits put causes beside the
+    /// run's state (§6.1.2), not inside `awaits`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub causes: Option<serde_json::Value>,
 }
 
 impl RunAwaits {
@@ -82,6 +87,7 @@ impl RunAwaits {
             attempt: None,
             person: None,
             message: None,
+            causes: None,
         }
     }
 

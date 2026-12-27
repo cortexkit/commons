@@ -29,6 +29,8 @@ use rustls::crypto::CryptoProvider;
 use rustls::pki_types::CertificateDer;
 use rustls::ClientConfig;
 
+#[cfg(feature = "causes")]
+pub mod causes;
 mod computer_list;
 mod fault;
 pub mod proxy;
@@ -37,6 +39,10 @@ mod tests;
 mod verifier;
 
 pub use fault::{fault, Fault};
+
+/// The published list of facts about certificate and proxy failures as JSON.
+#[cfg(feature = "causes")]
+pub const CAUSES_JSON: &str = include_str!("../causes-cortexkit-tls.json");
 
 use computer_list::ComputerList;
 use verifier::{built_in_certificates, built_in_roots, FallbackVerifier};

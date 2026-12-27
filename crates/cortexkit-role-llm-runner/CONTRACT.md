@@ -451,6 +451,7 @@ format stays between the catalog and the runner.
 | `turn_end_stamp` | `session.read` (the `include_turn_end_word` opt-in), `session.head` (`plan_reply`); the word on assistant display rows and `run_started`, and `turn_end_word_changed`, where those are served (requires `turn_end_word` and `reply_method`) | §9.32 |
 | `client_message_id` | `session.send` with `client_message_id` | §9.11 |
 | `on_spend_limit` | `session.send` with `on_spend_limit`; no added op or discovery metadata | §9.33 |
+| `causes` | Structured causes on refusals, runs, waiting sends and `session.head`; extends `session.send` and `session.head` and the run surfaces the runner serves | §6.1.2, §6.1.3 |
 | `session_hold` | `session.hold` | §9.34 |
 | `wait_for_account` | `session.send` with `wait_for_account`; `session.head` (`waiting_send`); no added op or discovery metadata | §9.35 |
 | `run_cause` | `session.subscribe` with `send_id` on `run_started` (it requires `live_events`) | §7.1 |
@@ -3122,6 +3123,75 @@ state, polled without reading the transcript.
   list of the wait is gone.
 - [pinned] A reader that can't read the list, or doesn't know the member, reads the answer as before.
   `state`, `reason`, `awaits` and `provider_code` decide what a program does; causes say it to a person.
+
+### 6.1.3 `causes`: structured explanations for people
+
+- [pinned] A runner that declares `causes` puts a structured list on refusals
+  (`detail.causes`), on a run's error or state and on `session.head` as in §6.1.2,
+  and on a waiting send (`send_awaits.causes`). `session.head.waiting_send.awaits`
+  carries the same wait as `send_awaits`, including its causes (§9.35). The
+  `awaits` of a run does not carry a second copy. No new operation is added.
+- [pinned] The list follows the `cortexkit-causes` contract. The first entry is
+  from [`causes-llm-runner.json`](causes-llm-runner.json) with `module: "llm-runner"`. An entry from
+  another module follows the runner's entry unchanged, with the origin's `module`
+  filled in if absent. Certificate and proxy causes come from `cortexkit-tls`.
+  The existing outer code, English `message` and legacy `cause` are unchanged.
+- [pinned] A malformed request has no structured causes. Otherwise ordinary
+  details carry causes without a caller opt-in. The `spend_limit_reached`
+  detail (§12) is strict: a reader compares the detail with a second encoding
+  of it. Do not add causes to that detail until the reader has passed the check
+  for skipping unknown members and the caller opens the route with `causes/v1`
+  in the `consumer_capabilities` of its `route.open`. This applies wherever that
+  detail is carried.
+
+**[informative]** Today's codes can be associated with these causes when the
+runner knows the facts on the right. This is guidance, not a conversion table:
+one code can have several causes, and an entry cannot be used to recover the
+outer code, decide which operation to take, or infer whether work began.
+
+| Existing code or fact | Structured cause |
+|---|---|
+| `account_limit_exhausted` | `plan_used_up`; a recorded wait that resumes at reset: `waits_for_plan` |
+| `auth_required` | `sign_in_ended`; with `cause: key_refused`: `key_refused`; a recorded wait for renewed sign-in: `waits_for_sign_in` |
+| `provider_not_signed_in` | `no_sign_in` |
+| `model_unknown` | `model_missing`; retired by the provider: `model_retired` |
+| `billing_exhausted`, `insufficient_quota` | `credit_used_up` |
+| `access_terminated_error` | `access_ended` |
+| `concurrency_full` | `places_taken`; a recorded wait: `waits_for_place` |
+| `account_selection_refused` | `no_account_yet`; a recorded wait: `waits_for_account` |
+| `account_selection_final` | `no_account_fits`; with `cause: spending_placement_changed`: `spending_placement_changed` |
+| `spend_limit_reached` | `spending_limit`; with an open approval card: `spending_approval_pending`; spending check unavailable: `spending_check_away` where a retry is recorded |
+| `catalog_withdrawn` | A recorded automatic wait: `model_list_waits`; a replacement or withdrawal that ended an in-flight turn: `model_list_changed` |
+| `provider_error` with 429, 529 or evidence of overload | `provider_busy` |
+| `provider_error` with another 5xx | `provider_has_a_fault` |
+| `provider_error` with another 4xx | `provider_refused`, without the provider's words, which can repeat the request |
+| `response_deadline`, `reasoning_deadline` | `provider_silent` |
+| `provider.transport` with no connection | `provider_unreachable` |
+| `content_filter`, `cyber_policy`, `bio_policy`, `misalignment_policy_violation` | `content_refused` |
+| `tls_*`, `proxy_*` | The runner's own consequence, e.g. `provider_unreachable`, then the applicable `cortexkit-tls` entry |
+| `context_overflow`; `context_ceiling` | `chat_too_long`; `chat_at_its_ceiling` |
+| `output_limit`, `output_ceiling` | `answer_too_long` |
+| `media_limit_exceeded`, `too_large`, `attachment_unreadable`, a refused kind | `too_much_attached`, `file_too_large` or `message_too_long`, `file_unreadable`, `file_kind_not_read`, respectively |
+| `session_moving` | `chat_moving` |
+| `session_held_elsewhere`; `session_left` | `chat_elsewhere`; `chat_switched` |
+| `expired` for a transcript; `expired` for a send past `expires_at_ms` | `chat_deleted`; `message_expired`, respectively. `session_released` alone does not establish deletion: ordinary release may still be pending. |
+| `needs_owner`, `needs_folder` | `chat_without_fonso`, `folder_missing` |
+| `send_retracted`; a refused take-back | `message_withdrawn`; `message_already_started` if work has started |
+| A send that ended `not_delivered` | What kept it from going; absent a finer cause, `message_not_delivered` only with proof |
+| `outcome_unknown` on a send or tool | `message_uncertain` or `tool_uncertain`, respectively |
+| `harness_not_installed`, `switched_off`, `harness_broken`, `host_policy_refused` | `program_not_there`, `program_off`, `program_broken`, `program_not_allowed`, respectively |
+| `host_unavailable`, `host_relaunch_failed` | `program_starting` while a start is pending; `program_broken` for a failed start |
+| `host_exited`, `holder_lost`, `keeper_lost`, `host_gone_at_start` | `program_ended` when the runner knows the program ended during the answer |
+| `fetch_unavailable`, `pre_user_unavailable` | `part_not_answering` or `part_refused`, according to the reason |
+| `compaction_unavailable` | `memory_unavailable` |
+| A wait for `restart`; `restart_expired`, `restart_loop` | `restarting`; `cut_by_restart` |
+| `tool_loop`; a step limit; `budget_exhausted` | `repeats_itself`; `steps_used_up`; `time_used_up` or `chat_at_its_ceiling`, according to the budget |
+| `stop_all_turn_not_ended`, `stop_all_superseded` | `stop_not_finished`, `stop_too_old`, respectively |
+| `scope_ended` | `work_ended` |
+
+A wrong parameter or an id reused with different contents is a caller fault,
+not evidence of an internal `runner_fault`. A human-facing explanation for a
+failure inside a runner can use `runner_fault` when that failure is known.
 
 ### 6.2 `run_cancel`: `run.cancel`
 
