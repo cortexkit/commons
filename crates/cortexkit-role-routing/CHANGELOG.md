@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.20
+
+- **For routers and runners:** `renew` and `reassign` can repeat their question with the `choice` of a `spending_unsettled` refusal, as the contract says for every mode. The parser refused it there.
+
 ## 0.10.19
 
 - **For routers and spenders:** `spending_unsettled` carries retry advice and an opaque choice to echo on the same admission or continuation. The refusal is untimed and only available to callers that opt in to both spending-check capabilities.

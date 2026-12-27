@@ -1564,7 +1564,8 @@ The answer (`account::AccountForAnswer`):
     another key nor to a plan.
   - The refusal is no decision, and the router records nothing. The caller keeps the time. It repeats
     the same question under the same `admission_id` (with `mode: "continue"`, `selection_id`) and
-    sends the `choice` back in the request's member `choice`. The member isn't part of what makes a
+    sends the `choice` back in the request's member `choice`. That holds for every mode; a `renew` or
+    `reassign` repeats with the id that it was first asked with. The member isn't part of what makes a
     repeated id the same question, and it isn't logged. On a route without both words it is refused
     with `invalid_request {field: "choice"}`.
   - A question with `choice` is judged by the usual rules, and it's granted only when the router comes

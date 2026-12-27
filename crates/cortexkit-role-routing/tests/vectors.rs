@@ -871,6 +871,18 @@ fn spending_unsettled_choice_constrains_a_new_grant_but_not_its_identity() {
     let parsed = parse_account_for_request_with_consumers::<&str>(&wire, &[], &words).unwrap();
     assert_eq!(parsed, admit_with_choice);
     assert!(parsed.same_body(&admit));
+    for mode in ["renew", "reassign"] {
+        let mut repeated = wire.clone();
+        repeated["mode"] = json!(mode);
+        repeated["expected_pin"] = json!({"id": "pin", "generation": 1});
+        let parsed =
+            parse_account_for_request_with_consumers::<&str>(&repeated, &[], &words).unwrap();
+        assert_eq!(parsed.choice, admit_with_choice.choice, "{mode}");
+        assert_eq!(
+            parse_account_for_request(&repeated).unwrap_err().detail["field"],
+            "choice"
+        );
+    }
 
     let describe = RoleDescribe::new(vec![], false).with_capability(capabilities::ACCOUNT_CONTINUE);
     let continuation = ContinueRequest::new(

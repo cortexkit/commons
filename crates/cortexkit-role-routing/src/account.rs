@@ -181,7 +181,7 @@ pub struct AccountForRequest {
     /// is chosen and isn't part of the body that a repeated `admission_id` is compared by.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card: Option<AccountCard>,
-    /// On a repeated admit, echo the first `spending_unsettled` refusal's choice.
+    /// On a repeated question of any mode, echo the first `spending_unsettled` refusal's choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<crate::errors::SpendingChoice>,
 }
@@ -607,9 +607,6 @@ pub fn parse_account_for_request_with_consumers<C: AsRef<str>>(
     match request.mode() {
         AccountMode::Admit => {}
         AccountMode::Renew | AccountMode::Reassign => {
-            if request.choice.is_some() {
-                return Err(members.refuse("choice", "choice is only valid on admit or continue"));
-            }
             if request.expected_pin.is_none() {
                 return Err(
                     members.refuse("expected_pin", "renew and reassign require expected_pin")

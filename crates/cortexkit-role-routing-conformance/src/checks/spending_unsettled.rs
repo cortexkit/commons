@@ -200,6 +200,7 @@ impl<S: RoutingSubject> Suite<'_, S> {
         }
         // The metadata on a replay does not change the recorded question.
         request.as_object_mut().unwrap().remove("choice");
+        let asked = self.subject.spending_unsettled_checks().await?;
         let replay: Value = answer(
             runner,
             ops::ROUTE_ACCOUNT_FOR,
@@ -207,8 +208,9 @@ impl<S: RoutingSubject> Suite<'_, S> {
             "recorded grant replay",
         )
         .await?;
-        if replay != granted {
-            return Err("the recorded grant changed when the replay omitted choice".into());
+        // A second grant can look like the first one, but it asks for the money again.
+        if replay != granted || self.subject.spending_unsettled_checks().await? != asked {
+            return Err("the recorded grant wasn't repeated when the replay omitted choice".into());
         }
         Ok(Ending::Passed)
     }
