@@ -3,7 +3,7 @@ use crate::subject::Catalog;
 use cortexkit_role_routing::{
     account_continue::ContinueAnswer,
     errors::{SpendingUnsettled, SPENDING_UNSETTLED},
-    SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
+    ACCOUNT_FINAL_ON_RESUME_CONSUMER, SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
 };
 
 const RETRY_AFTER_MS: i64 = 1_731;
@@ -79,14 +79,16 @@ impl<S: RoutingSubject> Suite<'_, S> {
         }
 
         if name == "spending_unsettled_opt_in" {
-            for words in [
+            let too_few = [
                 vec![],
-                vec![SPEND_CHECK_WAIT_CONSUMER],
+                vec![SPEND_CHECK_WAIT_CONSUMER, ACCOUNT_FINAL_ON_RESUME_CONSUMER],
                 vec![SPENDING_UNSETTLED_CONSUMER],
-            ] {
+                vec![SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER],
+            ];
+            for (index, words) in too_few.iter().enumerate() {
                 let route = self
                     .subject
-                    .route_with_consumer_capabilities(stamp, &words)
+                    .route_with_consumer_capabilities(stamp, words)
                     .await?
                     .ok_or("adapter stopped opening capability-stamped routes")?;
                 let mut repeat = request.clone();
@@ -102,25 +104,20 @@ impl<S: RoutingSubject> Suite<'_, S> {
                                 .detail
                                 .as_ref()
                                 .is_some_and(|detail| detail["field"] == "choice") => {}
-                    _ => {
-                        return Err(
-                            "route without both consumer words did not refuse choice by name"
-                                .into(),
-                        )
-                    }
+                    _ => return Err(
+                        "a route without all three consumer words did not refuse choice by name"
+                            .into(),
+                    ),
                 }
                 let _: AccountForAnswer = answer(
                     &route,
                     ops::ROUTE_ACCOUNT_FOR,
                     &request,
-                    "route without both words must still be admitted",
+                    "a route without all three words must still be admitted",
                 )
                 .await?;
                 // Use a fresh question so a grant on one route cannot mask an opt-in bug on the next.
-                request["admission_id"] = json!(format!(
-                    "paid-admission-{}",
-                    words.first().copied().unwrap_or("legacy")
-                ));
+                request["admission_id"] = json!(format!("paid-admission-{index}"));
                 request["conversation_key"] = request["admission_id"].clone();
             }
             let all = self
@@ -131,11 +128,11 @@ impl<S: RoutingSubject> Suite<'_, S> {
             let legacy_checks = all
                 .strip_prefix(after.as_slice())
                 .ok_or("budget observations changed")?;
-            if legacy_checks.len() != 3
+            if legacy_checks.len() != too_few.len()
                 || legacy_checks.iter().any(|question| question.accepts_wait)
             {
                 return Err(
-                    "router asked for wait without both caller words, or checked a refused choice"
+                    "router asked for wait without all three caller words, or checked a refused choice"
                         .into(),
                 );
             }

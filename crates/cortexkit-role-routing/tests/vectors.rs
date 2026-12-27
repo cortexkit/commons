@@ -798,6 +798,27 @@ fn spend_check_unavailable_refusal_omits_detail() {
 }
 
 #[test]
+fn a_spending_wait_needs_every_word_it_builds_on() {
+    use cortexkit_role_routing::{
+        accepts_spend_check_wait, accepts_spending_unsettled, ACCOUNT_FINAL_ON_RESUME_CONSUMER,
+        SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
+    };
+
+    let all = [
+        SPENDING_UNSETTLED_CONSUMER,
+        SPEND_CHECK_WAIT_CONSUMER,
+        ACCOUNT_FINAL_ON_RESUME_CONSUMER,
+    ];
+    assert!(accepts_spending_unsettled(&all));
+    assert!(accepts_spend_check_wait(&all[1..]));
+    assert!(!accepts_spending_unsettled(&all[1..]));
+    assert!(!accepts_spend_check_wait(&all[..2]));
+    assert!(!accepts_spending_unsettled(&all[..2]));
+    assert!(!accepts_spend_check_wait(&all[2..]));
+    assert!(!accepts_spending_unsettled(&[all[0], all[2]]));
+}
+
+#[test]
 fn spending_unsettled_refusal_forwards_advice_without_a_timed_hold() {
     use cortexkit_role_routing::{
         errors::{SpendingChoice, SpendingUnsettled, SPENDING_UNSETTLED},
@@ -856,10 +877,14 @@ fn spending_unsettled_choice_constrains_a_new_grant_but_not_its_identity() {
             ExhaustedAccount,
         },
         errors::SpendingChoice,
-        SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
+        ACCOUNT_FINAL_ON_RESUME_CONSUMER, SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
     };
 
-    let words = [SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER];
+    let words = [
+        SPENDING_UNSETTLED_CONSUMER,
+        SPEND_CHECK_WAIT_CONSUMER,
+        ACCOUNT_FINAL_ON_RESUME_CONSUMER,
+    ];
     let choice = SpendingChoice::new("example choice").unwrap();
     let admit = AccountForRequest::new("example-provider", "example-model", "chat", "admission");
     let admit_with_choice = admit.clone().with_choice(choice.clone());

@@ -2,7 +2,7 @@ use super::*;
 use cortexkit_role_routing::{
     account_continue::{ContinueAnswer, ContinueRequest, ExhaustedAccount},
     errors::SPEND_CHECK_UNAVAILABLE,
-    SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
+    ACCOUNT_FINAL_ON_RESUME_CONSUMER, SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
 };
 
 const OPT_IN: &str = "spend_check_only_opted_in";
@@ -68,9 +68,13 @@ impl<S: RoutingSubject> Suite<'_, S> {
         .await?;
         let stamp = RouteStamp::unscoped(&selected.runner.module);
         let words: &[&str] = if unsettled {
-            &[SPENDING_UNSETTLED_CONSUMER, SPEND_CHECK_WAIT_CONSUMER]
+            &[
+                SPENDING_UNSETTLED_CONSUMER,
+                SPEND_CHECK_WAIT_CONSUMER,
+                ACCOUNT_FINAL_ON_RESUME_CONSUMER,
+            ]
         } else {
-            &[SPEND_CHECK_WAIT_CONSUMER]
+            &[SPEND_CHECK_WAIT_CONSUMER, ACCOUNT_FINAL_ON_RESUME_CONSUMER]
         };
         let Some(runner) = self
             .subject
@@ -137,14 +141,31 @@ impl<S: RoutingSubject> Suite<'_, S> {
         }
         unavailable(&runner, &request).await?;
         if name == OPT_IN {
-            let legacy = self.subject.route(&stamp).await?;
-            let _: AccountForAnswer = answer(
-                &legacy,
-                ops::ROUTE_ACCOUNT_FOR,
-                &request,
-                "legacy route must still be admitted",
-            )
-            .await?;
+            // Each with an admission of its own: the router repeats a recorded answer.
+            for (admission_id, words, whose) in [
+                ("paid-older", vec![], "a route that names nothing"),
+                (
+                    "paid-one-word",
+                    vec![SPEND_CHECK_WAIT_CONSUMER],
+                    "a route that names spend-check-wait/v1 without account-final-on-resume/v1",
+                ),
+            ] {
+                let mut request = request.clone();
+                request["admission_id"] = json!(admission_id);
+                request["conversation_key"] = json!(admission_id);
+                let older = self
+                    .subject
+                    .route_with_consumer_capabilities(&stamp, &words)
+                    .await?
+                    .ok_or("adapter stopped opening capability-stamped routes")?;
+                let _: AccountForAnswer = answer(
+                    &older,
+                    ops::ROUTE_ACCOUNT_FOR,
+                    &request,
+                    &format!("{whose} must still be admitted"),
+                )
+                .await?;
+            }
         } else {
             let after = self.subject.spend_check_effects().await?;
             if before != after {

@@ -162,15 +162,25 @@ pub const RUNNER_OPS: &[&str] = &[ops::ROUTE_ACCOUNT_FOR, ops::ROUTE_ACCOUNT_OBS
 /// it; other providers refuse them. Consumer manifest declarations follow
 /// their own rules (CONTRACT §16.1). The route fact stream group describes the
 /// router's bus reader.
-/// A runner names this in `route.open` when it can retry an unanswered spending check.
+/// A runner names this in `route.open` when it can retry an unanswered spending check. It counts
+/// only together with [`ACCOUNT_FINAL_ON_RESUME_CONSUMER`]; see [`accepts_spend_check_wait`].
 pub const SPEND_CHECK_WAIT_CONSUMER: &str = "spend-check-wait/v1";
+/// A caller that ends its work on `spending_placement_changed`, also after a pause.
+pub const ACCOUNT_FINAL_ON_RESUME_CONSUMER: &str = "account-final-on-resume/v1";
 /// A caller that can wait for earlier spending to be added up.
 pub const SPENDING_UNSETTLED_CONSUMER: &str = "spending-unsettled/v1";
 
-/// A route must name both spending-check words to receive or repeat `spending_unsettled`.
+/// Whether a route may be refused `spend_check_unavailable`. After a wait the account or its price
+/// may have changed, so the caller also has to know that answer.
+pub fn accepts_spend_check_wait(consumer_capabilities: &[&str]) -> bool {
+    consumer_capabilities.contains(&SPEND_CHECK_WAIT_CONSUMER)
+        && consumer_capabilities.contains(&ACCOUNT_FINAL_ON_RESUME_CONSUMER)
+}
+
+/// Whether a route may receive `spending_unsettled` and repeat its `choice`.
 pub fn accepts_spending_unsettled(consumer_capabilities: &[&str]) -> bool {
     consumer_capabilities.contains(&SPENDING_UNSETTLED_CONSUMER)
-        && consumer_capabilities.contains(&SPEND_CHECK_WAIT_CONSUMER)
+        && accepts_spend_check_wait(consumer_capabilities)
 }
 
 pub mod capabilities {

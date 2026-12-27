@@ -2,6 +2,7 @@
 
 ## 0.1.26
 
+- **For owners:** whoever lists `budget-limits-known/v1` lists `budget-strict-placement/v1`, too. Text only.
 - **For everybody who stores an approval that is still waiting:** one without a recorded owner is `astrocyte`'s, like a hold without one ("Holds"). Text only.
 
 ## 0.1.25

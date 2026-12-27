@@ -42,7 +42,9 @@ accepts a request without an estimate also lists `budget-unpriced/v1`, and
 `budget-unpriced-extend/v1` if it accepts one that extends a hold. An owner that
 serves the strict placement below lists `budget-strict-placement/v1`, one whose
 approvals can cover a run lists `budget-run-approval/v1`, and one that says whether any
-limit exists lists `budget-limits-known/v1`.
+limit exists lists `budget-limits-known/v1`. An owner that lists `budget-limits-known/v1`
+lists `budget-strict-placement/v1`, too (from 0.1.26): a spender that waits because of limits may
+ask again after its account or price has changed, and needs a comparison with the earlier question.
 
 **[pinned]** The owner admits reserved module principals only; any other
 caller (a local app, a flow) is refused `not_permitted`, because a verdict

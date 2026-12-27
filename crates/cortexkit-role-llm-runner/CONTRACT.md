@@ -9480,6 +9480,10 @@ absent or slow". This section says what a chat shows and how it ends.
   runner that declares it follows the rules here. Routing's
   `spend_check_unavailable`, a retryable answer, is the same case as a budget owner
   that the runner asks itself and can't reach.
+- [pinned] Such a runner also handles `spending_placement_changed` as §12.1 says: while it
+  waits, the account or its price may change. It names both `spend-check-wait/v1` and
+  `account-final-on-resume/v1` in the `consumer_capabilities` of its routes to routing (added in
+  0.10.98). Routing counts the first word alone as none, and goes on for such a route as for an older runner.
 - [pinned] **A run that has finished a model step** shows as `paused` with the reason
   `spend_check` and `awaits {party: "runner", reason: "spend_check", since_ms}`,
   without `deadline_ms`, from the first unanswered question on (§6.1.1 says when a
@@ -9577,7 +9581,7 @@ shows and how it ends.
 - [pinned] `spending_unsettled` is an opt-in describe group (added in 0.10.96). A runner that
   declares it declares `spend_check_wait`, too. It names `spending-unsettled/v1` in the
   `consumer_capabilities` of its routes to routing and to the budget owner, and to routing also
-  `spend-check-wait/v1`. The owner's `wait` and routing's error `spending_unsettled`
+  the two words of §9.36. The owner's `wait` and routing's error `spending_unsettled`
   are the same case.
 - [pinned] The first such answer sets one deadline for the request, 30 seconds later, or the
   caller's own if that is sooner. The runner asks the same question again after the

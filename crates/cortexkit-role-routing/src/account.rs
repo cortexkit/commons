@@ -644,7 +644,7 @@ pub(crate) fn parse_choice(
         if !crate::accepts_spending_unsettled(consumer_capabilities) {
             return Err(members.refuse(
                 "choice",
-                "the route does not declare both spending-check words",
+                "the route does not declare the three spending-check words",
             ));
         }
         return members.required("choice").map(Some);
