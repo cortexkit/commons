@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.93
+
+- For `cortexkit-role-llm-runner` 0.10.88. The `adopt_import` cases take a runner that shows the import itself as a completed run. As before, it has to be the same after the adoption.
+
 ## 0.19.92
 
 - For `cortexkit-role-llm-runner` 0.10.87. `fork_answer_model_failure_finishes` also checks the error of a failed answer, if the runner gives one: it has a code, its detail is an object, and the replay repeats it.

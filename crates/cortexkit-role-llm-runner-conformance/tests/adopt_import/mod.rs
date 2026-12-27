@@ -59,6 +59,17 @@ async fn breaks(case: &'static str, fault: &'static str, expected: &str) {
 }
 
 #[tokio::test]
+async fn adopt_import_lets_the_import_stand_as_a_run_that_has_ended() {
+    for case in [PLAN, SENDER, REPEAT] {
+        let report = run(&subject(Some((case, "import_as_ended_run")))).await;
+        for name in NAMES {
+            passed(&report, name);
+        }
+    }
+    breaks(PLAN, "import_as_active_run", "no run but the import itself").await;
+}
+
+#[tokio::test]
 async fn adopt_import_checks_the_imported_ordinal() {
     breaks(PLAN, "forget_ordinal", "last_ordinal").await;
 }

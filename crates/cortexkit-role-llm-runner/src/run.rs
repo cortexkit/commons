@@ -183,6 +183,12 @@ pub struct RunResult {
     /// card still waiting for the person to decide.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spend_limit: Option<cortexkit_role_budget::SpendLimitReached>,
+    /// Why the run waits, paused or ended, in the shared form of
+    /// `cortexkit-causes`. Only without `error`: an error has them in its own
+    /// `detail`. Kept as sent, so that a list nobody can read never costs the
+    /// answer. [`RunResult::causes`] looks in the right place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub causes: Option<serde_json::Value>,
     /// The error of a run that ended `error`, with optional measured details.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<RunError>,
@@ -231,6 +237,7 @@ impl RunResult {
             detail: None,
             reason: None,
             spend_limit: None,
+            causes: None,
             error: None,
             final_message: None,
             structured_output: None,
@@ -238,6 +245,20 @@ impl RunResult {
             usage: None,
             directives: None,
         }
+    }
+
+    /// The run's `causes` as sent: from the error's `detail` on a run with an
+    /// error, else from beside `state`.
+    pub fn causes(&self) -> Option<&serde_json::Value> {
+        match &self.error {
+            Some(error) => error.detail.as_ref()?.get("causes"),
+            None => self.causes.as_ref(),
+        }
+    }
+
+    pub fn with_causes(mut self, causes: serde_json::Value) -> Self {
+        self.causes = Some(causes);
+        self
     }
 
     pub fn with_finish(mut self, finish: Finish) -> Self {
@@ -1220,6 +1241,30 @@ mod tests {
                     .with_cause(cause)
             );
         }
+    }
+
+    #[test]
+    fn a_runs_causes_are_read_where_the_contract_puts_them() {
+        let list = serde_json::json!([{"code": "example.waits", "group": "wait"}]);
+        let paused = RunResult::new("run-1", states::PAUSED).with_causes(list.clone());
+        let sent = serde_json::to_value(&paused).unwrap();
+        assert_eq!(sent["causes"], list);
+        assert_eq!(paused.causes(), Some(&list));
+
+        let failed: RunResult = serde_json::from_value(serde_json::json!({
+            "run_id": "run-1",
+            "state": "error",
+            "error": {
+                "class": "permanent", "message": "no", "provider_code": "provider_error",
+                "detail": {"causes": list},
+            },
+            "causes": "somewhere else",
+        }))
+        .unwrap();
+        assert_eq!(failed.causes(), Some(&list));
+
+        let plain = serde_json::to_value(RunResult::new("run-1", states::PAUSED)).unwrap();
+        assert!(plain.get("causes").is_none());
     }
 
     #[test]

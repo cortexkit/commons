@@ -2142,6 +2142,11 @@ pub struct HeadMeta {
     /// See [`LastRunError`] for the source and intentionally omitted details.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_run_error: Option<LastRunError>,
+    /// Why the run of `last_run_state` waits, paused or ended, in the shared form
+    /// of `cortexkit-causes`, with an error or without one. Kept as sent, so that
+    /// a list nobody can read never costs the head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_run_causes: Option<serde_json::Value>,
     /// On a runner declaring `rich_ui_stamp`: the stamp in force for the run
     /// `last_run_state` names, as of this head's cursor. It starts as
     /// `run_started`'s stamp and changes at each durable mid-run
@@ -2477,6 +2482,7 @@ impl HeadMeta {
             head: None,
             last_run_state: None,
             last_run_error: None,
+            last_run_causes: None,
             last_run_rich_ui: None,
             last_run_reply_method: None,
             plan_reply: None,
@@ -2551,6 +2557,11 @@ impl HeadMeta {
 
     pub fn last_run_error(&self) -> Option<&LastRunError> {
         self.last_run_error.as_ref()
+    }
+
+    pub fn with_last_run_causes(mut self, causes: serde_json::Value) -> Self {
+        self.last_run_causes = Some(causes);
+        self
     }
 
     /// Record the rich UI stamp in force for the run `last_run_state` names,
