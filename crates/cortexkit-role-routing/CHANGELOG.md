@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.24
+
+- **For routers and runners:** a `budget_hold` whose `owner` is `null`, empty or otherwise no module id makes the whole answer malformed. It was read like a hold from before owners were named and would have gone to `astrocyte`.
+
 ## 0.10.23
 
 - **For routers and runners:** a caller may be asked to wait for the spending limits only when its route names `spend-check-wait/v1` and `account-final-on-resume/v1` (§9.1). One word alone counts as none. What a route has named stays while it's open: the router doesn't drop the wait because the budget owner is away.
