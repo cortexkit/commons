@@ -1233,8 +1233,10 @@ mod sqlite_backend {
         ) -> Result<MarkedOutcome, StoreError> {
             chain.validate()?;
             let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
-            run_migrations(&mut guard, namespace, chain.migrations(), Some(chain))?;
-            chain.check(&guard, namespace)
+            let ran = run_migrations(&mut guard, namespace, chain.migrations(), Some(chain))?;
+            let mut outcome = chain.check(&guard, namespace)?;
+            outcome.migrated.applied = ran.applied;
+            Ok(outcome)
         }
     }
 
