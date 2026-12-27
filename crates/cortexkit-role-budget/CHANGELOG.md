@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.20
+
+- Contract only. **For the owner:** an extension of a hold reserves its whole new estimate, also when
+  an earlier step cost more than expected. Before, the overrun was taken from it.
+- Contract only, for `strict_placement`: a person's no that counts is answered first, and a `request_id` known
+  from something else than a placed hold of a model never covers a placement.
+
 ## 0.1.19
 
 - **For spenders:** name `open-spend-limit/v1` (`OPEN_SPEND_LIMIT_CONSUMER`) in your route's

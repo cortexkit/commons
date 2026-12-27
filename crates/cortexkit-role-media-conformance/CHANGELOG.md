@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.8
+
+- Uses `cortexkit-role-media` 0.3.8. No case changes.
+
 ## 0.3.7
 
 - Uses `cortexkit-role-media` 0.3.7.

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.8
+
+- `causes` beside `failure` in `StatusAnswer`, `WatchEvent` and `StreamFailure`
+  (`media.failure.causes`): why it failed, in the shared form of `cortexkit-causes`. Kept as sent.
+  `Failure`, the usage record and every code are unchanged.
+
 ## 0.3.7
 
 - No code change. **For the media provider:** `Describe::with_preferred(vec![])` writes

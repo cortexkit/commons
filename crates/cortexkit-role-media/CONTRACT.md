@@ -248,13 +248,22 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   or for running work restarted with jobs_survive_restart. Deadline counts from
   acceptance, including queue time; expiry fails deadline_exceeded.
 - [pinned] `media.jobs.status`: status `{job_id}` returns `{status, progress?,
-  failure?}` with open queued/running/done/failed/cancelled; progress, when
+  failure?, causes?}` with open queued/running/done/failed/cancelled; progress, when
   reported, is 0–1, failure exists exactly for failed. result `{job_id}` returns
   the kind output or output_object only for done, otherwise job_not_done
   `{status}`. Unknown/foreign ids give unknown_job. cancel `{job_id}` returns
   `{status}`, immediately cancelled or the existing terminal status. First
   terminal status wins; finishing a current unit, deadlines and restarts cannot
   change it or expose a cancelled job's result.
+- [pinned] `media.failure.causes` (added in 0.3.8): three answers may say beside `failure`
+  why it failed, in an optional `causes` in the shared form of `cortexkit-causes`: the status
+  answer (`media.jobs.status`), the `ended` event of `realtime.watch` and the failed end of a
+  stream (`media.stream.answer`). `causes` stands beside `failure`, never in it: a
+  failure's `detail` holds strings only and goes unchanged into the usage record, which
+  carries no causes. It never appears without `failure`, and it changes no code, class or
+  retry rule. The entries are the provider's own, with its module id, also where an engine
+  behind it failed; the provider may work them out when it answers, so also for an older
+  failure. A reader that doesn't know them, or can't read them, goes by `failure` as before.
 - [pinned] `media.jobs.restart`: Terminal status, result and replay survive
   restart unchanged. A running remote attempt writes failed module_restarted,
   or cancelled if already cancelled, and releases once. With
@@ -633,7 +642,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   bias_applied?}` with non-empty finals in order, segment/text/words. No-speech
   requires empty segments and the provider's speech check; absent check or no
   verified silence with empty finals fails engine_empty_result. Failures after
-  acceptance answer `{segments, failure}` with prior non-empty finals and no
+  acceptance answer `{segments, failure, causes?}` with prior non-empty finals and no
   no_speech. Per media.usage.attempt, each started remote stream writes exactly
   one record when its engine stops; refused or unstarted work writes none.
   Per media.admission.lifecycle, release each admission exactly once.
@@ -769,7 +778,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   seconds after end. Restart ends live calls; unrecorded attaches opened none.
   One principal cannot answer, refuse or end another's call.
 - [pinned] `media.realtime.watch`: `realtime.watch` `{call_id}` pushes `{type, call_id,
-  at_ms, tool?, failure?, say_id?, text?}` with open type started/tool_call/ended/say. The optional open string
+  at_ms, tool?, failure?, causes?, say_id?, text?}` with open type started/tool_call/ended/say. The optional open string
   tool is present only when type is tool_call: `ask` is a question forked to the
   head; `hand_off` is a labelled message passed to the head. Unknown tool values
   are kept. On `openai_live` the provider
@@ -975,7 +984,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   `not_observable`; `media.stream.local` is `not_observable` because the kit
   adapter has no management-op classification and no remote-computer caller.
   `media.feed.incomplete` is `not_observable`: the kit can't change what the
-  usage reader declares in the catalog.
+  usage reader declares in the catalog. `media.failure.causes` is `not_observable`: a
+  provider may leave them out, and only a person can judge whether they are true.
   `media.feed.retention` is `not_observable`: deletion waits on the
   provider's grace period or 30 days, which a kit run can't force.
   `media.front.hand_off_message`,
