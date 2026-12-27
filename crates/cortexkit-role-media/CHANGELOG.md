@@ -5,6 +5,7 @@
 - `causes` beside `failure` in `StatusAnswer`, `WatchEvent` and `StreamFailure`
   (`media.failure.causes`): why it failed, in the shared form of `cortexkit-causes`. Kept as sent.
   `Failure`, the usage record and every code are unchanged.
+- Contract: `detail.causes` may stand in every refusal, also in one whose members a rule pins exactly.
 
 ## 0.3.7
 

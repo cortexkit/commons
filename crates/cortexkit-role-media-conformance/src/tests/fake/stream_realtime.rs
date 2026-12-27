@@ -569,7 +569,7 @@ impl State {
             if self.fault("protocol_refusal_admitted") {
                 self.extra_admit(p, &id, &req, false)?;
             }
-            return Err(SubjectError::refused(json!(protocol_unsupported(
+            return Err(explained(json!(protocol_unsupported(
                 &protocol,
                 &request.model
             ))));

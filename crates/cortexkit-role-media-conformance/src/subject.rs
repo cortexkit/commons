@@ -96,7 +96,9 @@ impl Request {
 #[non_exhaustive]
 pub struct SubjectError {
     pub message: String,
-    /// The unmodified ERROR-frame body, absent for adapter/setup failures.
+    /// The ERROR-frame body, absent for adapter/setup failures. [`Self::refused`]
+    /// leaves `detail.causes` out: a provider may add it to every refusal
+    /// (`media.refusal.class`), and no case looks at it.
     pub refusal: Option<Value>,
 }
 impl SubjectError {
@@ -106,7 +108,11 @@ impl SubjectError {
             refusal: None,
         }
     }
-    pub fn refused(body: Value) -> Self {
+    /// `body` is the complete ERROR-frame body as the provider sent it.
+    pub fn refused(mut body: Value) -> Self {
+        if let Some(detail) = body.get_mut("detail").and_then(Value::as_object_mut) {
+            detail.remove("causes");
+        }
         Self {
             message: "wire refusal".into(),
             refusal: Some(body),

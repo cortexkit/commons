@@ -211,6 +211,13 @@ fn refuse(code: &str, field: Option<&str>) -> SubjectError {
     }
     SubjectError::refused(v)
 }
+/// A refusal with `detail.causes`, which may stand beside the members that a
+/// rule pins exactly.
+pub(super) fn explained(mut body: Value) -> SubjectError {
+    body["detail"]["causes"] =
+        json!([{"module":"fixture","code":"not_on_this_computer","group":"settings"}]);
+    SubjectError::refused(body)
+}
 fn failed(code: &str, class: &str) -> Value {
     json!({"code":code,"class":class,"message":"fixture failure"})
 }
@@ -237,7 +244,7 @@ impl State {
             .iter()
             .any(|e| !e.local && *model == e.model.as_str());
         if remote && self.local_only.contains(&kind) {
-            return Err(SubjectError::refused(json!(privacy_local_only())));
+            return Err(explained(json!(privacy_local_only())));
         }
         Ok(())
     }
