@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- `VerifiedKeyList::active` gives every key that may sign something new for a purpose, for a signature that doesn't name its key.
+
 ## 0.1.4
 
 - `Purpose::AccountKey` for the keys with the purpose `account-key`, which certify
