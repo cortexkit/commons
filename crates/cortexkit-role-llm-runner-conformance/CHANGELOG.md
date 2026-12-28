@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.109
+
+- The `pool_reset` cases accept a queued send that ends unsent with `routing_refused`, too. §9 keeps that name for a refusal by Routing; the cases asked for `start_refused`.
+
 ## 0.19.108
 
 - **For runners:** checks `selected_turn` proof and repeat safety, refusal without writes, and delivery on the selected model only (§9.39), using `cortexkit-role-llm-runner` 0.10.103.

@@ -265,13 +265,13 @@ async fn queued_error<S: LlmRunnerSubject>(
     mint: &Mint,
     peer: &RecordingRoutingPeer,
     detail: Value,
-) -> Result<Option<String>, String>
+) -> Result<Result<String, &'static str>, String>
 where
     S::Route: RunnerRoute,
 {
     if let Err(e) = subject.hold_next_model_step(&session.name).await {
         if e.to_string() == NO_MODEL_HOLD {
-            return Ok(None);
+            return Ok(Err("adapter cannot hold the first model step"));
         }
         return Err(format!("holding first model request: {e}"));
     }
@@ -304,17 +304,30 @@ where
     released.map_err(|e| e.to_string())?;
     for _ in 0..MAX_POLLS {
         let receipt = send_status(&session.route, &queued).await?;
-        if receipt.state == send::states::NOT_DELIVERED
-            && receipt.reason.as_deref() == Some(send::REASON_START_REFUSED)
-        {
-            return receipt
-                .run_id
-                .map(Some)
-                .ok_or_else(|| "queued refusal omitted its run_id".into());
+        if receipt.state == send::states::NOT_DELIVERED {
+            match receipt.reason.as_deref() {
+                Some(send::REASON_START_REFUSED) => {
+                    return receipt
+                        .run_id
+                        .map(Ok)
+                        .ok_or_else(|| "queued refusal omitted its run_id".into());
+                }
+                // Routing's refusal has a name of its own (§9), and its receipt needn't name
+                // a run. Without one, no record of this refusal can be looked up.
+                Some(send::REASON_ROUTING_REFUSED) => {
+                    return Ok(receipt
+                        .run_id
+                        .ok_or("the receipt of Routing's refusal names no run"));
+                }
+                _ => {}
+            }
         }
         subject.pause().await;
     }
-    Err("queued send did not end unsent with start_refused at the account limit".into())
+    Err(
+        "queued send did not end unsent with routing_refused or start_refused at the account limit"
+            .into(),
+    )
 }
 
 async fn run_id<S: LlmRunnerSubject>(
@@ -515,7 +528,7 @@ where
     let session = case.open(name, script()).await?;
     let peer = peer_for(case.subject, &session.name, method).await?;
     if name == "pool_reset_queued_unsent" {
-        let Some(run) = queued_error(
+        let run = match queued_error(
             case.subject,
             &session,
             case.mint,
@@ -523,10 +536,9 @@ where
             routing_detail(recheck, Some(&display)),
         )
         .await?
-        else {
-            return Ok(Ending::Inapplicable(
-                "adapter cannot hold the first model step".into(),
-            ));
+        {
+            Ok(run) => run,
+            Err(why) => return Ok(Ending::Inapplicable(why.into())),
         };
         terminal_records(&session.route, &run, &display, None, false).await?;
         return Ok(Ending::Passed);
@@ -628,7 +640,7 @@ where
     };
     let peer = peer_for(subject, &name, method).await?;
     let display = snapshot(now_ms() + 300_000);
-    let Some(run) = queued_error(
+    let run = match queued_error(
         subject,
         &session,
         mint,
@@ -636,10 +648,9 @@ where
         routing_detail(now_ms() + 120_000, Some(&display)),
     )
     .await?
-    else {
-        return Ok(Ending::Inapplicable(
-            "adapter cannot hold the first model step".into(),
-        ));
+    {
+        Ok(run) => run,
+        Err(why) => return Ok(Ending::Inapplicable(why.into())),
     };
     terminal_records(&session.route, &run, &display, None, false).await?;
     drop(session);
