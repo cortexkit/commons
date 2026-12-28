@@ -49,13 +49,13 @@ mod workload;
 /// directory, so a new file cannot land without a test reading it.
 const FILES: &[&str] = &[
     "account-spend-limit.json",
+    "attempt-sign-in.json",
     "consumer-declarations.json",
     "consumer-descriptions.json",
     "consumer-titles.json",
     "consumers-and-placement.json",
     "open-sets.json",
     "pool-reset.json",
-    "attempt-sign-in.json",
     "refusals.json",
     "reply-envelope.json",
     "role-describe.json",
