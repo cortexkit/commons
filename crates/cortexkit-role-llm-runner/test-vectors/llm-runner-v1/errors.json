@@ -137,6 +137,14 @@
       }
     },
     {
+      "code": "replaced_send_unproven",
+      "retryable": false
+    },
+    {
+      "code": "selection_changed",
+      "retryable": false
+    },
+    {
       "code": "unknown_send",
       "retryable": false
     },

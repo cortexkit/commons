@@ -167,6 +167,10 @@ pub const FILES: &[(&str, &str)] = &[
     ("consumer-titles.json", CONSUMER_TITLES_JSON),
     ("consumers-and-placement.json", CONSUMERS_AND_PLACEMENT_JSON),
     ("open-sets.json", OPEN_SETS_JSON),
+    (
+        "pool-reset.json",
+        include_str!("../test-vectors/routing-v1/pool-reset.json"),
+    ),
     ("refusals.json", REFUSALS_JSON),
     ("reply-envelope.json", REPLY_ENVELOPE_JSON),
     ("role-describe.json", ROLE_DESCRIBE_JSON),

@@ -211,6 +211,13 @@ pub struct ContinueHold {
     pub until_ms: Option<u64>,
     pub routing_code: String,
     pub detail: Value,
+    /// Display information for a quota or reserve hold, not a wake time.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::pool_reset::deserialize_optional"
+    )]
+    pub pool_reset: Option<crate::pool_reset::PoolReset>,
 }
 
 impl ContinueHold {
@@ -219,7 +226,13 @@ impl ContinueHold {
             until_ms: None,
             routing_code: routing_code.into(),
             detail,
+            pool_reset: None,
         }
+    }
+
+    pub fn with_pool_reset(mut self, pool_reset: crate::pool_reset::PoolReset) -> Self {
+        self.pool_reset = Some(pool_reset);
+        self
     }
 
     pub fn with_until_ms(mut self, until_ms: u64) -> Self {

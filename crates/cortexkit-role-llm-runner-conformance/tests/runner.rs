@@ -2168,6 +2168,13 @@ fn assert_passed(report: &FakeReport, case: &str) {
     {
         return;
     }
+    if case.starts_with("selected_turn_")
+        && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
+            if reason == "runner does not declare selected_turn"
+                || (reason.starts_with("missing groups:") && reason.contains("selected_turn")))
+    {
+        return;
+    }
     if BLOCK_ORDER_CASES.contains(&case)
         && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
             if reason == "block_order is not declared")

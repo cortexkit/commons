@@ -14,6 +14,16 @@ const fn check(name: &'static str, checks: &'static str) -> CheckSpec {
 
 /// Every check, in the order the kit runs them.
 pub const CHECKS: &[CheckSpec] = &[
+    check("pool_reset_distinct_accounts", "two sign-ins to one account count once"),
+    check("pool_reset_working_sign_ins", "an account with no usable sign-in is not counted"),
+    check("pool_reset_earliest_account", "a continuation hold names the first known account, not the failed account"),
+    check("pool_reset_last_window", "the last blocking window determines when an account can serve"),
+    check("pool_reset_provider_time_only", "retry times and times without provenance do not end a blocking window"),
+    check("pool_reset_time_needs_window", "a reset time comes with its window"),
+    check("pool_reset_unknown_count", "an unknown eligible count omits the snapshot"),
+    check("pool_reset_quota_only", "a concurrency refusal has no quota snapshot"),
+    check("pool_reset_refusal_keeps_recheck", "the display time does not change reset_at_ms"),
+    check("pool_reset_hold_keeps_recheck", "the display time does not change until_ms"),
     check("select_search_advertisement", "select_search: requires select_kind/select_media and advertises search before accepting it"),
     check("select_search_declarations", "select_search: search-provider slots are atomic and nonce verified"),
     check("select_search_nonce", "select_search: only nonce-verified search-provider slots supply routes"),

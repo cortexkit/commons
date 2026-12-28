@@ -429,6 +429,13 @@ pub struct RunError {
     /// time left. See [`limit_windows`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit_window: Option<String>,
+    /// Routing's display snapshot, independent of this account's timing.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::pool_reset::deserialize_optional"
+    )]
+    pub pool_reset: Option<crate::pool_reset::PoolReset>,
 }
 
 /// Known `limit_window` values. The member is an open string: a reader keeps
@@ -466,7 +473,12 @@ impl RunError {
             cause: None,
             detail: None,
             limit_window: None,
+            pool_reset: None,
         }
+    }
+    pub fn with_pool_reset(mut self, pool_reset: crate::pool_reset::PoolReset) -> Self {
+        self.pool_reset = Some(pool_reset);
+        self
     }
     pub fn with_limit_window(mut self, window: impl Into<String>) -> Self {
         self.limit_window = Some(window.into());

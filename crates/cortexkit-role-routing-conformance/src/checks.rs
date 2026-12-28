@@ -19,6 +19,7 @@ mod observe_success;
 mod pin_origin;
 mod placement;
 mod pool_block;
+mod pool_reset;
 mod select_engine;
 mod select_media;
 mod select_search;
@@ -261,6 +262,9 @@ impl<'a, S: RoutingSubject> Suite<'a, S> {
     /// Run the check named `name` from a fresh provider.
     pub async fn run(&self, name: &str) -> Result<Ending, String> {
         self.fresh().await?;
+        if name.starts_with("pool_reset_") {
+            return self.pool_reset_check(name).await;
+        }
         if name.starts_with("spend_check_") || name.starts_with("spending_unsettled_") {
             return self.spend_check(name).await;
         }

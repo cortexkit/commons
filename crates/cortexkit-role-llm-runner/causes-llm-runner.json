@@ -576,6 +576,11 @@
       ]
     },
     {
+      "code": "replaced_send_unproven",
+      "group": "other",
+      "about": "It isn't known whether the earlier message arrived. Nothing sends it again by itself."
+    },
+    {
       "code": "restarting",
       "group": "wait",
       "about": "CortexKit restarts, and the answer goes on by itself afterwards."
@@ -584,6 +589,11 @@
       "code": "runner_fault",
       "group": "defect",
       "about": "The runner failed inside."
+    },
+    {
+      "code": "selection_changed",
+      "group": "input",
+      "about": "The model chosen for this chat has changed. The message wasn't sent."
     },
     {
       "code": "sign_in_ended",

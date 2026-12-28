@@ -1652,6 +1652,8 @@ pub const REASON_SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
 pub const REASON_SPEND_CHECK_UNAVAILABLE: &str = crate::errors::SPEND_CHECK_UNAVAILABLE;
 /// Earlier spending couldn't be checked before the send's deadline.
 pub const REASON_SPENDING_UNSETTLED: &str = crate::errors::SPENDING_UNSETTLED;
+/// A selected turn's model no longer matched the session's choice when due.
+pub const REASON_SELECTION_CHANGED: &str = crate::errors::SELECTION_CHANGED;
 /// A handed prompt was provably never used and can no longer run. The send's
 /// own run took no model step, and the runner's record of every request proves
 /// none carried the words, including in other runs. Withdrawal was acknowledged,

@@ -84,6 +84,9 @@ sample and check these rules.
 strict request refusals and the request-id reuse refusal. The `send_promote`
 wire tests round-trip these samples; promotion never adds a send state.
 
+`selected-turn.json` pins the replacement send, its refusals, and its
+`not_delivered` and `not_promoted` replies.
+
 `call-input-receipt.json` pins strict requests and replies for §9.30,
 including an opaque send identifier and malformed bodies. The synthetic
 `seen` reply checks its wire shape, not the runner's evidence of model input.

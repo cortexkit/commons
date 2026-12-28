@@ -186,10 +186,16 @@ pub const NOTICE_YIELD_JSON: &str = include_str!("../test-vectors/llm-runner-v1/
 pub const STOP_ALL_JSON: &str = include_str!("../test-vectors/llm-runner-v1/stop-all.json");
 /// Atomic queued-send promotion requests and all four decisions.
 pub const SEND_PROMOTE_JSON: &str = include_str!("../test-vectors/llm-runner-v1/send-promote.json");
+pub const SELECTED_TURN_JSON: &str =
+    include_str!("../test-vectors/llm-runner-v1/selected-turn.json");
 
 /// Every vector file as `(file name, contents)`, in the order
 /// [`SHA256SUMS`] lists them.
 pub const FILES: &[(&str, &str)] = &[
+    (
+        "pool-reset.json",
+        include_str!("../test-vectors/llm-runner-v1/pool-reset.json"),
+    ),
     (
         "wait-for-account.json",
         include_str!("../test-vectors/llm-runner-v1/wait-for-account.json"),
@@ -249,6 +255,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("restart-survival.json", RESTART_SURVIVAL_JSON),
     ("stop-all.json", STOP_ALL_JSON),
     ("send-promote.json", SEND_PROMOTE_JSON),
+    ("selected-turn.json", SELECTED_TURN_JSON),
     (
         "call-input-receipt.json",
         include_str!("../test-vectors/llm-runner-v1/call-input-receipt.json"),

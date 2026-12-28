@@ -545,6 +545,18 @@ pub trait RoutingSubject: Send + Sync {
         Err("account blocks are not supported by this subject".into())
     }
 
+    /// Install the sign-ins, quota evidence and capacity facts through the
+    /// router's ordinary inputs, preserving the original continuation admission.
+    /// Report the recheck time the router would use without display information;
+    /// do not intercept or construct the `route.account_for` answer here.
+    /// Return `None` when the adapter cannot arrange the given facts.
+    async fn prepare_pool_reset(
+        &self,
+        _fixture: &crate::PoolResetFixture,
+    ) -> Result<Option<crate::PoolResetBaseline>, String> {
+        Ok(None)
+    }
+
     /// Test seam for `account_observe_success` only: install a block of `kind`
     /// at `recorded_at_ms`, and make this account and credential the next
     /// `account_for` admission's retest, preserving admissions. Quota blocks

@@ -95,6 +95,9 @@ where
 {
     let passed = |result: Check| result.map(|()| Ending::Passed);
     match name {
+        name if name.starts_with("pool_reset_") => {
+            Box::pin(async move { crate::pool_reset::run(case, name).await })
+        }
         name if name.starts_with("tool_routes_") => {
             Box::pin(async move { crate::tool_routes::run(case, name).await })
         }
@@ -273,6 +276,9 @@ where
         }),
         name if name.starts_with("mid_run_model_") => {
             Box::pin(async move { crate::mid_run_model::run(case, name).await })
+        }
+        name if name.starts_with("selected_turn_") => {
+            Box::pin(async move { crate::selected_turn::run(case, name).await })
         }
         name if name.starts_with("retract_own_send_") => Box::pin(async move {
             {

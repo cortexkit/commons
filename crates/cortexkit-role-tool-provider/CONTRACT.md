@@ -2127,6 +2127,26 @@ update, is the call's answer, correlated by `(carrier, call_key)`.
   back from the archive.
   - `call_key`, `owner` and `ref` have to be those of the call, and
     `scope_epoch` the recorded one.
+  - A call that an older version sent may have no epoch of its own on record,
+    only the one that the session or the run began with. For such a call, an
+    entry's `scope_epoch` may be any from that one up to the latest one that is
+    confirmed for the same scope, both included. Confirmed means: a route that
+    the consumer itself opened on this scope carries it, or the service's
+    `scope.describe` says `live` with it. When the session knows its flow, run
+    and agent, the stamp has to name the same ones. `ended` confirms nothing: it
+    has no stamp, and a scope's name can come back for something else. Neither
+    does a number that only the entry names. While neither is to be had, the consumer
+    leaves the entry unacked. When the service says that the scope isn't there
+    although its owner has synced, or that nobody owns it any longer, nothing can
+    confirm the number any more, and the next rule counts.
+  - An entry that names a waiting call of the same provider and program, but not
+    its chat (`owner`, `ref` or `scope_epoch`), ends the wait as
+    `outcome_unknown`: the command may have run. Its content is shown to neither
+    the person nor the model, and the command isn't sent again. This holds for a
+    terminal entry only. A `held` entry ends no wait, and a call that has ended
+    stays as it is. A call that was handed back early (§4.6) and still owes the
+    model its final notice counts as waiting: its interim result stays, and the
+    notice says `outcome_unknown`.
   - An entry whose `call_key` no waiting call has is recorded and acked as
     before.
 - Ack: `late_results.ack {through: cursor}` (`AckRequest`), per custodian,

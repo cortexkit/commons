@@ -1912,6 +1912,44 @@ bought for a ChatGPT plan, extra usage on a Claude plan. (Added in 0.10.15.)
 - [pinned] A runner that doesn't know the member ignores it and counts such work as the plan's,
   as before.
 
+### 9.1.4 `pool_reset`: when the first of several accounts can go on
+
+A chat shows a person when its account's limit ends. With several accounts that is the wrong
+time: another one may be free days earlier. The router knows them all, so it says so, for a
+person to read. Nobody plans a retry by it.
+
+- [pinned] `pool_reset` is `{accounts, resets_at_ms?, limit_window?}` (added in 0.10.25). It
+  may stand in two places of a `route.account_for` answer, in every mode:
+  1. in the `detail` of a refusal, when that is a quota refusal (§5.3) or one for an account's
+     reserve;
+  2. beside `until_ms` in a continuation's `hold` (§9.1.1) for one of these two causes. The
+     hold's own `detail` stays as it is.
+  It needs no group: a reader that doesn't know it ignores it. No other answer carries it.
+- [pinned] `accounts` is the number of different accounts, at least 1, that could serve this same
+  request if none of them were at a limit: after its candidates, payer, method, service tier, model
+  and failover rules, and with the account that has just reached its limit. Two sign-ins to one
+  account count once. A pin leaves one. An account whose sign-in or payment doesn't work isn't
+  counted. When the router isn't sure of the number, it leaves out the whole object: a guessed 1
+  would let an app name the wrong date.
+- [pinned] `resets_at_ms` and `limit_window` stand together or not at all. For each of these
+  accounts the router takes the last reset among the windows that block it now, a reserve's window
+  included, and then the earliest account. It uses only resets that the provider stated (§9.2:
+  `header` or `body`), never a retry time, a probe, a cooldown or a time worked out from the
+  percentage used. An account with a blocking window whose reset isn't known is left out of the
+  comparison, so the time is the earliest one that is known. `limit_window` is the winner's
+  window, spelled as in §9.3, and open.
+- [pinned] It is a snapshot from the moment of the answer, made from what the router has in memory
+  for this decision: no added request and no added read. It changes neither the choice of an account
+  nor `reset_at_ms`, `retry_after` or `until_ms`, and nothing is decided by it.
+- [pinned] What an app shows (`llm-runner/v1` §6.8 says where it reads it):
+
+  | `pool_reset` | The app shows |
+  |---|---|
+  | with a time | this time |
+  | `accounts` above 1, no time | no date, and never the failed account's |
+  | `accounts` 1, no time | the failed account's own reset, if there is one |
+  | absent (older parts) | the failed account's own reset, worded as that account's |
+
 ### 9.2 `route.account_observe`
 
 What a runner saw on an account, so the provider's headroom stays current.
@@ -2256,8 +2294,8 @@ place under a concurrency cap, a budget hold. This operation takes them back
 | `auth_required` | `route.account_for` (§9.1) | `{}`; `{cause: "login_condition", reasons, credential_ids}` when a condition of the login itself stands in the way; `{cause: "keys_withheld", categories}` (added in 0.10.12) when the vault doesn't let routing list a group of keys that the work could use (§11.5) | no |
 | `account_hold` | `route.account_for` (§9.1) | `{until_ms, reason?}`; fork parent unavailable: `reason: "fork_parent_account_unavailable"` | yes, by `until_ms` |
 | `account_quota_unknown` | `route.account_for` (§9.1) | `{}` | no |
-| `account_pool_exhausted` | `route.account_for` (§9.1) | `{reset_at_ms?}` | when `reset_at_ms` is present; quota rechecks follow §5.3 |
-| `account_pool_reserve_limited` | `route.account_for` (§9.1) | `{}` | no |
+| `account_pool_exhausted` | `route.account_for` (§9.1) | `{reset_at_ms?, retry_after_s?}`; the time comes first when both are there | when `reset_at_ms` is present; quota rechecks follow §5.3 |
+| `account_pool_reserve_limited` | `route.account_for` (§9.1) | `{reset_at_ms?, retry_after_s?}`: hints when to ask again, not when the reserve is free; the time comes first when both are there | no |
 | `account_selection_disabled` | `route.account_for` (§9.1) | `{}` | no (module-wide; use your own credential) |
 | `account_selection_unavailable` | `route.account_for` (§9.1), `route.account_observe` (§9.2) | `{retry_after_s?}`: seconds, only a hint | no (transient) |
 | `account_unservable` | `route.account_for` (§9.1, including continuation) | `{reason, offered_credential_ids?, eligible_credential_ids?, offered_credential_count?, eligible_credential_count?}` | no (permanent; no sign-in pause) |
