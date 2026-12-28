@@ -9514,6 +9514,17 @@ that is long over. Such a sender says so with the send.
   budget owner under `budget/v1`. The run never pauses for `spend_limit`. Where
   one of the two can't be asked that way because it is older, a card can still
   be filed; the runner ends the run all the same.
+- [pinned] **Not knowing isn't knowing that it's older.** A runner that hasn't
+  got the other side's declaration yet, for example because `role.describe`
+  hasn't answered, asks for it again before the first question of such a run,
+  or uses the one that it has kept from the same connection. It never sends the
+  question without `card` in the meantime. No declaration at all counts as
+  routing that does not answer (§12.1), or as a budget owner that doesn't.
+- [pinned] **When the run changes its account.** A continuation (routing §9.1.1)
+  carries `card: "never"`, too. Routing reads it there only if it declares
+  `account_continue_billing` beside `account_for_card`; `account_for_card` alone
+  covers the first question. A run on a pay-per-use key doesn't ask an older
+  router for a continuation. One on a subscription may.
 - [pinned] **A limit before the first model step.** If the runner knows it when
   it answers the send, it refuses the send with `spend_limit_reached` and the
   `detail` of `budget/v1`, and stores nothing. If the send was accepted and
@@ -11630,13 +11641,16 @@ every reader holds work for wait codes and retries them forever.
 
 - [pinned] **A key without credit.** A pay-per-use key can run out in the
   middle of a run. Under a router that declares `account_continue_billing`, a
-  runner that chooses accounts per model request moves the run to another key of
-  the same provider and model (routing §9.1.1), and only the refused request is
-  sent again. It does so only when the provider's refusal is exact and came
+  runner that takes its accounts from routing, for each run or for each model
+  request, moves the run to another key of the same provider and model (routing
+  §9.1.1), and only the refused request is sent again. It does so only when the provider's refusal is exact and came
   before any output, never when the outcome of a request is unknown, and never
   for a run whose account the person or the caller fixed. A session whose steps
   were signed by the first key keeps them as after any other change of the
-  account. The chat gets the ordinary note of an account change, no question.
+  account. The chat gets the ordinary note of an account change. The change
+  itself asks nobody; a spending limit on the new key works as for any request:
+  the run pauses with a card, or ends with `spend_limit_reached` under
+  `on_spend_limit: "refuse"` (§9.33).
 
 The `no_route` capacity reason is the one reason-specific exception to the
 outer routing-code mapping: other `no_route` reasons retain the existing

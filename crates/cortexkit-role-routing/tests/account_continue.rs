@@ -1,10 +1,12 @@
 use cortexkit_role_routing::{
-    account::parse_account_for_request,
+    account::{parse_account_for_request, AccountCard},
     account_continue::{
         parse_continue_request, ContinueAnswer, ContinueHold, ContinueOffer, ContinueRefusal,
         ContinueRequest, ExhaustedAccount, BILLING_EXHAUSTED, SIGNED_OUT,
     },
-    capabilities::{ACCOUNT_CONTINUE, ACCOUNT_CONTINUE_BILLING, ACCOUNT_CONTINUE_SIGNED_OUT},
+    capabilities::{
+        ACCOUNT_CONTINUE, ACCOUNT_CONTINUE_BILLING, ACCOUNT_CONTINUE_SIGNED_OUT, ACCOUNT_FOR_CARD,
+    },
     describe::RoleDescribe,
     errors::WAITING_FOR_SAVED_RESET,
 };
@@ -79,6 +81,23 @@ fn a_reason_requires_absent_usage_evidence() {
             "exhausted.observed_at_ms"
         );
     }
+}
+
+#[test]
+fn a_card_word_needs_both_groups_and_is_no_new_question() {
+    let asked = request().with_card(AccountCard::Never);
+    let params = serde_json::to_value(&asked).unwrap();
+    assert_eq!(params["card"], "never");
+    let both = describe()
+        .with_capability(ACCOUNT_CONTINUE_BILLING)
+        .with_capability(ACCOUNT_FOR_CARD);
+    assert_eq!(parse_continue_request(&params, &both).unwrap(), asked);
+    for one in [ACCOUNT_CONTINUE_BILLING, ACCOUNT_FOR_CARD] {
+        let refusal =
+            parse_continue_request(&params, &describe().with_capability(one)).unwrap_err();
+        assert_eq!(refusal.detail["field"], "card");
+    }
+    assert!(asked.same_question(&request()));
 }
 
 /// A subscription's spending wall isn't an empty key, whatever the router declares.

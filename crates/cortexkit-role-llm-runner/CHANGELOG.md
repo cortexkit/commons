@@ -4,6 +4,9 @@
 
 - **For runners that choose accounts per model request:** when a pay-per-use key has no credit left, ask routing for
   another key of the same provider before ending the run with `billing_exhausted` (§12.1, routing §9.1.1). Text only.
+- **For turns that end at a spending limit** (§9.33): a runner that doesn't know yet whether routing reads
+  `card: "never"` asks first, and it says it again when the run changes its account. Without that, a summary or a
+  nightly task could still file a card. Text only.
 
 ## 0.10.104
 

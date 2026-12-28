@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::{
-    account::{ADMISSION_ID_MAX_CHARS, CONVERSATION_KEY_MAX_CHARS},
+    account::{parse_card, AccountCard, ADMISSION_ID_MAX_CHARS, CONVERSATION_KEY_MAX_CHARS},
     capabilities,
     describe::RoleDescribe,
     errors::{Refusal, RefusalCode, WAITING_FOR, WAITING_FOR_SAVED_RESET},
@@ -105,6 +105,10 @@ pub struct ContinueRequest {
     pub previous_decision_id: String,
     pub exhausted: ExhaustedAccount,
     pub selection_id: String,
+    /// `never` when nobody waits at a spending limit. Send only to a router declaring
+    /// `account_for_card` and `account_continue_billing`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card: Option<AccountCard>,
     /// On a repeated selection, echo the first `spending_unsettled` refusal's choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<crate::errors::SpendingChoice>,
@@ -128,6 +132,7 @@ impl ContinueRequest {
             previous_decision_id: previous_decision_id.into(),
             exhausted,
             selection_id: selection_id.into(),
+            card: None,
             choice: None,
         }
     }
@@ -137,7 +142,7 @@ impl ContinueRequest {
     /// a changed question is `invalid_request` naming `selection_id` and must
     /// not replace the first answer.
     pub fn same_question(&self, other: &Self) -> bool {
-        // A choice constrains a new grant but cannot change a recorded answer.
+        // A choice or a card word concerns a new grant but cannot change a recorded answer.
         self.head_turn == other.head_turn
             && self.run_id == other.run_id
             && self.admission_id == other.admission_id
@@ -149,6 +154,12 @@ impl ContinueRequest {
     /// Set whether the owner's daemon-stamped session scope is a head scope.
     pub fn with_head_turn(mut self, head_turn: bool) -> Self {
         self.head_turn = head_turn;
+        self
+    }
+
+    /// Say that a spending limit must not file a card for this run.
+    pub fn with_card(mut self, card: AccountCard) -> Self {
+        self.card = Some(card);
         self
     }
 
@@ -361,7 +372,12 @@ pub fn parse_continue_request_with_consumers(
         }
         refusal
     })?;
+    let card = parse_card(&members, &describe.capabilities)?;
+    if card.is_some() && !describe.serves(capabilities::ACCOUNT_CONTINUE_BILLING) {
+        return Err(members.refuse("card", "account_continue_billing is not declared"));
+    }
     Ok(ContinueRequest {
+        card,
         head_turn: crate::account::parse_head_turn(&members, &describe.capabilities)?,
         mode,
         run_id: members.text("run_id", None)?,

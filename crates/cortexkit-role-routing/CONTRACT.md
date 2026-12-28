@@ -1679,9 +1679,17 @@ The answer (`account::AccountForAnswer`):
   `until_ms` it pauses the run, as `spend_limit` for `spend_limit_reached` and
   as `account_limit` otherwise, and asks again then. With any other `hold`, and
   with `refuse`, the run ends with the provider's `billing_exhausted`, as it
-  does under a router without this capability.
+  does under a router without this capability. The switch itself asks nobody;
+  the spending check of the new key may, as for any request.
+- [pinned] `card` (optional, `"never"`) counts here as in §9.1, for every reason
+  to continue. A runner sends it for a run that doesn't wait at a spending limit
+  (llm-runner §9.33), and only to a router declaring `account_for_card` and
+  `account_continue_billing`; another one refuses it by name. The router then
+  answers a limit without a card, and the runner ends the run with
+  `spend_limit_reached` instead of pausing it. `card` isn't part of the question
+  that a `selection_id` stands for.
 - [pinned] The request is `{mode: "continue", run_id, admission_id,
-  conversation_key, previous_decision_id, exhausted, selection_id}`.
+  conversation_key, previous_decision_id, exhausted, selection_id, card?}`.
   `admission_id` always stays the original admission, not a new one.
   A lapsed lease does not prevent continuation.
   `previous_decision_id` names the decision the run is currently using:
@@ -1732,9 +1740,13 @@ The answer (`account::AccountForAnswer`):
   with cannot bar a working sign-in. The run that reported it is never
   offered that credential again.
   `billing_exhausted` belongs to the credential and has no time: outside this
-  run the credential is blocked as §9.3 says for `credential_refused`. This run
-  is never offered it again, nor any other credential that was refused to it
-  before, also not after somebody added credit.
+  run the credential is blocked as §9.3 says for `credential_refused`. No
+  continuation of this run offers it again, nor any other credential that was
+  refused to the run before, also not after somebody added credit, after a
+  restart of either side, or under a later admission with the same `run_id`,
+  for example after a change of the model in the middle of a turn. That later
+  admission itself follows the ordinary rules: it may name such a credential
+  once the router knows that it has credit again.
   This record is only for quota exhaustion, the definite sign-in signals and the
   proof of an empty key above, not arbitrary observations: a `credit` wall
   (§9.3) still does not trigger continuation.
@@ -1790,8 +1802,12 @@ The answer (`account::AccountForAnswer`):
   pin, never another service tier. A key whose balance was read as empty isn't
   offered. One without a reading may be, after those with credit; a missing
   reading is never reported as credit. The spending check above is asked for the
-  new key before the offer, also when the runner repeats a question whose answer
-  it lost.
+  new key before the offer is stored. A stored offer is repeated unchanged, as for
+  any `selection_id`; a question that got no stored answer is checked again, for
+  the key that would be offered now. When the budget owner can't check the new
+  key at all, for example because it is too old, the answer is a `hold` without
+  `until_ms`, and the run ends. When it only doesn't answer, the rules for an
+  unanswered check hold.
 - [pinned] An `offer` authorizes switching only this run to that credential
   and account pair. It always has the same provider, auth method, model and
   owner scope and harness as the previous decision, including when that is
