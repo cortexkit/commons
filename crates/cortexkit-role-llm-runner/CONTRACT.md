@@ -7460,6 +7460,13 @@ its host's file storage, not a second copy of the host's media store.
 - [pinned] A committed upload no send names is kept at least 3,600 seconds
   after commit, then may be deleted. Once a send names it, it lives as long
   as the session history referencing it, across runner restarts included.
+  This counts for the ID as well as for the bytes, and for every send that the
+  runner still keeps, delivered or not: one that waits in the queue, one that
+  was refused after it was accepted, and one that ended without delivery. As
+  long as one of them is kept, `session.upload_status` answers `committed` with
+  the full size, and a later send of the same session may name the ID again. The runner
+  may keep the bytes once, wherever they lie. An ID that only another session
+  named, and one that never existed, stay `gone`.
 - [pinned] `session.send` adds optional `content: [{type: "upload",
   upload_id}, ...]` (`attachments::ContentPart`), in order, after the
   existing prompt text. Absent `content` is omitted and prompt-only sends
@@ -9944,6 +9951,16 @@ and the project that pay from the Fonso's own scope, and the module can't name o
   was sent before are still taken in.
 - [pinned] The module goes on in a **new session** under a new scope `ref`. It may send there again
   what is proved not sent, with new IDs. It doesn't send again what may have been sent.
+- [pinned] **Reading after the link to the payer has ended.** The service opens no route under such a
+  scope any more, not even to read. The module that owned the scope can still open a route that
+  names the session (harness and session) but no scope. On it the runner answers `run.result`,
+  `session.send_status` and `session.release`, and refuses everything else as for a stranger. Only
+  the owner under whose scope the session was opened may ask, compared by the principal that the
+  service attests; not the owner of its parent, an earlier sender or a reader named in a plan.
+  Every guard that a method has otherwise stays, for example who may release a session. No
+  parameter is new, and nothing on this route can cost anything.
+  A module that can't read a result this way keeps the IDs, treats the run as one that may have been
+  sent, and doesn't pay for the same work again because the answer is missing.
 - [pinned] **The Fonso's scope isn't known yet.** After a restart of the service, opening a route can
   be refused `scope_parent_pending`, which is retryable. The run waits up to 60 seconds, counted like
   the wait of `scope_end_wait` (§9), and doesn't use its account, its hold or an older route

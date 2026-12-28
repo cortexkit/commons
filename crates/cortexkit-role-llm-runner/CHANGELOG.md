@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.106
+
+- **For runners that take uploads:** an upload's ID lives as long as a send that names it, also when that send was
+  refused or never delivered (§9.12). An app can then send the same message again without uploading its files again.
+  Text only.
+- **For runners with `billing_owner`, and for modules that open billed side chats:** when the link to the payer has
+  ended, the chat's owner can still read a result and a receipt and close the chat, over a route without a scope
+  (§9.40). Text only.
+
 ## 0.10.105
 
 - **For runners that choose accounts per model request:** when a pay-per-use key has no credit left, ask routing for
