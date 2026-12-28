@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.102
+
+- **For runners with `mid_run_model`:** send `run_status` when a choice of a model for a running turn is accepted, changed or
+  taken back (§9.3.4). Without it, another device saw the waiting choice only with its next read. Text only.
+
 ## 0.10.101
 
 - **For runners:** declare `mid_run_model` on sessions that can take another model between steps (§9.3.4). Check the refresh's moment and basis, and use the accepted moment in the reply. The costs read leaves the choice of when to switch with the person.

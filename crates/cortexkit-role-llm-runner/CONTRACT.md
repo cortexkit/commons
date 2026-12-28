@@ -5454,6 +5454,10 @@ So the runner says what each would cost, and the person says which.
   `model_change_failed {run_id, model, causes}`, `model` in the form of `plan.model`. The first comes
   after the durable record of the change and before any frame of the new model's answer.
   Both stand on the durable control lane, so a reader that reconnects gets them again, in their place among the run's other events. They tell a reader to look at `session.head`; a repeated one changes nothing.
+- [pinned] **While the choice waits.** That a choice was accepted, changed or taken back while a run runs is a
+  change of the run's live state: the runner sends the display event `run_status` for it, with the run's `awaits` as
+  always. It stands in no record and has no cursor. A reader reads `session.head` again on it and on the two events above,
+  so every open device shows the waiting model at once.
 - [pinned] **Where the change stands in the chat.** On a session with this capability each assistant
   row names the model that wrote it (`model`, §4.7), so its place is before the first assistant row that names another
   model than the assistant row before it. There is no record of its own: a page of a hundred turns shows its
