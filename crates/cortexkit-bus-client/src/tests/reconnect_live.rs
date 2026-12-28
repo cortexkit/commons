@@ -197,9 +197,19 @@ async fn event_reader_pending_tracks_unread_and_unacknowledged() {
     assert!(reader.pending().await.unwrap().is_drained());
 
     publish(&names, &context, "pending-event").await;
-    let pending = reader.pending().await.unwrap();
+    // The server confirms a publish before every consumer has counted it.
+    let pending = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let pending = reader.pending().await.unwrap();
+            if !pending.is_drained() {
+                break pending;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the reader's consumer counts the published event");
     assert_eq!((pending.unread, pending.unacknowledged), (1, 0));
-    assert!(!pending.is_drained());
 
     let message = delivery(&mut reader).await;
     let pending = reader.pending().await.unwrap();
