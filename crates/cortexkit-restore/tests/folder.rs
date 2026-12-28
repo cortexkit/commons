@@ -7,6 +7,7 @@ use cortexkit_restore::folder::{
     DOCUMENT_NAME, FORMAT, MAX_DOCUMENT_BYTES, MAX_ENTRIES, PROGRESS_NAME, REFUSED_NAME,
     RESTORED_NAME,
 };
+use cortexkit_restore::plan::{LostComputer, Plan};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -958,5 +959,49 @@ fn a_destination_is_named_completely_or_not_at_all() {
         (None, None),
     ] {
         assert_eq!(entry(to, to_is).destination(), None, "{to:?} {to_is:?}");
+    }
+}
+
+#[test]
+fn a_folder_has_to_be_from_the_computer_that_the_plan_names() {
+    let folder = |this_computer: bool, machine_id: Option<&str>| {
+        let mut document = json!({
+            "format": "engram-restore/v1", "module": "demo",
+            "this_computer": this_computer, "entries": [],
+        });
+        if let Some(id) = machine_id {
+            document["computer"] = json!({ "machine_id": id, "name": "Study" });
+        }
+        Handoff::from_value(document, "demo").unwrap()
+    };
+    let plan = |this_computer: bool, machine_id: Option<&str>| {
+        let mut plan = Plan::default();
+        plan.this_computer = this_computer;
+        plan.lost = machine_id.map(|id| LostComputer {
+            machine_id: id.to_owned(),
+            ..LostComputer::default()
+        });
+        plan
+    };
+    // Whether both say "this computer", the folder's id, the plan's id, and the answer.
+    for (words, folder_id, plan_id, agrees) in [
+        ((false, false), Some("old"), Some("old"), true),
+        ((false, false), None, None, true),
+        ((false, false), Some("other"), Some("old"), false),
+        ((false, false), Some("old"), None, false),
+        ((false, false), None, Some("old"), false),
+        ((true, true), Some("here"), None, true),
+        // This computer stands in the account a second time.
+        ((true, true), Some("here"), Some("old"), true),
+        ((true, false), Some("old"), Some("old"), false),
+        ((false, true), Some("old"), Some("old"), false),
+        ((true, false), None, None, false),
+    ] {
+        let answer = folder(words.0, folder_id).check_source(&plan(words.1, plan_id));
+        let case = format!("{words:?} {folder_id:?} {plan_id:?}");
+        assert_eq!(answer.is_ok(), agrees, "{case}");
+        if let Err(error) = answer {
+            assert_eq!(error.code(), codes::FOLDER_UNREADABLE, "{case}");
+        }
     }
 }

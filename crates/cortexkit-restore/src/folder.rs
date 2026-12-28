@@ -14,6 +14,7 @@ use crate::answer::{
     codes, progress_json_bytes, valid_code, AnswerError, ProgressLine, ProgressStatus,
 };
 use crate::path_rule::check_relative_path;
+use crate::plan::Plan;
 use crate::{hex_lower, is_lower_hex_64, sha256_hex, What};
 
 pub const FORMAT: &str = "engram-restore/v1";
@@ -379,6 +380,30 @@ impl Handoff {
             }
         }
         Ok(())
+    }
+
+    /// Whether this folder comes from the computer that the confirmed plan names
+    /// (section 6). Every phase that is given both calls this before it uses the
+    /// folder: check, replace, undo and the first start. A folder of another
+    /// backup is refused as `folder_unreadable`.
+    ///
+    /// With `this_computer: true` only that word is compared: the folder names this
+    /// computer, and the plan has a `lost` only if the account has a second entry
+    /// for it.
+    pub fn check_source(&self, plan: &Plan) -> Result<(), FolderError> {
+        let from = |id: Option<&String>| id.filter(|id| !id.is_empty()).cloned();
+        let folder = from(self.computer.as_ref().and_then(|c| c.machine_id.as_ref()));
+        let confirmed = from(plan.lost.as_ref().map(|lost| &lost.machine_id));
+        if self.this_computer == plan.this_computer && (self.this_computer || folder == confirmed) {
+            return Ok(());
+        }
+        Err(FolderError::MalformedDocument {
+            message: format!(
+                "it is from another computer than the plan says \
+                 (this_computer {}/{}, machine_id {folder:?}/{confirmed:?})",
+                self.this_computer, plan.this_computer,
+            ),
+        })
     }
 
     /// Convenience builder-style setter for `restore_run` on a maker's handoff.
