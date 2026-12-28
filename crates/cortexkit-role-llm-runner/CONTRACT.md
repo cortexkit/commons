@@ -9931,8 +9931,11 @@ and the project that pay from the Fonso's own scope, and the module can't name o
 - [pinned] **The Fonso's scope isn't known yet.** After a restart of the service, opening a route can
   be refused `scope_parent_pending`, which is retryable. The run waits up to 60 seconds, counted like
   the wait of `scope_end_wait` (§9), and doesn't use its account, its hold or an older route
-  meanwhile. Then it ends `error` with `scope_parent_pending`, `class: "transient"`, and nothing was
-  sent. `scope_parent_ended` is an ended scope: §9, `scope_end_wait`.
+  meanwhile. Then it ends `error` with `scope_parent_pending`, `class: "transient"`, and nothing of
+  the waiting step was sent; what the run sent before stands as it is. `scope_parent_ended` is an
+  ended scope: §9, `scope_end_wait`. `scope.describe` says the same as `parent_state` `"pending"` or
+  `"ended"`, and then names no Fonso and no project. The runner reads that state first: it says
+  nothing about the owner, so it is never taken for a chat without one.
 - [pinned] Before each paid step of a session with `billed_to_parent: true` the runner has asked
   `scope.describe`, or had a route to the session's scope opened, since the last time that a
   route of it closed. So an account choice that the runner kept is never used for an owner that
@@ -11786,7 +11789,7 @@ The provider codes this role names:
 | `invalid_params` | a queued send's run couldn't start because the folder of its session's scope isn't there; `class: "permanent"`, with the detail of §9.37 (`errors::WorkdirMissingDetail`); the request was never sent |
 | `scope_ended` | the session's scope, or its parent, has ended and none has taken its place, so the run can open no route any more (§9); `class: "permanent"`. A new send under a live scope starts a new run |
 | `billing_owner_changed` | the session's scope names another Fonso or project to pay than the session began with (§9.40); `class: "permanent"`. The module goes on in a new session |
-| `scope_parent_pending` | the service didn't know the scope of the Fonso that pays yet, for 60 seconds (§9.40); `class: "transient"`; nothing was sent |
+| `scope_parent_pending` | the service didn't know the scope of the Fonso that pays yet, for 60 seconds (§9.40); `class: "transient"`; nothing of the waiting step was sent |
 | `billing_exhausted` | the provider account's billing or spending allowance is exhausted |
 | `account_changed` | the provider served an account different from the run's frozen account |
 | `cyber_policy` | a provider content-policy refusal |
