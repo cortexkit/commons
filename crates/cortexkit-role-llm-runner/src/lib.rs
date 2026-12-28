@@ -22,6 +22,11 @@
 
 #![forbid(unsafe_code)]
 
+// Brings the comparisons of `bytes` into the test build, so that code which only
+// compiles without them is found here and not in a consumer.
+#[cfg(test)]
+use bytes as _;
+
 pub mod adopt;
 pub mod app_readers;
 pub mod archive_prunes_reasoning;
