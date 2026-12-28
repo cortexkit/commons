@@ -14,7 +14,12 @@ use crate::{
     members::Members,
 };
 
-/// The unavailable public account and its original quota or sign-in evidence. Field types
+/// `limit_window` of a run paused for sign-in.
+pub const SIGNED_OUT: &str = "signed_out";
+/// `limit_window` of a run whose pay-per-use key has no credit left.
+pub const BILLING_EXHAUSTED: &str = "billing_exhausted";
+
+/// The unavailable public account and the original evidence for it. Field types
 /// match `observe::AccountObserveRequest`: public ids and windows are strings,
 /// and observation/reset times are unsigned Unix milliseconds. `retry_after_s`
 /// is an optional unsigned duration in seconds.
@@ -24,7 +29,8 @@ pub struct ExhaustedAccount {
     pub credential_id: String,
     /// The public account id (`served_account_id` in an observation).
     pub account: String,
-    /// `five_hour` or `seven_day`, or `signed_out` with its declared capability.
+    /// `five_hour` or `seven_day`, or [`SIGNED_OUT`] or [`BILLING_EXHAUSTED`] with its
+    /// declared capability.
     pub limit_window: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pool: Option<String>,
@@ -371,15 +377,16 @@ pub fn parse_continue_request_with_consumers(
 fn parse_exhausted(value: &Value, describe: &RoleDescribe) -> Result<ExhaustedAccount, Refusal> {
     let members = Members::of(value)?;
     let limit_window = members.text("limit_window", None)?;
-    let signed_out =
-        limit_window == "signed_out" && describe.serves(capabilities::ACCOUNT_CONTINUE_SIGNED_OUT);
-    if !matches!(limit_window.as_str(), "five_hour" | "seven_day") && !signed_out {
-        return Err(members.refuse("limit_window", "expected a declared continuation window"));
-    }
-    if signed_out {
+    let timeless = match limit_window.as_str() {
+        "five_hour" | "seven_day" => false,
+        SIGNED_OUT if describe.serves(capabilities::ACCOUNT_CONTINUE_SIGNED_OUT) => true,
+        BILLING_EXHAUSTED if describe.serves(capabilities::ACCOUNT_CONTINUE_BILLING) => true,
+        _ => return Err(members.refuse("limit_window", "expected a declared continuation window")),
+    };
+    if timeless {
         for field in ["resets_at_ms", "retry_after_s", "pool"] {
             if members.object.contains_key(field) {
-                return Err(members.refuse(field, "must be absent for signed_out"));
+                return Err(members.refuse(field, format!("must be absent for {limit_window}")));
             }
         }
     }

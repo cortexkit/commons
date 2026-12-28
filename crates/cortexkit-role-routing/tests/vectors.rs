@@ -205,31 +205,21 @@ fn continuation_samples_round_trip_and_pin_identical_retry() {
         matches!(&answer, ContinueAnswer::Offer(offer) if offer.decision_id != request.previous_decision_id)
     );
     assert_eq!(serde_json::to_value(answer).unwrap(), select_less["answer"]);
-    let signed_out = &vectors["signed_out"];
-    let signed_out_describe = describe
-        .clone()
-        .with_capability(capabilities::ACCOUNT_CONTINUE_SIGNED_OUT);
-    let signed_out_parsed =
-        parse_continue_request(&signed_out["params"], &signed_out_describe).unwrap();
-    assert_eq!(
-        serde_json::to_value(&signed_out_parsed).unwrap(),
-        signed_out["params"]
-    );
-    let refusal = parse_continue_request(&signed_out["params"], &describe).unwrap_err();
-    assert_eq!(
-        refusal.code.as_str(),
-        signed_out["without_capability_refusal"]["code"]
-    );
-    assert_eq!(
-        json!(refusal.detail),
-        signed_out["without_capability_refusal"]["detail"]
-    );
-    let signed_out_answer: ContinueAnswer =
-        serde_json::from_value(signed_out["answer"].clone()).unwrap();
-    assert_eq!(
-        serde_json::to_value(signed_out_answer).unwrap(),
-        signed_out["answer"]
-    );
+    for (name, capability) in [
+        ("signed_out", capabilities::ACCOUNT_CONTINUE_SIGNED_OUT),
+        ("billing_exhausted", capabilities::ACCOUNT_CONTINUE_BILLING),
+    ] {
+        let vector = &vectors[name];
+        let declared = describe.clone().with_capability(capability);
+        let parsed = parse_continue_request(&vector["params"], &declared).unwrap();
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), vector["params"]);
+        let refusal = parse_continue_request(&vector["params"], &describe).unwrap_err();
+        let expected = &vector["without_capability_refusal"];
+        assert_eq!(refusal.code.as_str(), expected["code"]);
+        assert_eq!(json!(refusal.detail), expected["detail"]);
+        let answer: ContinueAnswer = serde_json::from_value(vector["answer"].clone()).unwrap();
+        assert_eq!(serde_json::to_value(answer).unwrap(), vector["answer"]);
+    }
     let parsed = parse_continue_request(&vectors["request"], &describe).unwrap();
     assert_eq!(serde_json::to_value(parsed).unwrap(), vectors["request"]);
     for case in vectors["answers"].as_array().unwrap() {

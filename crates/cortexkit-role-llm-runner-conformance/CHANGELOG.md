@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.112
+
+- Follows runner 0.10.105.
+
 ## 0.19.111
 
 - `billing_owner`: the request that was on its way has to name the ID under which the budget owner granted it. Until now the cases compared only the request with its report. The scripted budget owner declares `budget-run-approval/v1`; the hook's description says so.

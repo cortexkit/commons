@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.31
+
+- Follows routing 0.10.26.
+
 ## 0.12.30
 
 - Takes `cortexkit-role-routing` 0.10.25 and checks `pool_reset` on quota refusals and continuation holds without changing when callers recheck.

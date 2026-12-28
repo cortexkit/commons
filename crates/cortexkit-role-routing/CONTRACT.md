@@ -405,6 +405,9 @@ Placement no longer reads these, but `route.account_for`, a runner's
   - `account_continue_signed_out`: only together with `account_continue`,
     accepts `exhausted.limit_window: "signed_out"` for a run paused for
     sign-in (§9.1.1). Unknown capability support counts as no support.
+  - `account_continue_billing`: only together with `account_continue`,
+    accepts `exhausted.limit_window: "billing_exhausted"` for a run whose
+    pay-per-use key has no credit left (§9.1.1). Unknown support counts as no.
   - `account_warm_credential`: `route.account_for` reads `warm_credential`
     on admission (§9.1). A non-declaring provider refuses the member by name.
   - `account_for_card`: `route.account_for` reads `card` (§9.1).
@@ -1642,9 +1645,14 @@ The answer (`account::AccountForAnswer`):
   unknown support counts as no. A router without the additional capability
   refuses `invalid_request {field: "exhausted.limit_window"}`, exactly as for
   any unknown window.
+- [pinned] A router opts into continuation after an empty key by also declaring
+  `account_continue_billing`, only together with `account_continue`. A runner
+  sends a `billing_exhausted` continuation only to a router declaring both;
+  a router without it refuses `invalid_request {field: "exhausted.limit_window"}`.
 - [pinned] Only the runner itself, on its own routing route, sends this
-  request, for a run it has durably paused on an account usage limit or,
-  under `account_continue_signed_out`, for sign-in. The
+  request, for a run it has durably paused on an account usage limit,
+  under `account_continue_signed_out`, for sign-in, or, under
+  `account_continue_billing`, for a key without credit. The
   session's owner and plan composer never send it; the router answers it.
   The route authenticates the runner under §9; no body member supplies
   caller identity.
@@ -1655,6 +1663,23 @@ The answer (`account::AccountForAnswer`):
   transient error or timeout never triggers it. A run already paused for
   sign-in may ask once per pause, with a new `selection_id`, when the runner
   next re-checks that pause; transport retries still keep the same id.
+- [pinned] Billing continuation requires proof that the prepaid balance of a
+  pay-per-use key is used up: the same exact evidence of the provider that
+  allows `credential_refused` for used-up billing (§9.3). And the refused
+  request must be certain to have done nothing: the provider answered it with
+  that refusal, before any content, tool call or usage. These never trigger it:
+  a subscription's `credit` wall (§9.3), a refusal because this one request is
+  too large or too expensive for what is left, a spending cap that somebody set
+  at the provider or in CortexKit, and any request whose outcome is unknown.
+- [pinned] For an empty key the runner sends the `credential_refused`
+  observation, durably records that the run stopped at this step, and asks at
+  once, without a pause that a person sees. With an `offer` it sends the refused
+  step again on the new account, from the stored history. Tools that finished
+  are part of that history and never run again. With a `hold` that has
+  `until_ms` it pauses the run, as `spend_limit` for `spend_limit_reached` and
+  as `account_limit` otherwise, and asks again then. With any other `hold`, and
+  with `refuse`, the run ends with the provider's `billing_exhausted`, as it
+  does under a router without this capability.
 - [pinned] The request is `{mode: "continue", run_id, admission_id,
   conversation_key, previous_decision_id, exhausted, selection_id}`.
   `admission_id` always stays the original admission, not a new one.
@@ -1690,13 +1715,14 @@ The answer (`account::AccountForAnswer`):
   account id, with the meaning and string type of §9.2's `served_account_id`;
   `credential_id` likewise uses that report's public string id. Window and
   pool are strings and times are unsigned integers, reusing §9.2's evidence
-  types. `limit_window` must be `five_hour` or `seven_day`, or `signed_out`
-  under `account_continue_signed_out`; `observed_at_ms`
+  types. `limit_window` must be `five_hour` or `seven_day`, `signed_out`
+  under `account_continue_signed_out`, or `billing_exhausted` under
+  `account_continue_billing`; `observed_at_ms`
   is the original observation time in Unix milliseconds. `resets_at_ms` is
   Unix milliseconds, and `retry_after_s` is a duration in seconds. The router
   records this evidence too, not merely the selection request. `signed_out`
-  is the one value of `limit_window` that is not a usage window: it names why
-  the account cannot serve. For `signed_out`, `resets_at_ms`, `retry_after_s`
+  and `billing_exhausted` are not usage windows: they name why the account
+  cannot serve. With either, `resets_at_ms`, `retry_after_s`
   and `pool` must be absent, not even `null`; a present member is
   `invalid_request {field: "exhausted.<field>"}`. `observed_at_ms` remains
   required. While the vault lists that credential as unusable, the router never
@@ -1705,9 +1731,13 @@ The answer (`account::AccountForAnswer`):
   then probe the credential once, so a single refusal the vault disagrees
   with cannot bar a working sign-in. The run that reported it is never
   offered that credential again.
-  This record is only for quota exhaustion or the definite sign-in signals
-  above, not arbitrary observations: a `credit` wall (§9.3) still does not
-  trigger continuation.
+  `billing_exhausted` belongs to the credential and has no time: outside this
+  run the credential is blocked as §9.3 says for `credential_refused`. This run
+  is never offered it again, nor any other credential that was refused to it
+  before, also not after somebody added credit.
+  This record is only for quota exhaustion, the definite sign-in signals and the
+  proof of an empty key above, not arbitrary observations: a `credit` wall
+  (§9.3) still does not trigger continuation.
 - [pinned] Required ids are non-empty opaque strings. `selection_id` has
   the same syntax as `admission_id`: at most 128 characters, no parsing or
   case folding. `admission_id` and `conversation_key` retain §9.1's bounds.
@@ -1755,6 +1785,13 @@ The answer (`account::AccountForAnswer`):
   the first answer to a `selection_id` stands, the runner asks again with a
   fresh `selection_id` to learn whether the limit was raised or the card
   approved before `until_ms`.
+- [pinned] For `billing_exhausted`, the router offers another pay-per-use key
+  that the run was allowed to use: never one outside the caller's candidates or
+  pin, never another service tier. A key whose balance was read as empty isn't
+  offered. One without a reading may be, after those with credit; a missing
+  reading is never reported as credit. The spending check above is asked for the
+  new key before the offer, also when the runner repeats a question whose answer
+  it lost.
 - [pinned] An `offer` authorizes switching only this run to that credential
   and account pair. It always has the same provider, auth method, model and
   owner scope and harness as the previous decision, including when that is
@@ -1764,8 +1801,8 @@ The answer (`account::AccountForAnswer`):
   frozen session plan (the llm-runner contract's §10.1), tool set or renderer.
   Never offer the exhausted account while its limit holds. For quota exhaustion
   that is until its reset, or until a later reading proves an earlier one (next
-  paragraph); for `signed_out`, follow the signed-out
-  fence above. Never offer an account under a known hold for the relevant
+  paragraph); for `signed_out` and `billing_exhausted`, follow their rules
+  above. Never offer an account under a known hold for the relevant
   window or pool.
 - [pinned] The exhausted account is open again before the reset it named when a
   reading taken after the refusal shows that window at most half used. After a
@@ -1826,8 +1863,8 @@ The answer (`account::AccountForAnswer`):
   continuation outcomes, not the legacy refusal envelope. The run stays
   paused on the original account. For quota exhaustion it resumes only after
   that account's own reset passes; for `signed_out` it stays paused for
-  sign-in, waiting for a person as before. The runner does not ask again for
-  this pause. A later
+  sign-in, waiting for a person as before; for `billing_exhausted` it ends, as
+  said above. The runner does not ask again for this pause. A later
   pause of the same run may ask again with a new selection id.
 - [pinned] The permanent causes in §10's `account_unservable` refusal answer
   `kind: "refuse", routing_code: "account_unservable"`, never `hold`:

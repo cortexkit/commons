@@ -414,6 +414,11 @@ excludes the credential from selections, offers and fresh admissions until the
 vault reports it usable again. An unreachable vault, transient error or timeout
 never triggers sign-in continuation; credit walls still do not trigger it.
 
+With `account_continue_billing`, a runner may send `limit_window: "billing_exhausted"`
+when the provider has refused a request before any output, because the prepaid balance
+of a pay-per-use key is used up. It omits the same members. With an offer it sends only
+that request again; without another key the run ends with `billing_exhausted`.
+
 The reply's `kind` is `offer`, `hold` or `refuse`. Offers switch only to the same
 provider, auth method, model, owner scope and harness, never the exhausted account before
 its reset or an account under a known hold for the relevant window or pool. A reading taken

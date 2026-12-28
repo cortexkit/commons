@@ -11628,6 +11628,16 @@ every reader holds work for wait codes and retries them forever.
   account wait above. A runner whose host can hold the request keeps the
   sign-in pause.
 
+- [pinned] **A key without credit.** A pay-per-use key can run out in the
+  middle of a run. Under a router that declares `account_continue_billing`, a
+  runner that chooses accounts per model request moves the run to another key of
+  the same provider and model (routing §9.1.1), and only the refused request is
+  sent again. It does so only when the provider's refusal is exact and came
+  before any output, never when the outcome of a request is unknown, and never
+  for a run whose account the person or the caller fixed. A session whose steps
+  were signed by the first key keeps them as after any other change of the
+  account. The chat gets the ordinary note of an account change, no question.
+
 The `no_route` capacity reason is the one reason-specific exception to the
 outer routing-code mapping: other `no_route` reasons retain the existing
 unknown-code/final rule. A runner receiving `concurrency_full` mid-run from
@@ -11798,7 +11808,7 @@ The provider codes this role names:
 | `scope_ended` | the session's scope, or its parent, has ended and none has taken its place, so the run can open no route any more (§9); `class: "permanent"`. A new send under a live scope starts a new run |
 | `billing_owner_changed` | the session's scope names another Fonso or project to pay than the session began with (§9.40); `class: "permanent"`. The module goes on in a new session |
 | `scope_parent_pending` | the service didn't know the scope of the Fonso that pays yet, for 60 seconds (§9.40); `class: "transient"`; nothing of the waiting step was sent |
-| `billing_exhausted` | the provider account's billing or spending allowance is exhausted |
+| `billing_exhausted` | the provider account's billing or spending allowance is exhausted. When a pay-per-use key has no credit left, the runner first asks routing for another key, if it declares `account_continue_billing` (routing §9.1.1); the run ends with this code only when there is none |
 | `account_changed` | the provider served an account different from the run's frozen account |
 | `cyber_policy` | a provider content-policy refusal |
 | `bio_policy` | a provider content-policy refusal |
