@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.21
+
+- `ScratchDir` and the folders above it are private whatever the umask. With the umask 0002, the
+  default for a normal user on Ubuntu and Fedora, a group could write them, and a daemon refused
+  to put its connection file there (`InsecureParentDirectory`).
+
 ## 0.1.20
 
 - Cancelling `TestDaemon::wait`, for example with a timeout or `select!`, leaves the daemon
