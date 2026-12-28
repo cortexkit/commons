@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.114
+
+- Uses contract 0.10.107. The cases are unchanged.
+
 ## 0.19.113
 
 - **For runners:** keep the ID of an upload named by a kept send, even if the send ended without delivery. To run the new check, wire `expire_unused_uploads` to the runner's expiry clock in addition to the existing undelivered-send fixture.

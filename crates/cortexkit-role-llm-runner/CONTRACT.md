@@ -9793,8 +9793,18 @@ and records stay the same, and nothing is stored under a new key.
   group, the owner doesn't raise the scope's epoch for a moved folder.
 - [pinned] **The session's folder is the `workdir` of its scope's live epoch.** Neither
   the folder of the session's first start nor the one where the runner stores
-  things says where work happens. A scope without a `workdir` keeps the rules
-  that it has today.
+  things says where work happens. A session of another kind whose scope never
+  had a `workdir` keeps the rules that it has today.
+- [pinned] **A live epoch without a `workdir`** means, in a session that had one before
+  and in every session whose scope is of the kind `head`, that the owner knows no folder
+  for it on this computer, for example after a restore, until the person has chosen one.
+  A `head` scope always names a folder once it has one, so the runner needs no record of
+  an earlier one. If it can't tell whether a session of another kind had one, for example
+  after a move, it waits as well instead of guessing. A session that this runner started
+  without one is known. The runner starts nothing, neither in the
+  folder of an earlier epoch nor in any other: it refuses a direct send with the retryable
+  `transient`, and a queued send stays `pending`, as when the owner doesn't answer. The
+  owner names the chosen folder with a new epoch.
 - [pinned] **The owner raises the epoch only between turns**, so no running turn changes
   its folder. If the folder disappears during a turn, the turn goes on. The provider of a tool
   that needs the folder refuses the call, and the runner neither ends the turn for
@@ -9808,11 +9818,23 @@ and records stay the same, and nothing is stored under a new key.
     place and a folder that can't be read are all `workdir_missing`.
 - [pinned] **When the owner doesn't answer.** The runner stores for each session the newest
   live epoch that it has seen, with its `workdir`: from `scope.describe`, or from a
-  route that the owner opened. That one counts while nobody answers. If there is
+  route that the owner opened. That one counts while nobody answers, but only on the
+  computer where it was heard: what came along with a move or a restore names a folder
+  of another computer and doesn't count here. If there is
   none, for example in a session from before this group, the runner doesn't fall
   back to any other folder: it refuses a direct send with the retryable `transient`, and a
   queued send stays `pending` and is tried again. A scope that has ended has its own
   rule (§9, `scope_end_wait`), which comes first.
+- [pinned] **How the owner knows that an epoch was heard.** It opens a route at that epoch and
+  reads `session.head` over it. Opening the route alone promises nothing. A successful answer
+  promises two things. From then on the runner checks every start against this epoch or a later
+  one, also while `scope.describe` is unavailable, after its own restart, and for a request that
+  carries an older stamp. And every start that had passed its folder check before is over, or
+  stands in this answer as the running turn; a send that is only `pending` isn't a start. The
+  runner may wait for such a start first. If it can't promise both, for example because it
+  can't save the epoch, it answers the retryable `transient`. To the owner, only an answer
+  without a running or paused turn is clear; a refusal and a missing answer aren't. A session that the runner doesn't know yet has nothing to save the epoch
+  with: its first start proves the live epoch with the service, or waits.
 - [pinned] **One refusal in two places.** `session.send` and `session.start` answer
   `invalid_params` with the detail
   `{field: "scope", problem: "workdir_missing", path: "<the live epoch's workdir>"}`. A queued

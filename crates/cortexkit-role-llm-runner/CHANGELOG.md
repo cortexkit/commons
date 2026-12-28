@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.107
+
+- **For runners with `follows_folder`:** a chat that had a folder and whose scope names none now waits until the person has
+  chosen one, and a folder that came along from another computer never counts (§9.37). Text only.
+- **For runners with `follows_folder`, and for scope owners:** a successful `session.head` on a route at a new epoch says
+  that the runner counts with this epoch from then on, and that nothing is still starting in the old folder (§9.37).
+
 ## 0.10.106
 
 - **For runners that take uploads:** an upload's ID lives as long as a send that names it, also when that send was
