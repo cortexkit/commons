@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.26
+
+- **For routers and runners:** a run goes on with another key when its pay-per-use key has no credit left:
+  `account_continue_billing` and `limit_window: "billing_exhausted"` (§9.1.1). Until now the run ended, although other
+  keys of the same provider had credit. Only an exact refusal before any output counts, and only the refused request is
+  sent again. A subscription's `credit` wall still doesn't continue on another account.
+- `account_continue::SIGNED_OUT` and `account_continue::BILLING_EXHAUSTED` name the two reasons.
+
 ## 0.10.25
 
 - **For routers:** say with a limit's refusal or hold how many accounts could serve the request and when the first of

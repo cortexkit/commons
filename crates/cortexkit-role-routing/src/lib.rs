@@ -226,6 +226,8 @@ pub mod capabilities {
     pub const ACCOUNT_CONTINUE: &str = "account_continue";
     /// Continue a run paused for sign-in. Requires `ACCOUNT_CONTINUE`.
     pub const ACCOUNT_CONTINUE_SIGNED_OUT: &str = "account_continue_signed_out";
+    /// Continue a run whose pay-per-use key has no credit left. Requires `ACCOUNT_CONTINUE`.
+    pub const ACCOUNT_CONTINUE_BILLING: &str = "account_continue_billing";
     /// Preserve a fresh conversation's last-used credential on admission.
     pub const ACCOUNT_WARM_CREDENTIAL: &str = "account_warm_credential";
 
@@ -344,6 +346,7 @@ pub mod capabilities {
         ENGINE_EVALS,
         ACCOUNT_CONTINUE,
         ACCOUNT_CONTINUE_SIGNED_OUT,
+        ACCOUNT_CONTINUE_BILLING,
         ACCOUNT_WARM_CREDENTIAL,
         ACCOUNT_FORK_OF,
         ACCOUNT_FOR_CARD,

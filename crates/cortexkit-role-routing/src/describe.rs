@@ -248,6 +248,10 @@ pub fn check_describe(describe: &RoleDescribe) -> Result<(), DescribeProblem> {
             crate::capabilities::ACCOUNT_CONTINUE_SIGNED_OUT,
             crate::capabilities::ACCOUNT_CONTINUE,
         ),
+        (
+            crate::capabilities::ACCOUNT_CONTINUE_BILLING,
+            crate::capabilities::ACCOUNT_CONTINUE,
+        ),
     ] {
         if describe.serves(group) && !describe.serves(requires) {
             return Err(DescribeProblem::MissingCapabilityDependency { group, requires });
@@ -330,21 +334,24 @@ mod tests {
     }
 
     #[test]
-    fn signed_out_continuation_requires_continue_by_name() {
-        use crate::capabilities::{ACCOUNT_CONTINUE, ACCOUNT_CONTINUE_SIGNED_OUT};
-        let describe =
-            RoleDescribe::new(vec![], false).with_capability(ACCOUNT_CONTINUE_SIGNED_OUT);
-        assert_eq!(
-            check_describe(&describe),
-            Err(DescribeProblem::MissingCapabilityDependency {
-                group: ACCOUNT_CONTINUE_SIGNED_OUT,
-                requires: ACCOUNT_CONTINUE,
-            })
-        );
-        assert_eq!(
-            check_describe(&describe.with_capability(ACCOUNT_CONTINUE)),
-            Ok(())
-        );
+    fn extra_continuations_require_continue_by_name() {
+        use crate::capabilities::{
+            ACCOUNT_CONTINUE, ACCOUNT_CONTINUE_BILLING, ACCOUNT_CONTINUE_SIGNED_OUT,
+        };
+        for group in [ACCOUNT_CONTINUE_SIGNED_OUT, ACCOUNT_CONTINUE_BILLING] {
+            let describe = RoleDescribe::new(vec![], false).with_capability(group);
+            assert_eq!(
+                check_describe(&describe),
+                Err(DescribeProblem::MissingCapabilityDependency {
+                    group,
+                    requires: ACCOUNT_CONTINUE,
+                })
+            );
+            assert_eq!(
+                check_describe(&describe.with_capability(ACCOUNT_CONTINUE)),
+                Ok(())
+            );
+        }
     }
 
     #[test]

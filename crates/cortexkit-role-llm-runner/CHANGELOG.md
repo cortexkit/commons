@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.105
+
+- **For runners that choose accounts per model request:** when a pay-per-use key has no credit left, ask routing for
+  another key of the same provider before ending the run with `billing_exhausted` (§12.1, routing §9.1.1). Text only.
+
 ## 0.10.104
 
 - **For runners:** `billing_owner` keeps a parent-billed session's original payer (`CONTRACT.md`, §9.40). Store the stamp's attribution with `BillingOwner`; a mismatch ends paid work with `billing_owner_changed`, while a parent scope that is not yet known can end the wait with retryable `scope_parent_pending`.
