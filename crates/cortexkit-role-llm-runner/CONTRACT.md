@@ -9918,7 +9918,8 @@ and the project that pay from the Fonso's own scope, and the module can't name o
   1. a running, waiting or paused run ends `error` with `class: "permanent"` and
      `provider_code: "billing_owner_changed"`. What it finished stays. No further request goes out
      for it, on no account, with no hold and with no approval that it had. The runner releases
-     its hold and its allowance for the run (`budget/v1`, `ended_run_id`);
+     its hold, and names the run in `ended_run_id` where the owner of `budget/v1` declares
+     `budget-run-approval/v1`;
   2. a request that may have reached the provider is billed under the IDs and the owner that it
      was sent with. It is never sent again;
   3. a queued send of which nothing went to a provider or a host ends `not_delivered` with the
