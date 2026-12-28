@@ -2271,6 +2271,20 @@ pub trait LlmRunnerSubject: Harness {
         Ok(None)
     }
 
+    /// After `BillingScope::ParentEnded`, open real management routes bound
+    /// to this harness and session, with no scope. In order, attest the module
+    /// that opened the billed session, an unrelated module, and the actual
+    /// owner of the ended parent scope. All three principals must differ.
+    /// Return `None` if the adapter cannot open these routes; the case then
+    /// reports that missing fixture as inapplicable.
+    async fn billing_unscoped_routes(
+        &self,
+        _handle: &Self::Handle,
+        _session: &str,
+    ) -> Result<Option<[Self::Route; 3]>, HarnessError> {
+        Ok(None)
+    }
+
     /// Drive the real budget or routing dependency at the named boundary.
     /// `Wait` and `RoutingWait` give a pause of 1,000 ms. `RoutingRejectsChoice`
     /// refuses the member by name as unknown; `Silent` gives no readable answer.
@@ -2471,6 +2485,16 @@ pub trait LlmRunnerSubject: Harness {
         Err(HarnessError::new(
             "attachment restart fixture is not implemented",
         ))
+    }
+
+    /// Advance the upload clock and allow normal expiry to run for `session`,
+    /// past the runner's lifetime for unused committed uploads. Do not remove
+    /// uploads or sends in the fixture itself: the case needs to observe the
+    /// runner's own expiry decision while the session and send are still kept.
+    /// Return false if the lifetime cannot be fast-forwarded in that state,
+    /// including when unused uploads have no expiry.
+    async fn expire_unused_uploads(&self, _session: &str) -> Result<bool, HarnessError> {
+        Ok(false)
     }
     /// Install a scripted provider declaring `ctx-status` and `ctx-wrapup`.
     /// The first replies done with `command-private-reply`; the second replies

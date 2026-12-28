@@ -321,6 +321,7 @@ pub struct Defects {
     pub follows_folder_fixture: bool,
     pub follows_folder: Option<(&'static str, &'static str)>,
     pub billing_owner_fixture: bool,
+    pub no_billing_unscoped_routes: bool,
     pub billing_owner: Option<(&'static str, &'static str)>,
     /// Enable the optional stable-prefix plan-note fixture.
     pub plan_notes_fixture: bool,
@@ -544,6 +545,7 @@ pub struct Defects {
     pub held_calls_event_stale: bool,
     pub held_calls_event_empty: bool,
     pub attachments: &'static str,
+    pub undelivered_upload: Option<&'static str>,
     /// Store attachment media in the runner's own schema as a `data:` URL
     /// `file` part, with no digest anywhere in the stored message.
     pub attachments_store_data_url: bool,
@@ -7986,11 +7988,15 @@ pub struct FakeRoute {
     session: String,
     stamp: RouteStamp,
     refusal_consumer: Option<bool>,
+    billing_without_scope: bool,
 }
 
 #[async_trait]
 impl RunnerRoute for FakeRoute {
     async fn request(&self, method: &str, params: Value) -> Result<Reply, RouteFailure> {
+        if let Some(reply) = billing_owner::unscoped(self, method, &params)? {
+            return Ok(reply);
+        }
         if billing_owner::refuse_paid(self, method)
             .map_err(|Killed| RouteFailure::new("the module was killed"))?
         {
@@ -9128,6 +9134,34 @@ impl LlmRunnerSubject for FakeSubject {
         Ok(billing_owner::activity(&self.world(), session))
     }
 
+    async fn billing_unscoped_routes(
+        &self,
+        handle: &FakeHandle,
+        session: &str,
+    ) -> Result<Option<[FakeRoute; 3]>, HarnessError> {
+        if self.defects.no_billing_unscoped_routes {
+            return Ok(None);
+        }
+        let owner = RouteStamp {
+            principal: self.owner_stamp().principal,
+            scope: None,
+        };
+        let stranger = self.stranger_stamp();
+        let parent = RouteStamp {
+            principal: billing_owner::PARENT_PRINCIPAL.into(),
+            scope: None,
+        };
+        let mut routes = [
+            self.session_route(handle, session, &owner).await?,
+            self.session_route(handle, session, &stranger).await?,
+            self.session_route(handle, session, &parent).await?,
+        ];
+        for route in &mut routes {
+            route.billing_without_scope = true;
+        }
+        Ok(Some(routes))
+    }
+
     fn cut_tool_result(
         &self,
         message: &Value,
@@ -9713,6 +9747,26 @@ impl LlmRunnerSubject for FakeSubject {
         self.session_route(handle, session, &self.owner_stamp())
             .await
     }
+
+    async fn expire_unused_uploads(&self, session: &str) -> Result<bool, HarnessError> {
+        if self.defects.undelivered_upload == Some("no_expiry_fixture") {
+            return Ok(false);
+        }
+        let module = self
+            .modules
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|module| {
+                module.alive.load(Ordering::SeqCst)
+                    && module.sessions.lock().unwrap().contains_key(session)
+            })
+            .cloned()
+            .ok_or_else(|| HarnessError::new("no running module for upload expiry"))?;
+        attachments::expire_unused(&module, session);
+        Ok(true)
+    }
     fn multipart_tool_result(&self, texts: &[String]) -> Option<Value> {
         self.descriptor_fixtures.then(|| json!({"type":"tool_result","tool_use_id":"fallback-call","content":texts.iter().map(|s| json!({"type":"text","text":s})).collect::<Vec<_>>()}))
     }
@@ -10047,6 +10101,7 @@ impl LlmRunnerSubject for FakeSubject {
             session: session.to_owned(),
             stamp: stamp.clone(),
             refusal_consumer: None,
+            billing_without_scope: false,
         })
     }
 

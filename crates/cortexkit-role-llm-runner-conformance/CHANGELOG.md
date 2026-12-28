@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.113
+
+- **For runners:** keep the ID of an upload named by a kept send, even if the send ended without delivery. To run the new check, wire `expire_unused_uploads` to the runner's expiry clock in addition to the existing undelivered-send fixture.
+- **For runners declaring `billing_owner`:** implement `billing_unscoped_routes` to attest the chat opener, another module and the parent owner on session-bound routes without a scope. After the parent's link ends, the kit checks that only the chat opener can read the stored result and own send receipt or release the session; the route can't read the transcript or start paid work. This release requires exactly version 0.10.106 of `cortexkit-role-llm-runner`, the contract crate.
+
 ## 0.19.112
 
 - Follows runner 0.10.105.

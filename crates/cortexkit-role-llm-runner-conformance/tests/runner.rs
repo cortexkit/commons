@@ -4,6 +4,7 @@
 mod account_route;
 mod adopt_import;
 mod adopt_open;
+mod attachments_retention;
 mod billing_owner;
 mod cache_policy;
 mod compaction_change;

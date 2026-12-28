@@ -41,6 +41,14 @@ pub(super) fn intercept(
     let Some(reason) = reason else {
         return Ok(None);
     };
+    if params.get("content").is_some() {
+        let Ok(request) = serde_json::from_value(params.clone()) else {
+            return Ok(Some(invalid("content")));
+        };
+        if let Err(reply) = attachments::admit_send(module, session, &request) {
+            return Ok(Some(reply));
+        }
+    }
     let mut reply = if reason == "parked" {
         json!({"state":"pending", "submission_id":send_id})
     } else {

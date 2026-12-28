@@ -57,6 +57,7 @@ const FAULTS: &[(&str, &str, &str)] = &[
         "ended_treated_as_pending",
         "expected permanent scope_ended",
     ),
+    (UNSCOPED, "refuses_owner_result", "scope_owner_mismatch"),
     (
         "billing_owner_non_owner",
         "uses_carrier_as_payer",
@@ -68,6 +69,8 @@ const FAULTS: &[(&str, &str, &str)] = &[
         "expected the run to complete",
     ),
 ];
+
+const UNSCOPED: &str = "billing_owner_unscoped_after_parent_ended";
 
 async fn exercise(
     declared: bool,
@@ -83,6 +86,7 @@ async fn exercise(
         Capability::SendStatus,
         Capability::ForkAnswer,
         Capability::DeliveryOrder,
+        Capability::SessionRetention,
     ]);
     if declared {
         subject.capabilities.insert(Capability::BillingOwner);
@@ -139,4 +143,61 @@ async fn billing_owner_in_flight_names_the_id_that_was_granted() {
     let reason = failed(&report, name);
     assert!(reason.contains("granted nothing under"), "{reason}");
     assert_none_failed_but(&report, &[name]);
+}
+
+#[tokio::test]
+async fn billing_owner_unscoped_rejects_excess_access_by_case_name() {
+    for (fault, expected) in [
+        (
+            "admits_other_module",
+            "another module's unscoped run.result",
+        ),
+        (
+            "admits_parent_owner",
+            "the parent owner's unscoped run.result",
+        ),
+        ("opens_transcript", "the owner's unscoped session.read"),
+        ("lets_send_through", "the owner's unscoped session.send"),
+    ] {
+        let report = exercise(true, true, Some((UNSCOPED, fault))).await;
+        let reason = failed(&report, UNSCOPED);
+        assert!(
+            reason.contains(expected) && reason.contains("not refused"),
+            "{fault}: {reason}"
+        );
+        assert_none_failed_but(&report, &[UNSCOPED]);
+    }
+}
+
+#[tokio::test]
+async fn billing_owner_unscoped_names_missing_route_fixture_and_optional_methods() {
+    for missing_route in [true, false] {
+        let mut subject = FakeSubject::new(Defects {
+            billing_owner_fixture: true,
+            no_billing_unscoped_routes: missing_route,
+            ..Defects::default()
+        });
+        subject.capabilities.insert(Capability::BillingOwner);
+        let dir = tempfile::tempdir().unwrap();
+        let report = run_suite_with(
+            &subject,
+            dir.path(),
+            SuiteOptions::new().only(|name| name == UNSCOPED),
+        )
+        .await
+        .unwrap();
+        if missing_route {
+            assert!(
+                matches!(report.outcome(UNSCOPED), Some(CaseOutcome::Inapplicable { reason }) if reason.contains("billing_unscoped_routes")),
+                "{}",
+                report.render()
+            );
+        } else {
+            assert!(
+                matches!(report.outcome(UNSCOPED), Some(CaseOutcome::PassedWithInapplicableRule { reason }) if ["session.fork_ask", "session.send_status", "session.release"].iter().all(|op| reason.contains(op))),
+                "{}",
+                report.render()
+            );
+        }
+    }
 }

@@ -323,6 +323,15 @@ where
                         spec.name,
                     )
                     .await
+                } else if spec.name == crate::attachments::UNDELIVERED_UPLOAD {
+                    crate::attachments::undelivered_upload(
+                        subject,
+                        &mut driver,
+                        work_dir,
+                        &declared,
+                        &mint,
+                    )
+                    .await
                 } else if spec.name == crate::spending_unsettled::CHOICE_RESTART {
                     crate::spending_unsettled::restart(
                         subject,

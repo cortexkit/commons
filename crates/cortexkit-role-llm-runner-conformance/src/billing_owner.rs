@@ -4,19 +4,20 @@ use std::{collections::BTreeSet, path::Path};
 
 use cortexkit_role_harness::CrashDriver;
 use cortexkit_role_llm_runner::{
-    errors::{provider_codes::SCOPE_ENDED, BILLING_OWNER_CHANGED, SCOPE_PARENT_PENDING},
+    errors::{self, provider_codes::SCOPE_ENDED, BILLING_OWNER_CHANGED, SCOPE_PARENT_PENDING},
     ops,
     run::{RunResult, RunState},
     send::{SendReply, SendState, REASON_BILLING_OWNER_CHANGED, REASON_SCOPE_PARENT_PENDING},
     BillingOwner,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::{
     cases::{Case, Ending, Session},
     drive::{
-        call, decode, expect_code, expect_error, expect_ok, head, holding, read_all, run_result,
-        send_params, send_status, wait_run_end, wait_send_run_after, Mint, MAX_POLLS,
+        call, decode, expect_code, expect_error, expect_ok, head, holding, prepare_send, read_all,
+        request, run_result, send_params, send_status, wait_run_end, wait_send_run_after, Mint,
+        MAX_POLLS,
     },
     subject::{
         Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedToolCall, ScriptedTurn,
@@ -399,6 +400,9 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         | "billing_owner_parent_describe"
         | "billing_owner_parent_timeout"
         | "billing_owner_parent_ended" => parent(case, name).await,
+        "billing_owner_unscoped_after_parent_ended" => {
+            unscoped_after_parent_ended(case, name).await
+        }
         "billing_owner_non_owner" => non_owner(case, name).await,
         _ => Err(format!("unknown billing_owner case {name}")),
     }
@@ -910,4 +914,218 @@ async fn non_owner<S: LlmRunnerSubject<Route: RunnerRoute>>(
         );
     }
     Ok(Ending::Passed)
+}
+
+async fn stranger_refusal<R: RunnerRoute>(
+    route: &R,
+    who: &str,
+    method: &str,
+    params: Value,
+    code: &str,
+) -> Check {
+    let what = format!("{who}'s unscoped {method}");
+    expect_code(
+        &what,
+        &expect_error(&what, request(route, method, params).await?)?,
+        code,
+    )
+}
+
+async fn unscoped_after_parent_ended<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    name: &str,
+) -> Check<Ending> {
+    let subject = case.subject;
+    let Some(mut session) = open(
+        case,
+        name,
+        linked(1),
+        vec![answer(case.mint), answer(case.mint)],
+    )
+    .await?
+    else {
+        return Ok(unavailable());
+    };
+    let mut skipped = Vec::new();
+    let (run, send_id, fork) = if case.declared.contains(&Capability::ForkAnswer) {
+        session = crate::fork_answer::start(case, session, None).await?;
+        let run = head(&session.route)
+            .await?
+            .last_run_state
+            .ok_or("paid fork base has no run")?
+            .run_id;
+        let send_id = session
+            .first
+            .as_ref()
+            .ok_or("paid fork base has no send")?
+            .0
+            .clone();
+        let fork = crate::fork_answer::prepare(&session.route).await?;
+        (run, send_id, Some(fork))
+    } else {
+        skipped.push("session.fork_ask: fork_answer not declared");
+        let send_id = case.mint.next("paid-send");
+        (start(case, &mut session, &send_id).await?, send_id, None)
+    };
+    let result = finished(subject, &session.route, &run).await?;
+    completed(&result)?;
+    let receipt = if case.declared.contains(&Capability::SendStatus) {
+        let receipt = send_status(&session.route, &send_id).await?;
+        if matches!(
+            receipt.send_state(),
+            SendState::Pending | SendState::NotDelivered
+        ) {
+            return Err(format!("the paid send has no settled receipt: {receipt:?}"));
+        }
+        Some(receipt)
+    } else {
+        skipped.push("session.send_status: send_status not declared");
+        None
+    };
+    let mut before = activity(subject, &session.name).await?;
+    for _ in 0..MAX_POLLS {
+        if before.usage_reports.iter().any(|r| r.run_id == run) {
+            break;
+        }
+        subject.pause().await;
+        before = activity(subject, &session.name).await?;
+    }
+    if !before.provider_requests.iter().any(|r| {
+        r.run_id == run
+            && r.agent_id.as_deref() == Some(AGENT)
+            && r.project_id.as_deref() == Some(PROJECT)
+            && before
+                .questions
+                .iter()
+                .any(|q| q.request_id == r.budget_request_id && q.granted_hold_id.is_some())
+            && before.usage_reports.contains(r)
+    }) {
+        return Err(
+            "the completed run was not observed at the provider and billed to its parent".into(),
+        );
+    }
+    // Prepare a valid send while the ordinary route can still expose its
+    // retention policy. The unscoped refusal must not depend on bad input.
+    let send_params = prepare_send(&session.route, new_send(case, &session.name)).await?;
+    if !arrange(subject, &session.name, BillingScope::ParentEnded).await? {
+        return Ok(Ending::Inapplicable(
+            "adapter cannot end the billing scope's parent link".into(),
+        ));
+    }
+    let Some([owner, stranger, parent]) = subject
+        .billing_unscoped_routes(case.handle.inner(), &session.name)
+        .await
+        .map_err(|e| e.to_string())?
+    else {
+        return Ok(Ending::Inapplicable(
+            "adapter cannot open session-bound routes without a scope (billing_unscoped_routes)"
+                .into(),
+        ));
+    };
+
+    if run_result(&owner, &run).await? != result {
+        return Err("the owner's unscoped run.result changed the stored result".into());
+    }
+    if let Some(receipt) = receipt {
+        if send_status(&owner, &send_id).await? != receipt {
+            return Err(
+                "the owner's unscoped session.send_status changed the stored receipt".into(),
+            );
+        }
+    }
+    for (who, route) in [("another module", &stranger), ("the parent owner", &parent)] {
+        stranger_refusal(
+            route,
+            who,
+            ops::RUN_RESULT,
+            json!({"run_id":run}),
+            errors::SCOPE_OWNER_MISMATCH,
+        )
+        .await?;
+        if case.declared.contains(&Capability::SendStatus) {
+            stranger_refusal(
+                route,
+                who,
+                ops::SESSION_SEND_STATUS,
+                json!({"send_id":send_id}),
+                errors::UNKNOWN_SEND,
+            )
+            .await?;
+        }
+        if case.declared.contains(&Capability::SessionRetention) {
+            stranger_refusal(
+                route,
+                who,
+                ops::SESSION_RELEASE,
+                json!({}),
+                errors::SCOPE_OWNER_MISMATCH,
+            )
+            .await?;
+        }
+    }
+    for (method, params) in [
+        (ops::SESSION_SEND, send_params),
+        (ops::SESSION_READ, json!({"from_ordinal":0})),
+        (ops::SESSION_HEAD, json!({})),
+    ] {
+        stranger_refusal(
+            &owner,
+            "the owner",
+            method,
+            params,
+            errors::SCOPE_OWNER_MISMATCH,
+        )
+        .await?;
+    }
+    if let Some(fork) = fork {
+        stranger_refusal(
+            &owner,
+            "the owner",
+            ops::SESSION_FORK_ASK,
+            json!({
+                "fork_id": fork,
+                "ask_id": case.mint.next("ask"),
+                "question": "May this fork spend?"
+            }),
+            errors::UNKNOWN_FORK,
+        )
+        .await?;
+    }
+    let after_probes = activity(subject, &session.name).await?;
+    no_paid_work(&before, &after_probes)?;
+    if before.releases != after_probes.releases
+        || before.usage_reports != after_probes.usage_reports
+    {
+        return Err("an unscoped read or refusal reached the budget owner".into());
+    }
+    if case.declared.contains(&Capability::SessionRetention) {
+        let release = expect_ok(
+            "the owner's unscoped session.release",
+            call(&owner, ops::SESSION_RELEASE, json!({})).await?,
+        )?;
+        if release != json!({"state":"pending"}) && release != json!({"state":"deleted"}) {
+            return Err(format!(
+                "the owner's unscoped release did not close the session: {release}"
+            ));
+        }
+        if release["state"] == "deleted" {
+            let again = expect_ok(
+                "the owner's repeated unscoped session.release",
+                call(&owner, ops::SESSION_RELEASE, json!({})).await?,
+            )?;
+            if again != json!({"state":"absent"}) {
+                return Err(format!(
+                    "the deleted session was not absent on release retry: {again}"
+                ));
+            }
+        }
+    } else {
+        skipped.push("session.release: session_retention not declared");
+    }
+    no_paid_work(&before, &activity(subject, &session.name).await?)?;
+    Ok(if skipped.is_empty() {
+        Ending::Passed
+    } else {
+        Ending::PassedWithInapplicableRule(skipped.join("; "))
+    })
 }

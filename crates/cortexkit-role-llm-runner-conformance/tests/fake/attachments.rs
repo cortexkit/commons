@@ -73,6 +73,35 @@ impl Store {
     }
 }
 
+/// Run the unused-upload collector at the end of the fixture's lifetime.
+/// The pre-delivery journal retains IDs even when no media block
+/// was written. It is not enough for some send to name the same digest.
+pub(super) fn expire_unused(module: &Module, session: &str) {
+    let sessions = module.sessions.lock().unwrap();
+    let kept: BTreeSet<_> = sessions[session]
+        .pre_delivery
+        .values()
+        .filter_map(|record| record["request"]["content"].as_array())
+        .flatten()
+        .filter_map(|part| part["upload_id"].as_str())
+        .collect();
+    let defect = module.world.defects.undelivered_upload;
+    let forgets_named = defect == Some("forgets_undelivered_id")
+        || fault(module, session, "attachments_retains_undelivered_upload");
+    let mut store = module.attachments.lock().unwrap();
+    for (id, upload) in &mut store.uploads {
+        if upload.session == session
+            && upload.state == "committed"
+            && defect != Some("keeps_unnamed_twin")
+            && (!kept.contains(id.as_str()) || forgets_named)
+        {
+            upload.state = "gone".into();
+            upload.data.clear();
+        }
+    }
+    store.save();
+}
+
 fn fault(module: &Module, session: &str, name: &str) -> bool {
     module.world.defects.attachments == name && session.contains(name)
 }
@@ -227,6 +256,11 @@ pub fn handle(
     if upload.session != session
         && !fault(module, session, "attachments_upload_other_session_status")
         && !fault(module, session, "attachments_upload_other_session_commit")
+        && !(method == ops::SESSION_UPLOAD_STATUS
+            && upload
+                .session
+                .contains("attachments_retains_undelivered_upload")
+            && module.world.defects.undelivered_upload == Some("leaks_id_across_sessions"))
     {
         return if method == ops::SESSION_UPLOAD_STATUS {
             respond(json!({"state":"gone","received":0}))
