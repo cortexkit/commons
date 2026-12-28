@@ -310,6 +310,19 @@ where
                     )
                     .await
                     .map(|()| Ending::Passed)
+                } else if matches!(
+                    spec.name,
+                    crate::billing_owner::RETURNED | crate::billing_owner::DOWN
+                ) {
+                    crate::billing_owner::restart(
+                        subject,
+                        &mut driver,
+                        work_dir,
+                        &declared,
+                        &mint,
+                        spec.name,
+                    )
+                    .await
                 } else if spec.name == crate::spending_unsettled::CHOICE_RESTART {
                     crate::spending_unsettled::restart(
                         subject,
@@ -703,6 +716,7 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("spend_check_wait_")
             || spec.name.starts_with("spending_unsettled_")
             || spec.name.starts_with("follows_folder_")
+            || spec.name.starts_with("billing_owner_")
             || spec.name.starts_with("reply_method_")
             || spec.name.starts_with("keep_warm_")
             || spec.name.starts_with("live_ids_")

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.110
+
+- Checks `billing_owner` ([runner contract §9.40](../cortexkit-role-llm-runner/CONTRACT.md#940-billing_owner-a-side-chats-costs-stay-with-the-fonso-it-works-for)): continuing under the same payer, ending paid work after a payer change, preserving in-flight attribution, and waiting for the payer's scope without falling back to a stored account. Pins `cortexkit-role-llm-runner` 0.10.104.
+
 ## 0.19.109
 
 - The `pool_reset` cases accept a queued send that ends unsent with `routing_refused`, too. §9 keeps that name for a refusal by Routing; the cases asked for `start_refused`.

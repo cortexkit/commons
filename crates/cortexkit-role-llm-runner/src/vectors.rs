@@ -188,6 +188,9 @@ pub const STOP_ALL_JSON: &str = include_str!("../test-vectors/llm-runner-v1/stop
 pub const SEND_PROMOTE_JSON: &str = include_str!("../test-vectors/llm-runner-v1/send-promote.json");
 pub const SELECTED_TURN_JSON: &str =
     include_str!("../test-vectors/llm-runner-v1/selected-turn.json");
+/// Billing-owner comparisons and run errors for parent-billed sessions.
+pub const BILLING_OWNER_JSON: &str =
+    include_str!("../test-vectors/llm-runner-v1/billing-owner.json");
 
 /// Every vector file as `(file name, contents)`, in the order
 /// [`SHA256SUMS`] lists them.
@@ -872,6 +875,7 @@ pub const FILES: &[(&str, &str)] = &[
         "follows-folder.json",
         include_str!("../test-vectors/llm-runner-v1/follows-folder.json"),
     ),
+    ("billing-owner.json", BILLING_OWNER_JSON),
     (
         "spend-check-wait.json",
         include_str!("../test-vectors/llm-runner-v1/spend-check-wait.json"),
@@ -1416,6 +1420,70 @@ mod tests {
         // The same code about another parameter is something else.
         let model = serde_json::json!({"field": "plan.model", "reason": "unsupported_model"});
         assert_eq!(WorkdirMissingDetail::read(&model), None);
+    }
+
+    #[test]
+    fn billing_owner_vectors() {
+        use crate::{
+            capabilities,
+            describe::check_describe,
+            errors,
+            send::{
+                SendReply, SendState, REASON_BILLING_OWNER_CHANGED, REASON_SCOPE_PARENT_PENDING,
+            },
+            BillingOwner,
+        };
+
+        let file = load("billing-owner.json");
+        assert!(check_describe(&file["describe"])
+            .unwrap()
+            .declares(capabilities::BILLING_OWNER));
+        assert!(capabilities::GROUPS.contains(&(capabilities::BILLING_OWNER, &[])));
+        for row in file["comparisons"].as_array().unwrap() {
+            let stored: Option<BillingOwner> = if row["stored"].is_null() {
+                None
+            } else {
+                Some(round_trip("stored billing owner", &row["stored"]))
+            };
+            let stamp = &row["now"];
+            let now = BillingOwner::from_stamp(
+                stamp["agent_id"].as_str(),
+                stamp["on_behalf_of_agent"].as_str(),
+                stamp["project_id"].as_str(),
+                stamp["billed_to_parent"].as_bool().unwrap_or_default(),
+            );
+            assert_eq!(
+                BillingOwner::stays(stored.as_ref(), &now, row["ran_before"].as_bool().unwrap()),
+                row["stays"].as_bool().unwrap(),
+                "{}",
+                row["name"]
+            );
+        }
+        for (row, code, class) in [
+            (
+                &file["run_errors"][0],
+                errors::BILLING_OWNER_CHANGED,
+                "permanent",
+            ),
+            (
+                &file["run_errors"][1],
+                errors::SCOPE_PARENT_PENDING,
+                "transient",
+            ),
+        ] {
+            assert_eq!(row["provider_code"], code);
+            assert_eq!(row["class"], class);
+            assert!(errors::CODES.contains(&code));
+            assert!(errors::provider_codes::CODES.contains(&code));
+            assert_eq!(row["retryable"], errors::is_retryable(code));
+            assert!(!errors::is_wait(code));
+        }
+        let sent: SendReply = round_trip("undelivered send", &file["send_status"]);
+        assert_eq!(sent.send_state(), SendState::NotDelivered);
+        assert_eq!(sent.reason.as_deref(), Some(REASON_BILLING_OWNER_CHANGED));
+        let sent: SendReply = round_trip("timed-out send", &file["pending_send_status"]);
+        assert_eq!(sent.send_state(), SendState::NotDelivered);
+        assert_eq!(sent.reason.as_deref(), Some(REASON_SCOPE_PARENT_PENDING));
     }
 
     #[test]

@@ -1654,6 +1654,10 @@ pub const REASON_SPEND_CHECK_UNAVAILABLE: &str = crate::errors::SPEND_CHECK_UNAV
 pub const REASON_SPENDING_UNSETTLED: &str = crate::errors::SPENDING_UNSETTLED;
 /// A selected turn's model no longer matched the session's choice when due.
 pub const REASON_SELECTION_CHANGED: &str = crate::errors::SELECTION_CHANGED;
+/// The send was never delivered because the session's billing owner changed.
+pub const REASON_BILLING_OWNER_CHANGED: &str = crate::errors::BILLING_OWNER_CHANGED;
+/// A send that never reached a host timed out waiting for the payer's scope.
+pub const REASON_SCOPE_PARENT_PENDING: &str = crate::errors::SCOPE_PARENT_PENDING;
 /// A handed prompt was provably never used and can no longer run. The send's
 /// own run took no model step, and the runner's record of every request proves
 /// none carried the words, including in other runs. Withdrawal was acknowledged,

@@ -76,6 +76,7 @@ mod plan_view;
 mod reply_method;
 pub use call_yield::Mode as CallYieldFixture;
 pub type CallYieldSnapshot = call_yield::Snapshot;
+mod billing_owner;
 pub mod block_order;
 mod call_outcomes;
 mod display;
@@ -274,6 +275,7 @@ fn queues_plain_sends(session: &str) -> bool {
         || session.starts_with("cf-session-hold-")
         || session.starts_with("cf-start-refused-")
         || session.starts_with("cf-follows_folder_missing_queued-")
+        || session.starts_with("cf-billing_owner_queued-")
         || session.starts_with("cf-wait_for_account")
 }
 
@@ -318,6 +320,8 @@ pub struct Defects {
     pub history_intake_legacy: bool,
     pub follows_folder_fixture: bool,
     pub follows_folder: Option<(&'static str, &'static str)>,
+    pub billing_owner_fixture: bool,
+    pub billing_owner: Option<(&'static str, &'static str)>,
     /// Enable the optional stable-prefix plan-note fixture.
     pub plan_notes_fixture: bool,
     /// Deliberate plan-note contract violation, selected by the kit self-tests.
@@ -950,6 +954,7 @@ struct World {
     fork_ingress: Mutex<fork_answer::Ingress>,
     intakes: Mutex<BTreeMap<String, history_intake::Intake>>,
     folders: Mutex<BTreeMap<String, follows_folder::Fixture>>,
+    billing_scopes: Mutex<BTreeMap<String, billing_owner::Fixture>>,
     routing_peers:
         Mutex<BTreeMap<String, cortexkit_role_llm_runner_conformance::RecordingRoutingPeer>>,
     routed_methods: Vec<String>,
@@ -1471,6 +1476,8 @@ struct UserCommandRec {
 
 #[derive(Clone, Debug, Default)]
 struct Sess {
+    billing_owner: Option<cortexkit_role_llm_runner::BillingOwner>,
+    billing_refused: bool,
     imported: bool,
     call_outcomes: Shared<BTreeMap<String, call_outcomes::Finish>>,
     pending_call_results: Shared<BTreeMap<String, Value>>,
@@ -2032,6 +2039,9 @@ impl Module {
             })
             .collect();
         for (session, run_id) in cut {
+            if billing_owner::recover(self, &session, &run_id)? {
+                continue;
+            }
             self.commit(&session, json!({ "kind": "resume" }))?;
             let open: Vec<String> = self.sessions.lock().unwrap()[&session]
                 .calls
@@ -2969,6 +2979,27 @@ impl Module {
                     sess.push(body, &run_id, Vec::new());
                 }
             }
+            "billing_owner" => {
+                sess.billing_owner = serde_json::from_value(record["owner"].clone()).unwrap()
+            }
+            "billing_refused" => {
+                if !(self.replayed.load(Ordering::SeqCst)
+                    && billing_owner::fault(&self.world, &session) == Some("forgets_refusal"))
+                {
+                    sess.billing_refused = true;
+                }
+            }
+            "billing_accept_prompt" => {
+                let id = text("send_id");
+                if let Some(send) = sess.sends.get(&id).cloned() {
+                    let ordinal = sess.push(
+                        json!({"role":"user","text":send.prompt}),
+                        &send.run_id,
+                        Vec::new(),
+                    );
+                    sess.sends.get_mut(&id).unwrap().row_id = sess.at_mut(ordinal).mid.clone();
+                }
+            }
             "routing_pause" | "routing_resume" => {
                 if let Some(run) = sess.run_mut(&text("run_id")) {
                     run.state = text("state");
@@ -3506,6 +3537,9 @@ impl Module {
             if !model_started && spend_check_wait::before_step(self, session, run_id, turn_index)? {
                 return Ok(());
             }
+            if !model_started && billing_owner::before_step(self, session, run_id, turn_index)? {
+                return Ok(());
+            }
             if !model_started && spending_unsettled::before_step(self, session, run_id, turn_index)?
             {
                 return Ok(());
@@ -3570,6 +3604,7 @@ impl Module {
             }
             let received = self.world.model_calls.lock().unwrap().insert(model_key);
             if received {
+                billing_owner::model_called(&self.world, session, run_id, turn_index);
                 spend_check_wait::model_called(&self.world, session, turn_index);
                 spending_unsettled::model_called(&self.world, session, turn_index);
             }
@@ -3700,6 +3735,7 @@ impl Module {
                 }
                 return Ok(());
             }
+            billing_owner::report_usage(&self.world, session, run_id);
             // The output-cap fixture is text-only. Its fake provider uses
             // whitespace-delimited tokens and one allowance across all parts,
             // reporting the number returned rather than merely clamping usage.
@@ -5905,6 +5941,7 @@ impl Module {
                     "client_message_id": request.client_message_id(&self.world.groups).ok().flatten(),
                     "on_spend_limit": request.on_spend_limit,
                     "hold_before_chat": spend_check_wait::hold_before_chat(&self.world, session)
+                        || billing_owner::hold_before_chat(&self.world, session)
                         || spending_unsettled::hold_before_chat(&self.world, session) }),
         )?;
         follows_folder::record_run(&self.world, session, &run_id, workdir);
@@ -7768,6 +7805,10 @@ fn ordered_reply(
     fault: Option<SendTurnReceipt>,
 ) -> Reply {
     match (queued.state.as_str(), &queued.delivery) {
+        ("not_delivered", _) if sess.billing_refused => respond(
+            SendReply::new("not_delivered")
+                .with_reason(queued.not_delivered_reason.as_deref().unwrap_or_default()),
+        ),
         ("pending", _) if fault == Some(SendTurnReceipt::SteerStepBeforeDelivery) => respond(
             SendReply::new("pending")
                 .with_submission_id(&queued.send_id)
@@ -7950,6 +7991,11 @@ pub struct FakeRoute {
 #[async_trait]
 impl RunnerRoute for FakeRoute {
     async fn request(&self, method: &str, params: Value) -> Result<Reply, RouteFailure> {
+        if billing_owner::refuse_paid(self, method)
+            .map_err(|Killed| RouteFailure::new("the module was killed"))?
+        {
+            return Ok(refuse(errors::BILLING_OWNER_CHANGED, None));
+        }
         if let Some(reply) = refusal_causes::refuse(self, method, &params) {
             return Ok(reply);
         }
@@ -8425,6 +8471,7 @@ impl FakeSubject {
                     routing_peers: Mutex::new(BTreeMap::new()),
                     intakes: Mutex::new(BTreeMap::new()),
                     folders: Mutex::new(BTreeMap::new()),
+                    billing_scopes: Mutex::new(BTreeMap::new()),
                     routed_methods: self.routed_methods.clone(),
                     host_created_at: Mutex::new(BTreeMap::new()),
                     read_tool_times: Mutex::new(BTreeMap::new()),
@@ -9058,7 +9105,27 @@ impl LlmRunnerSubject for FakeSubject {
 
     async fn kill_runner(&self, handle: &FakeHandle) -> Result<bool, HarnessError> {
         self.kill_now(handle);
-        Ok(self.hook_views)
+        Ok(self.hook_views || self.defects.billing_owner_fixture)
+    }
+
+    async fn arrange_billing_scope(
+        &self,
+        session: &str,
+        scope: cortexkit_role_llm_runner_conformance::BillingScope,
+    ) -> Result<bool, HarnessError> {
+        if !self.defects.billing_owner_fixture {
+            return Ok(false);
+        }
+        billing_owner::arrange(&self.world(), session, scope);
+        Ok(true)
+    }
+
+    async fn billing_owner_activity(
+        &self,
+        session: &str,
+    ) -> Result<Option<cortexkit_role_llm_runner_conformance::BillingOwnerActivity>, HarnessError>
+    {
+        Ok(billing_owner::activity(&self.world(), session))
     }
 
     fn cut_tool_result(
@@ -10568,7 +10635,14 @@ impl LlmRunnerSubject for FakeSubject {
     }
 
     fn delivery_clock_now_ms(&self) -> Option<u64> {
-        (self.defects.succession != Some("missing_clock")).then(|| self.world().now())
+        (self.defects.succession != Some("missing_clock")).then(|| {
+            let world = self.world();
+            if self.defects.billing_owner_fixture {
+                billing_owner::now(&world)
+            } else {
+                world.now()
+            }
+        })
     }
 
     fn reports_read_completed_at(&self) -> bool {
@@ -10652,6 +10726,9 @@ impl LlmRunnerSubject for FakeSubject {
                 })?;
                 spending_unsettled::tick(&module, session).map_err(|Killed| {
                     HarnessError::new("module was killed while retrying a spending wait")
+                })?;
+                billing_owner::tick(&module, session).map_err(|Killed| {
+                    HarnessError::new("module was killed while waiting for the payer's scope")
                 })?;
             }
         }
@@ -10854,6 +10931,7 @@ impl LlmRunnerSubject for FakeSubject {
             .remove(session)
             .ok_or_else(|| HarnessError::new("the model request is not held"))?;
         self.world().in_flight.lock().unwrap().remove(session);
+        billing_owner::report_usage(&self.world(), session, &run_id);
         if run_id.starts_with("fork:") {
             return Ok(());
         }

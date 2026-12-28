@@ -224,6 +224,10 @@ pub const SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
 pub use cortexkit_role_budget::SPENDING_UNSETTLED;
 /// A required spending check did not answer before the runner's bound (§9.36).
 pub use cortexkit_role_budget::SPEND_CHECK_UNAVAILABLE;
+/// The session's billing owner changed. Permanent: paid work needs a new session.
+pub const BILLING_OWNER_CHANGED: &str = "billing_owner_changed";
+/// The payer's scope is not known yet. Transient; the waiting step was not sent.
+pub const SCOPE_PARENT_PENDING: &str = "scope_parent_pending";
 
 /// Detail of a `catalog_withdrawn` refusal (§14.8).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
@@ -949,6 +953,8 @@ pub const CODES: &[&str] = &[
     SPEND_LIMIT_REACHED,
     SPEND_CHECK_UNAVAILABLE,
     SPENDING_UNSETTLED,
+    BILLING_OWNER_CHANGED,
+    SCOPE_PARENT_PENDING,
     PROVIDER_NOT_SIGNED_IN,
     MODEL_UNKNOWN,
     TOO_LARGE,
@@ -1035,6 +1041,7 @@ pub fn is_retryable(code: &str) -> bool {
             | CATALOG_WITHDRAWN
             | SPEND_CHECK_UNAVAILABLE
             | SPENDING_UNSETTLED
+            | SCOPE_PARENT_PENDING
             | provider_codes::CREDENTIAL_VAULT_UNAVAILABLE
     )
 }
@@ -1363,6 +1370,7 @@ pub mod provider_codes {
     /// can open no route any more (§9). Final; a new send under a live scope
     /// starts a new run.
     pub const SCOPE_ENDED: &str = "scope_ended";
+    pub use super::{BILLING_OWNER_CHANGED, SCOPE_PARENT_PENDING};
     /// The account's billing or spending allowance is exhausted.
     pub const BILLING_EXHAUSTED: &str = "billing_exhausted";
     /// The provider served an account other than the run's frozen account.
@@ -1443,6 +1451,8 @@ pub mod provider_codes {
         SPENDING_UNSETTLED,
         CREDENTIAL_VAULT_UNAVAILABLE,
         SCOPE_ENDED,
+        BILLING_OWNER_CHANGED,
+        SCOPE_PARENT_PENDING,
         PROVIDER_NOT_SIGNED_IN,
         MODEL_UNKNOWN,
         INVALID_PARAMS,

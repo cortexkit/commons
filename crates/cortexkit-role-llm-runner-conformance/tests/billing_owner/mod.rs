@@ -1,0 +1,132 @@
+use super::*;
+
+const FAULTS: &[(&str, &str, &str)] = &[
+    (
+        "billing_owner_same",
+        "drops_allowance_on_epoch",
+        "expected the run to complete",
+    ),
+    (
+        "billing_owner_agent",
+        "ignores_agent_change",
+        "expected permanent billing_owner_changed",
+    ),
+    (
+        "billing_owner_project",
+        "ignores_project_change",
+        "expected permanent billing_owner_changed",
+    ),
+    (
+        "billing_owner_new_link",
+        "ignores_new_link",
+        "expected permanent billing_owner_changed",
+    ),
+    ("billing_owner_returned", "forgets_refusal", "not refused"),
+    (
+        "billing_owner_changed_while_down",
+        "reuses_payer_on_restart",
+        "expected permanent billing_owner_changed",
+    ),
+    (
+        "billing_owner_queued",
+        "wrong_queued_reason",
+        "expected receipt for billing_owner_changed",
+    ),
+    (
+        "billing_owner_in_flight",
+        "reattributes_in_flight",
+        "did not keep its original payer and IDs",
+    ),
+    (
+        "billing_owner_parent_pending",
+        "spends_while_pending",
+        "budget question went out",
+    ),
+    (
+        "billing_owner_parent_describe",
+        "compares_pending_as_unlinked",
+        "ended before 60 seconds",
+    ),
+    (
+        "billing_owner_parent_timeout",
+        "pending_timeout_permanent",
+        "expected transient scope_parent_pending",
+    ),
+    (
+        "billing_owner_parent_ended",
+        "ended_treated_as_pending",
+        "expected permanent scope_ended",
+    ),
+    (
+        "billing_owner_non_owner",
+        "uses_carrier_as_payer",
+        "did not ask the budget owner with the session's payer",
+    ),
+    (
+        "billing_owner_unlinked",
+        "freezes_unlinked_owner",
+        "expected the run to complete",
+    ),
+];
+
+async fn exercise(
+    declared: bool,
+    fixture: bool,
+    fault: Option<(&'static str, &'static str)>,
+) -> SuiteReport {
+    let mut subject = FakeSubject::new(Defects {
+        billing_owner_fixture: fixture,
+        billing_owner: fault,
+        ..Defects::default()
+    });
+    subject.capabilities.extend([
+        Capability::SendStatus,
+        Capability::ForkAnswer,
+        Capability::DeliveryOrder,
+    ]);
+    if declared {
+        subject.capabilities.insert(Capability::BillingOwner);
+    }
+    let dir = tempfile::tempdir().unwrap();
+    run_suite_with(
+        &subject,
+        dir.path(),
+        SuiteOptions::new().only(|name| name.starts_with("billing_owner_")),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn billing_owner_cases_pass_with_fixture_and_skip_without_it() {
+    for (declared, fixture) in [(true, true), (true, false), (false, true)] {
+        let report = exercise(declared, fixture, None).await;
+        assert_eq!(report.cases.len(), FAULTS.len(), "{}", report.render());
+        for &(name, _, _) in FAULTS {
+            if declared && fixture {
+                assert_eq!(
+                    report.outcome(name),
+                    Some(&CaseOutcome::Passed),
+                    "{}",
+                    report.render()
+                );
+            } else {
+                assert!(
+                    matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { .. })),
+                    "{}",
+                    report.render()
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn billing_owner_faults_fail_each_case_by_name() {
+    for &(name, fault, expected) in FAULTS {
+        let report = exercise(true, true, Some((name, fault))).await;
+        let reason = failed(&report, name);
+        assert!(reason.contains(expected), "{name}: {reason}");
+        assert_none_failed_but(&report, &[name]);
+    }
+}

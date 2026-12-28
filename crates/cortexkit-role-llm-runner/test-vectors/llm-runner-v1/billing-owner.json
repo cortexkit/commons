@@ -1,0 +1,76 @@
+{
+  "describe": {
+    "majors": [{ "version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.send", "send.status", "run.result"], "stability": "alpha" }],
+    "implementation_version": "0.10.104",
+    "capabilities": ["billing_owner"],
+    "session_capabilities_from": "baseline"
+  },
+  "comparisons": [
+    {
+      "name": "first_linked_stamp",
+      "now": { "on_behalf_of_agent": "agent-a", "project_id": "project-a", "billed_to_parent": true },
+      "ran_before": false,
+      "stays": true
+    },
+    {
+      "name": "same_agent_from_either_stamp_member",
+      "stored": { "agent_id": "agent-a", "project_id": "project-a", "billed_to_parent": true },
+      "now": { "agent_id": "agent-a", "on_behalf_of_agent": "agent-b", "project_id": "project-a", "billed_to_parent": true },
+      "ran_before": true,
+      "stays": true
+    },
+    {
+      "name": "new_agent",
+      "stored": { "agent_id": "agent-a", "project_id": "project-a", "billed_to_parent": true },
+      "now": { "on_behalf_of_agent": "agent-b", "project_id": "project-a", "billed_to_parent": true },
+      "ran_before": true,
+      "stays": false
+    },
+    {
+      "name": "new_project",
+      "stored": { "agent_id": "agent-a", "project_id": "project-a", "billed_to_parent": true },
+      "now": { "agent_id": "agent-a", "project_id": "project-b", "billed_to_parent": true },
+      "ran_before": true,
+      "stays": false
+    },
+    {
+      "name": "new_link",
+      "stored": { "billed_to_parent": false },
+      "now": { "agent_id": "agent-a", "billed_to_parent": true },
+      "ran_before": true,
+      "stays": false
+    },
+    {
+      "name": "lost_link",
+      "stored": { "agent_id": "agent-a", "billed_to_parent": true },
+      "now": { "agent_id": "agent-a" },
+      "ran_before": true,
+      "stays": false
+    },
+    {
+      "name": "no_link_on_either_stamp",
+      "stored": { "agent_id": "agent-a", "project_id": "project-a", "billed_to_parent": false },
+      "now": { "agent_id": "agent-b", "project_id": "project-b", "billed_to_parent": false },
+      "ran_before": true,
+      "stays": true
+    },
+    {
+      "name": "legacy_session_linked",
+      "now": { "agent_id": "agent-a", "billed_to_parent": true },
+      "ran_before": true,
+      "stays": false
+    },
+    {
+      "name": "legacy_session_unlinked",
+      "now": { "agent_id": "agent-a" },
+      "ran_before": true,
+      "stays": true
+    }
+  ],
+  "run_errors": [
+    { "class": "permanent", "provider_code": "billing_owner_changed", "retryable": false },
+    { "class": "transient", "provider_code": "scope_parent_pending", "retryable": true }
+  ],
+  "send_status": { "state": "not_delivered", "reason": "billing_owner_changed" },
+  "pending_send_status": { "state": "not_delivered", "reason": "scope_parent_pending" }
+}
