@@ -57,7 +57,12 @@ pub use call_yield::CallYieldObservation;
 mod call_control_dependencies;
 mod stop_all;
 pub use stop_all::{StopAllObservation, StopAllTarget};
+mod billing_owner;
 mod follows_folder;
+pub use billing_owner::{
+    BillingBudgetQuestion, BillingHoldRelease, BillingOwnerActivity, BillingProviderRequest,
+    BillingScope,
+};
 mod history_intake;
 mod host_history;
 mod host_start;

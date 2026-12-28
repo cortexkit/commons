@@ -34,6 +34,8 @@ pub mod attachments;
 pub mod attribution;
 pub mod awaits;
 pub mod baseline;
+pub mod billing_owner;
+pub use billing_owner::BillingOwner;
 pub mod cache;
 mod call_carrier;
 pub mod call_input_receipt;
@@ -613,6 +615,8 @@ pub mod capabilities {
     /// looks before every start, that of a queued send included, and refuses with
     /// [`crate::errors::WorkdirMissingDetail`] when it isn't there (CONTRACT §9.37).
     pub const FOLLOWS_FOLDER: &str = "follows_folder";
+    /// A session billed to its parent keeps its original billing owner (§9.40).
+    pub const BILLING_OWNER: &str = "billing_owner";
     /// A run whose session's scope has ended waits 60 seconds for a later
     /// epoch, then ends with [`crate::errors::provider_codes::SCOPE_ENDED`]
     /// (§9).
@@ -852,6 +856,7 @@ pub mod capabilities {
         (PRE_USER_REPLACE, &[ops::SESSION_READ]),
         (HOOKS_AT_ACCEPTANCE, &[ops::SESSION_REFRESH]),
         (FOLLOWS_FOLDER, &[]),
+        (BILLING_OWNER, &[]),
         (SCOPE_END_WAIT, &[]),
         (STOPPED_REPLY, &[]),
         (SAVED_OUTPUT, &[]),

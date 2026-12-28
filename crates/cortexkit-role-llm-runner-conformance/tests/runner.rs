@@ -4,6 +4,7 @@
 mod account_route;
 mod adopt_import;
 mod adopt_open;
+mod billing_owner;
 mod cache_policy;
 mod compaction_change;
 mod fake;
@@ -2257,6 +2258,7 @@ const OPTIONAL_GROUPS: &[Capability] = &[
     Capability::ForkEffort,
     Capability::HistoryIntake,
     Capability::FollowsFolder,
+    Capability::BillingOwner,
     Capability::PlanNotes,
     Capability::MediaRefs,
     Capability::ToolMediaRefs,

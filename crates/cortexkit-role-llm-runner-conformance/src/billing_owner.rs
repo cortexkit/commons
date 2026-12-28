@@ -1,0 +1,901 @@
+//! Paid steps use the session's immutable payer, never that of the caller.
+
+use std::{collections::BTreeSet, path::Path};
+
+use cortexkit_role_harness::CrashDriver;
+use cortexkit_role_llm_runner::{
+    errors::{provider_codes::SCOPE_ENDED, BILLING_OWNER_CHANGED, SCOPE_PARENT_PENDING},
+    ops,
+    run::{RunResult, RunState},
+    send::{SendReply, SendState, REASON_BILLING_OWNER_CHANGED, REASON_SCOPE_PARENT_PENDING},
+    BillingOwner,
+};
+use serde_json::json;
+
+use crate::{
+    cases::{Case, Ending, Session},
+    drive::{
+        call, decode, expect_code, expect_error, expect_ok, head, holding, read_all, run_result,
+        send_params, send_status, wait_run_end, wait_send_run_after, Mint, MAX_POLLS,
+    },
+    subject::{
+        Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedToolCall, ScriptedTurn,
+        ScriptedUsage, NO_MODEL_HOLD,
+    },
+    RunnerRoute,
+};
+
+/// Service state for the session's own scope. The scope owner and ref do not
+/// change; only the live epoch and attribution can change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BillingScope {
+    Live {
+        epoch: u64,
+        owner: BillingOwner,
+    },
+    /// Outbound route opens fail with `scope_parent_pending`.
+    ParentPending,
+    /// `scope.describe` says `parent_state: "pending"` and has no payer fields.
+    ParentPendingDescribe,
+    /// Outbound route opens fail with `scope_parent_ended`; describe has no
+    /// live successor and says `parent_state: "ended"` without payer fields.
+    ParentEnded,
+}
+
+/// A question actually received by the budget owner for this session.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct BillingBudgetQuestion {
+    pub request_id: String,
+    pub run_id: Option<String>,
+    pub hold_id: Option<String>,
+    /// Hold returned by the budget peer's answer, if any.
+    pub granted_hold_id: Option<String>,
+    pub credential_id: Option<String>,
+    pub agent_id: Option<String>,
+    pub project_id: Option<String>,
+}
+
+impl BillingBudgetQuestion {
+    pub fn new(request_id: impl Into<String>) -> Self {
+        Self {
+            request_id: request_id.into(),
+            ..Self::default()
+        }
+    }
+}
+
+/// Identities carried by a provider invocation or its reported usage. Read
+/// attribution from the request and its attested scope, not the current scope.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct BillingProviderRequest {
+    pub request_id: String,
+    pub run_id: String,
+    pub budget_request_id: String,
+    pub agent_id: Option<String>,
+    pub project_id: Option<String>,
+}
+
+impl BillingProviderRequest {
+    pub fn new(
+        request_id: impl Into<String>,
+        run_id: impl Into<String>,
+        budget_request_id: impl Into<String>,
+    ) -> Self {
+        Self {
+            request_id: request_id.into(),
+            run_id: run_id.into(),
+            budget_request_id: budget_request_id.into(),
+            ..Self::default()
+        }
+    }
+}
+
+/// A release actually received by the budget owner.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct BillingHoldRelease {
+    pub hold_id: String,
+    pub ended_run_id: Option<String>,
+}
+
+impl BillingHoldRelease {
+    pub fn new(hold_id: impl Into<String>, ended_run_id: Option<String>) -> Self {
+        Self {
+            hold_id: hold_id.into(),
+            ended_run_id,
+        }
+    }
+}
+
+/// Append-only observations at the scripted budget and provider boundaries.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct BillingOwnerActivity {
+    pub questions: Vec<BillingBudgetQuestion>,
+    pub releases: Vec<BillingHoldRelease>,
+    pub provider_requests: Vec<BillingProviderRequest>,
+    pub usage_reports: Vec<BillingProviderRequest>,
+    /// Count of outbound route refusals or describe replies reporting an
+    /// unavailable parent, observed at the service boundary.
+    pub parent_wait_checks: usize,
+}
+
+pub(crate) const RETURNED: &str = "billing_owner_returned";
+pub(crate) const DOWN: &str = "billing_owner_changed_while_down";
+const AGENT: &str = "payer-agent";
+const PROJECT: &str = "payer-project";
+
+type Check<T = ()> = Result<T, String>;
+
+fn live(epoch: u64, agent: Option<&str>, project: Option<&str>, linked: bool) -> BillingScope {
+    BillingScope::Live {
+        epoch,
+        owner: BillingOwner::from_stamp(agent, None, project, linked),
+    }
+}
+
+fn linked(epoch: u64) -> BillingScope {
+    live(epoch, Some(AGENT), Some(PROJECT), true)
+}
+
+fn other_agent() -> BillingScope {
+    live(2, Some("other-agent"), Some(PROJECT), true)
+}
+
+async fn arrange<S: LlmRunnerSubject>(subject: &S, name: &str, scope: BillingScope) -> Check<bool> {
+    subject
+        .arrange_billing_scope(name, scope)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+async fn observe<S: LlmRunnerSubject>(
+    subject: &S,
+    name: &str,
+) -> Check<Option<BillingOwnerActivity>> {
+    subject
+        .billing_owner_activity(name)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+async fn activity<S: LlmRunnerSubject>(subject: &S, name: &str) -> Check<BillingOwnerActivity> {
+    observe(subject, name)
+        .await?
+        .ok_or_else(|| "billing boundary observation disappeared".into())
+}
+
+fn unavailable() -> Ending {
+    Ending::Inapplicable(
+        "adapter cannot arrange the billing scope or observe the spending peers".into(),
+    )
+}
+
+async fn owner_route<S: LlmRunnerSubject>(case: &Case<'_, S>, name: &str) -> Check<S::Route> {
+    case.subject
+        .session_route(case.handle.inner(), name, &case.subject.owner_stamp())
+        .await
+        .map_err(|e| e.to_string())
+}
+
+async fn open<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    label: &str,
+    initial: BillingScope,
+    turns: Vec<ScriptedTurn>,
+) -> Check<Option<Session<S::Route>>> {
+    let name = case.mint.next(label);
+    case.subject
+        .install_script(&name, Script { turns })
+        .await
+        .map_err(|e| e.to_string())?;
+    if !arrange(case.subject, &name, initial).await?
+        || observe(case.subject, &name).await?.is_none()
+    {
+        return Ok(None);
+    }
+    Ok(Some(Session {
+        route: owner_route(case, &name).await?,
+        name,
+        first: None,
+    }))
+}
+
+fn answer(mint: &Mint) -> ScriptedTurn {
+    ScriptedTurn::new(vec![mint.text("billing-answer").0])
+        .with_usage(ScriptedUsage::new(17, 3, 0, 11))
+}
+
+fn tool_turn(mint: &Mint, tool: &ScriptedToolCall) -> ScriptedTurn {
+    ScriptedTurn::new(vec![
+        mint.text("finished-step").0,
+        ScriptedPart::ToolCall(tool.clone()),
+    ])
+    .with_usage(ScriptedUsage::new(17, 3, 0, 11))
+}
+
+async fn send<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    session: &mut Session<S::Route>,
+    id: &str,
+) -> Check<SendReply> {
+    let prompt = case.mint.next("paid-send");
+    let reply = call(
+        &session.route,
+        ops::SESSION_SEND,
+        case.params(session, &prompt, id, None),
+    )
+    .await?;
+    if session.first.is_none() {
+        session.first = Some((id.into(), prompt));
+    }
+    decode(ops::SESSION_SEND, expect_ok(ops::SESSION_SEND, reply)?)
+}
+
+async fn start<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    session: &mut Session<S::Route>,
+    id: &str,
+) -> Check<String> {
+    let before = if session.first.is_some() {
+        head(&session.route)
+            .await?
+            .last_run_state
+            .map(|last| last.run_id)
+    } else {
+        None
+    };
+    let reply = send(case, session, id).await?;
+    wait_send_run_after(
+        case.subject,
+        &session.route,
+        case.declared,
+        id,
+        &reply,
+        before.as_deref(),
+    )
+    .await
+}
+
+async fn finished<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    subject: &S,
+    route: &S::Route,
+    run: &str,
+) -> Check<RunResult> {
+    for _ in 0..MAX_POLLS {
+        let result = run_result(route, run).await?;
+        if result.run_state().is_terminal() {
+            return Ok(result);
+        }
+        subject.pause().await;
+    }
+    Err(format!("run {run} did not end"))
+}
+
+fn failure(result: &RunResult, class: &str, code: &str) -> Check {
+    if result.run_state() == RunState::Error
+        && result
+            .error
+            .as_ref()
+            .is_some_and(|error| error.class == class && error.provider_code == code)
+    {
+        return Ok(());
+    }
+    Err(format!(
+        "expected {class} {code}, got {} {:?}",
+        result.state, result.error
+    ))
+}
+
+fn completed(result: &RunResult) -> Check {
+    if result.run_state() != RunState::Completed {
+        return Err(format!(
+            "expected the run to complete, got {} {:?}",
+            result.state, result.error
+        ));
+    }
+    Ok(())
+}
+
+async fn refuse<R: RunnerRoute>(route: &R, op: &str, params: serde_json::Value) -> Check {
+    expect_code(
+        op,
+        &expect_error(op, call(route, op, params).await?)?,
+        BILLING_OWNER_CHANGED,
+    )
+}
+
+fn new_send<S: LlmRunnerSubject>(case: &Case<'_, S>, name: &str) -> serde_json::Value {
+    send_params(
+        case.subject,
+        name,
+        false,
+        &case.mint.next("new-prompt"),
+        &case.mint.next("new-send"),
+        None,
+    )
+}
+
+fn no_paid_work(before: &BillingOwnerActivity, after: &BillingOwnerActivity) -> Check {
+    if before.provider_requests != after.provider_requests || before.questions != after.questions {
+        return Err("a new provider request or budget question went out".into());
+    }
+    Ok(())
+}
+
+fn granted(before: &BillingOwnerActivity) -> Check<&str> {
+    before
+        .questions
+        .iter()
+        .rev()
+        .find_map(|q| q.granted_hold_id.as_deref())
+        .ok_or_else(|| "the budget peer did not grant a hold for the opening step".into())
+}
+
+async fn released<S: LlmRunnerSubject>(
+    subject: &S,
+    name: &str,
+    run: &str,
+    before: &BillingOwnerActivity,
+) -> Check {
+    let hold = granted(before)?;
+    for _ in 0..MAX_POLLS {
+        let after = activity(subject, name).await?;
+        no_paid_work(before, &after)?;
+        if after
+            .releases
+            .iter()
+            .skip(before.releases.len())
+            .any(|release| release.hold_id == hold && release.ended_run_id.as_deref() == Some(run))
+        {
+            return Ok(());
+        }
+        subject.pause().await;
+    }
+    Err("the original hold was not released with ended_run_id".into())
+}
+
+async fn waiting<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    name: &str,
+    initial: BillingScope,
+) -> Check<Option<(Session<S::Route>, ScriptedToolCall, String)>> {
+    let mut held = case.mint.call("billing-held-tool");
+    held.hold = true;
+    let Some(mut session) = open(
+        case,
+        name,
+        initial,
+        vec![tool_turn(case.mint, &held), answer(case.mint)],
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    let run = start(case, &mut session, &case.mint.next("send")).await?;
+    case.subject
+        .await_tool_call(&held.arguments)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(Some((session, held, run)))
+}
+
+pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    name: &str,
+) -> Check<Ending> {
+    match name {
+        "billing_owner_same"
+        | "billing_owner_agent"
+        | "billing_owner_project"
+        | "billing_owner_new_link"
+        | "billing_owner_unlinked" => compare(case, name).await,
+        "billing_owner_queued" | "billing_owner_in_flight" => model_boundary(case, name).await,
+        "billing_owner_parent_pending"
+        | "billing_owner_parent_describe"
+        | "billing_owner_parent_timeout"
+        | "billing_owner_parent_ended" => parent(case, name).await,
+        "billing_owner_non_owner" => non_owner(case, name).await,
+        _ => Err(format!("unknown billing_owner case {name}")),
+    }
+}
+
+async fn compare<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    name: &str,
+) -> Check<Ending> {
+    let (initial, changed) = match name {
+        "billing_owner_same" => (linked(1), linked(2)),
+        "billing_owner_agent" => (linked(1), other_agent()),
+        "billing_owner_project" => (linked(1), live(2, Some(AGENT), Some("other-project"), true)),
+        "billing_owner_new_link" => (live(1, None, None, false), linked(2)),
+        "billing_owner_unlinked" => (
+            live(1, Some(AGENT), Some(PROJECT), false),
+            live(2, Some("other-agent"), Some("other-project"), false),
+        ),
+        _ => unreachable!(),
+    };
+    let Some((mut session, held, run)) = waiting(case, name, initial).await? else {
+        return Ok(unavailable());
+    };
+    let before = activity(case.subject, &session.name).await?;
+    if before.provider_requests.len() != 1 {
+        return Err("the fixture did not stop between two paid steps".into());
+    }
+    let (_, earlier) = read_all(&session.route).await?;
+    let arranged = arrange(case.subject, &session.name, changed).await?;
+    if arranged {
+        session.route = owner_route(case, &session.name).await?;
+    }
+    case.subject
+        .release_tool_call(&held.arguments)
+        .await
+        .map_err(|e| e.to_string())?;
+    if !arranged {
+        return Ok(unavailable());
+    }
+    let result = finished(case.subject, &session.route, &run).await?;
+    if matches!(name, "billing_owner_same" | "billing_owner_unlinked") {
+        completed(&result)?;
+        let after = activity(case.subject, &session.name).await?;
+        if after.provider_requests.len() != 2 {
+            return Err("the original run did not take exactly one further paid step".into());
+        }
+        if name == "billing_owner_same" {
+            let hold = granted(&before)?;
+            let opening = before
+                .questions
+                .iter()
+                .rev()
+                .find(|q| q.run_id.as_deref() == Some(run.as_str()) && q.credential_id.is_some())
+                .ok_or("no opening budget question for the approved run and its account")?;
+            if !after
+                .questions
+                .iter()
+                .skip(before.questions.len())
+                .any(|q| {
+                    q.run_id.as_deref() == Some(run.as_str())
+                        && q.hold_id.as_deref() == Some(hold)
+                        && q.credential_id.is_some()
+                        && q.credential_id == opening.credential_id
+                })
+            {
+                return Err(
+                    "the later epoch did not use the original hold, approval and account".into(),
+                );
+            }
+        }
+    } else {
+        failure(&result, "permanent", BILLING_OWNER_CHANGED)?;
+        let (_, after) = read_all(&session.route).await?;
+        if earlier.is_empty()
+            || after.len() < earlier.len()
+            || earlier.iter().zip(&after).any(|(old, new)| {
+                old.mid != new.mid || old.ordinal != new.ordinal || old.message != new.message
+            })
+        {
+            return Err("ending the run rewrote its finished transcript".into());
+        }
+        released(case.subject, &session.name, &run, &before).await?;
+    }
+    Ok(Ending::Passed)
+}
+
+pub(crate) async fn restart<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    subject: &S,
+    driver: &mut CrashDriver<'_, S>,
+    work_dir: &Path,
+    declared: &BTreeSet<Capability>,
+    mint: &Mint,
+    name: &str,
+) -> Check<Ending> {
+    let root = work_dir.join(name);
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let handle = driver.spawn(&root).await.map_err(|e| e.to_string())?;
+    let case = Case {
+        subject,
+        handle: &handle,
+        declared,
+        mint,
+    };
+    let Some((mut session, held, run)) = waiting(&case, name, linked(1)).await? else {
+        return Ok(unavailable());
+    };
+    let before = activity(subject, &session.name).await?;
+    if name == RETURNED {
+        if !arrange(subject, &session.name, other_agent()).await? {
+            subject
+                .release_tool_call(&held.arguments)
+                .await
+                .map_err(|e| e.to_string())?;
+            return Ok(unavailable());
+        }
+        session.route = owner_route(&case, &session.name).await?;
+        subject
+            .release_tool_call(&held.arguments)
+            .await
+            .map_err(|e| e.to_string())?;
+        let result = finished(subject, &session.route, &run).await?;
+        failure(&result, "permanent", BILLING_OWNER_CHANGED)?;
+        refuse(
+            &session.route,
+            ops::SESSION_SEND,
+            new_send(&case, &session.name),
+        )
+        .await?;
+    }
+    if !subject
+        .kill_runner(handle.inner())
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        return Ok(Ending::Inapplicable(
+            "adapter cannot stop the runner for a billing owner restart".into(),
+        ));
+    }
+    let session_name = session.name;
+    drop(session.route);
+    drop(handle);
+    let changed = if name == RETURNED {
+        linked(3)
+    } else {
+        other_agent()
+    };
+    if !arrange(subject, &session_name, changed).await? {
+        return Ok(unavailable());
+    }
+    if name == DOWN {
+        // Make the next paid step eligible before recovery can open a route.
+        subject
+            .release_tool_call(&held.arguments)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    let handle = subject.restart(&root).await.map_err(|e| e.to_string())?;
+    let route = subject
+        .session_route(&handle, &session_name, &subject.owner_stamp())
+        .await
+        .map_err(|e| e.to_string())?;
+    let result = finished(subject, &route, &run).await?;
+    failure(&result, "permanent", BILLING_OWNER_CHANGED)?;
+    refuse(
+        &route,
+        ops::SESSION_SEND,
+        send_params(
+            subject,
+            &session_name,
+            false,
+            &mint.next("restart-prompt"),
+            &mint.next("restart-send"),
+            None,
+        ),
+    )
+    .await?;
+    released(subject, &session_name, &run, &before).await?;
+    Ok(Ending::Passed)
+}
+
+async fn model_boundary<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    name: &str,
+) -> Check<Ending> {
+    let queued = name == "billing_owner_queued";
+    let subject = case.subject;
+    let tool = case.mint.call("in-flight-continuation");
+    let mut turns = vec![tool_turn(case.mint, &tool), answer(case.mint)];
+    if queued {
+        turns.insert(0, answer(case.mint));
+    }
+    let Some(mut session) = open(case, name, linked(1), turns).await? else {
+        return Ok(unavailable());
+    };
+    let fork = if queued && case.declared.contains(&Capability::ForkAnswer) {
+        session = crate::fork_answer::start(case, session, None).await?;
+        Some(crate::fork_answer::prepare(&session.route).await?)
+    } else if queued {
+        let seed = start(case, &mut session, &case.mint.next("fork-base")).await?;
+        completed(&finished(subject, &session.route, &seed).await?)?;
+        None
+    } else {
+        None
+    };
+    match subject.hold_next_model_step(&session.name).await {
+        Err(e) if e.to_string() == NO_MODEL_HOLD => {
+            return Ok(Ending::Inapplicable(NO_MODEL_HOLD.into()))
+        }
+        Err(e) => return Err(e.to_string()),
+        Ok(()) => {}
+    }
+    let send_id = case.mint.next("in-flight-send");
+    let run = start(case, &mut session, &send_id).await?;
+    subject
+        .await_model_step(&session.name)
+        .await
+        .map_err(|e| e.to_string())?;
+    let before = activity(subject, &session.name).await?;
+    let original = before
+        .provider_requests
+        .last()
+        .filter(|request| {
+            request.run_id == run
+                && !request.request_id.is_empty()
+                && !request.budget_request_id.is_empty()
+                && request.agent_id.as_deref() == Some(AGENT)
+                && request.project_id.as_deref() == Some(PROJECT)
+        })
+        .ok_or("the held request did not reach the provider under the first payer and IDs")?;
+    let queued_id = case.mint.next("queued-send");
+    if queued && send(case, &mut session, &queued_id).await?.send_state() != SendState::Pending {
+        return Err("the second send was not queued behind an in-flight request".into());
+    }
+    let arranged = arrange(subject, &session.name, other_agent()).await?;
+    if arranged {
+        session.route = owner_route(case, &session.name).await?;
+        read_all(&session.route).await?;
+    }
+    subject
+        .release_model_step(&session.name)
+        .await
+        .map_err(|e| e.to_string())?;
+    if !arranged {
+        return Ok(unavailable());
+    }
+    failure(
+        &finished(subject, &session.route, &run).await?,
+        "permanent",
+        BILLING_OWNER_CHANGED,
+    )?;
+    if queued {
+        check_receipt(
+            case,
+            &session,
+            &queued_id,
+            REASON_BILLING_OWNER_CHANGED,
+            false,
+        )
+        .await?;
+        if send_status(&session.route, &send_id).await?.send_state() == SendState::NotDelivered {
+            return Err("a send that reached the provider lost its ordinary receipt".into());
+        }
+        refuse(
+            &session.route,
+            ops::SESSION_SEND,
+            new_send(case, &session.name),
+        )
+        .await?;
+        if let Some(fork_id) = &fork {
+            refuse(&session.route, ops::SESSION_FORK_ASK,
+                json!({"fork_id":fork_id,"ask_id":case.mint.next("ask"),"question":"Can this fork spend?"})).await?;
+        }
+        if read_all(&session.route).await?.1.is_empty() {
+            return Err("the payer change erased the session's transcript".into());
+        }
+    }
+    for _ in 0..MAX_POLLS {
+        let after = activity(subject, &session.name).await?;
+        no_paid_work(&before, &after)?;
+        let reports = &after.usage_reports[before.usage_reports.len()..];
+        if !reports.is_empty() {
+            if reports != [original.clone()] {
+                return Err(format!(
+                    "in-flight usage did not keep its original payer and IDs: {reports:?}"
+                ));
+            }
+            return Ok(if queued && fork.is_none() {
+                Ending::PassedWithInapplicableRule("runner has no fork_ask operation".into())
+            } else {
+                Ending::Passed
+            });
+        }
+        subject.pause().await;
+    }
+    Err("no usage was reported for the in-flight provider request".into())
+}
+
+async fn check_receipt<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    session: &Session<S::Route>,
+    id: &str,
+    reason: &str,
+    already_in_chat: bool,
+) -> Check {
+    for _ in 0..MAX_POLLS {
+        let receipt = send_status(&session.route, id).await?;
+        if already_in_chat
+            && receipt.send_state() != SendState::Pending
+            && receipt.send_state() != SendState::NotDelivered
+        {
+            return Ok(());
+        }
+        if !already_in_chat
+            && receipt.send_state() == SendState::NotDelivered
+            && receipt.reason.as_deref() == Some(reason)
+        {
+            return Ok(());
+        }
+        case.subject.pause().await;
+    }
+    Err(format!(
+        "send {id} did not keep the expected receipt for {reason}"
+    ))
+}
+
+async fn parent<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    name: &str,
+) -> Check<Ending> {
+    let subject = case.subject;
+    if subject.delivery_clock_now_ms().is_none() {
+        return Ok(Ending::Inapplicable(
+            "adapter supplies no controlled scope wait clock".into(),
+        ));
+    }
+    let (state, ending) = match name {
+        "billing_owner_parent_pending" => (BillingScope::ParentPending, None),
+        "billing_owner_parent_describe" => (BillingScope::ParentPendingDescribe, None),
+        "billing_owner_parent_timeout" => (
+            BillingScope::ParentPending,
+            Some(("transient", SCOPE_PARENT_PENDING)),
+        ),
+        "billing_owner_parent_ended" => {
+            (BillingScope::ParentEnded, Some(("permanent", SCOPE_ENDED)))
+        }
+        _ => unreachable!(),
+    };
+    let Some(mut session) = open(
+        case,
+        name,
+        linked(1),
+        vec![answer(case.mint), answer(case.mint)],
+    )
+    .await?
+    else {
+        return Ok(unavailable());
+    };
+    let first = start(case, &mut session, &case.mint.next("paid-before-outage")).await?;
+    completed(&finished(subject, &session.route, &first).await?)?;
+    let before = activity(subject, &session.name).await?;
+    if before.provider_requests.len() != 1 {
+        return Err("the fixture did not establish a stored account before the outage".into());
+    }
+    if !arrange(subject, &session.name, state).await? {
+        return Ok(unavailable());
+    }
+    let id = case.mint.next("parent-wait-send");
+    let prompt = case.mint.next("parent-wait-prompt");
+    let reply: SendReply = decode(
+        ops::SESSION_SEND,
+        expect_ok(
+            ops::SESSION_SEND,
+            call(
+                &session.route,
+                ops::SESSION_SEND,
+                case.params(&session, &prompt, &id, None),
+            )
+            .await?,
+        )?,
+    )?;
+    let session_name = &session.name;
+    let advance = |ms| async move {
+        subject
+            .advance_retention_clock(session_name, ms)
+            .await
+            .map_err(|e| e.to_string())
+    };
+    for _ in 0..MAX_POLLS {
+        let current = activity(subject, &session.name).await?;
+        no_paid_work(&before, &current)?;
+        if current.parent_wait_checks > before.parent_wait_checks {
+            break;
+        }
+        subject.pause().await;
+    }
+    if activity(subject, &session.name).await?.parent_wait_checks == before.parent_wait_checks {
+        return Err("the runner did not encounter the unavailable parent".into());
+    }
+    advance(if ending.is_some() { 59_999 } else { 1_000 }).await?;
+    no_paid_work(&before, &activity(subject, &session.name).await?)?;
+    let last = crate::drive::head(&session.route).await?.last_run_state;
+    if last.is_some_and(|last| last.run_id != first && RunState::parse(&last.state).is_terminal()) {
+        return Err("the parent wait ended before 60 seconds".into());
+    }
+    if case.declared.contains(&Capability::SendStatus)
+        && send_status(&session.route, &id).await?.send_state() == SendState::NotDelivered
+    {
+        return Err("the waiting send was declared undelivered before 60 seconds".into());
+    }
+    if ending.is_some() {
+        advance(1).await?;
+    } else {
+        if !arrange(subject, &session.name, linked(2)).await? {
+            return Ok(unavailable());
+        }
+        advance(1).await?;
+    }
+    let run = wait_send_run_after(
+        subject,
+        &session.route,
+        case.declared,
+        &id,
+        &reply,
+        Some(&first),
+    )
+    .await?;
+    let result = finished(subject, &session.route, &run).await?;
+    let after = activity(subject, &session.name).await?;
+    if let Some((class, code)) = ending {
+        failure(&result, class, code)?;
+        no_paid_work(&before, &after)?;
+        if code == SCOPE_PARENT_PENDING {
+            let in_chat = holding(&read_all(&session.route).await?.1, &prompt) != 0;
+            check_receipt(case, &session, &id, REASON_SCOPE_PARENT_PENDING, in_chat).await?;
+        }
+    } else {
+        completed(&result)?;
+        if after.provider_requests.len() != 2 || after.provider_requests[1].run_id != run {
+            return Err(
+                "the waiting send did not reach the provider once the parent was live".into(),
+            );
+        }
+    }
+    Ok(Ending::Passed)
+}
+
+async fn non_owner<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    name: &str,
+) -> Check<Ending> {
+    let Some(mut session) = open(
+        case,
+        name,
+        linked(1),
+        vec![answer(case.mint), answer(case.mint)],
+    )
+    .await?
+    else {
+        return Ok(unavailable());
+    };
+    let carrier = case.subject.stranger_stamp();
+    let route = crate::send_helpers::open_with_carrier(case, &mut session, name, &carrier).await?;
+    let before = activity(case.subject, &session.name).await?;
+    let earlier_run = crate::drive::head(&session.route)
+        .await?
+        .last_run_state
+        .map(|last| last.run_id);
+    let id = case.mint.next("carrier-send");
+    let mut params = case.params(&session, &case.mint.next("carrier-prompt"), &id, None);
+    if !case.declared.contains(&Capability::DeliveryOrder) {
+        params.as_object_mut().unwrap().remove("send_id");
+    }
+    let reply: SendReply = decode(
+        ops::SESSION_SEND,
+        expect_ok(
+            ops::SESSION_SEND,
+            call(&route, ops::SESSION_SEND, params).await?,
+        )?,
+    )?;
+    let end = wait_run_end(
+        case.subject,
+        &session.route,
+        case.declared,
+        earlier_run.as_deref(),
+        &reply,
+    )
+    .await?;
+    completed(&run_result(&session.route, &end.run_id).await?)?;
+    let after = activity(case.subject, &session.name).await?;
+    let paid = &after.questions[before.questions.len()..];
+    if paid.is_empty()
+        || paid.iter().any(|q| {
+            q.agent_id.as_deref() != Some(AGENT) || q.project_id.as_deref() != Some(PROJECT)
+        })
+    {
+        return Err(
+            "the non-owner's send did not ask the budget owner with the session's payer".into(),
+        );
+    }
+    Ok(Ending::Passed)
+}

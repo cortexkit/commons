@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.27
+
+- **For spenders:** a side chat can be billed to its parent. Attribute spending to the agent and project from its scope stamp and never reuse a hold, approval, or allowance for a different payer. Contract text only.
+
 ## 0.1.26
 
 - **For owners:** whoever lists `budget-limits-known/v1` lists `budget-strict-placement/v1`, too. Text only.

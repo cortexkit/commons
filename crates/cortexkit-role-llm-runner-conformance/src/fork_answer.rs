@@ -33,7 +33,7 @@ fn text(value: &str) -> ScriptedTurn {
         .with_usage(ScriptedUsage::new(17, 3, 0, 11))
 }
 
-async fn prepare<R: RunnerRoute>(route: &R) -> Check<String> {
+pub(crate) async fn prepare<R: RunnerRoute>(route: &R) -> Check<String> {
     let reply: ForkPrepareReply = decode(
         "fork_prepare",
         expect_ok(
@@ -119,7 +119,7 @@ async fn seed<S: LlmRunnerSubject<Route: RunnerRoute>>(
     start(case, session, None).await
 }
 
-async fn start<S: LlmRunnerSubject<Route: RunnerRoute>>(
+pub(crate) async fn start<S: LlmRunnerSubject<Route: RunnerRoute>>(
     case: &Case<'_, S>,
     mut session: Session<S::Route>,
     tier: Option<&str>,

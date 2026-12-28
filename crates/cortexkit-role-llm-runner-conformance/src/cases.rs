@@ -160,6 +160,9 @@ where
         name if name.starts_with("follows_folder_") => {
             Box::pin(async move { crate::follows_folder::run(case, name).await })
         }
+        name if name.starts_with("billing_owner_") => {
+            Box::pin(async move { crate::billing_owner::run(case, name).await })
+        }
         name if name.starts_with("plan_notes_") => {
             Box::pin(async move { crate::plan_notes::run(case, name).await })
         }

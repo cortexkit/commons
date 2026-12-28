@@ -9925,7 +9925,7 @@ and the project that pay from the Fonso's own scope, and the module can't name o
   3. a queued send of which nothing went to a provider or a host ends `not_delivered` with the
      reason `billing_owner_changed`. A send whose request may have gone out keeps its receipt, and
      point 2 counts for it;
-  4. a new `session.send`, `session.fork` and every other request that can cost something is
+  4. a new `session.send`, `session.fork_ask` and every other request that can cost something is
      refused `billing_owner_changed`, also after the first owner came back. Reading,
      `run.result` and closing the session work on.
   The runner stores with the session that this happened, before it answers anybody. It holds from

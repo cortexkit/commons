@@ -42,6 +42,7 @@ const fn case(
 
 const READS: &[Capability] = &[TranscriptReads, Queue];
 const SELECTED: &[Capability] = &[Queue, Capability::SelectedTurn];
+const BILLING: &[Capability] = &[Capability::BillingOwner, Queue, TranscriptReads, RunOps];
 const WFA: &[Capability] = &[Capability::WaitForAccount, Queue, TranscriptReads, RunOps];
 const WFA_RETRACT: &[Capability] = &[
     Capability::WaitForAccount,
@@ -1600,6 +1601,20 @@ pub const CASES: &[CaseSpec] = &[
         "a file at the live workdir refuses an idle send with exact workdir_missing detail and no message or run"),
     case("follows_folder_owner_silent", &[Capability::FollowsFolder, Queue, TranscriptReads],
         "an unanswered scope lookup uses the newest stored live epoch's workdir"),
+    case("billing_owner_same", BILLING, "a later epoch with the same payer keeps the run, hold and approval"),
+    case("billing_owner_agent", BILLING, "a different agent ends the waiting run and releases its hold and allowance"),
+    case("billing_owner_project", BILLING, "a different project ends the waiting run even if the agent is unchanged"),
+    case("billing_owner_new_link", BILLING, "adding a payer to an unlinked session ends its waiting run"),
+    case(crate::billing_owner::RETURNED, BILLING, "returning to the first payer cannot undo the recorded refusal, even after restart"),
+    case(crate::billing_owner::DOWN, BILLING, "a payer change made while stopped is found before any paid request on restart"),
+    case("billing_owner_queued", &[Capability::BillingOwner, Queue, TranscriptReads, RunOps, Capability::SendStatus], "a never-delivered send and future paid work are refused, but reads still work"),
+    case("billing_owner_in_flight", BILLING, "a request already received is not repeated and its usage keeps its original attribution"),
+    case("billing_owner_parent_pending", BILLING, "a refused route waits for its payer's scope without spending on a stored account"),
+    case("billing_owner_parent_describe", BILLING, "a pending parent with no attribution in scope.describe is not a changed payer"),
+    case("billing_owner_parent_timeout", &[Capability::BillingOwner, Queue, TranscriptReads, RunOps, Capability::SendStatus], "an unsent paid step ends after 60 seconds with scope_parent_pending"),
+    case("billing_owner_parent_ended", BILLING, "an ended parent follows the ended-scope wait without spending on a stored account"),
+    case("billing_owner_non_owner", BILLING, "a non-owner's send asks the budget owner with the session's payer"),
+    case("billing_owner_unlinked", BILLING, "a change of agent and project on an unlinked stamp does not stop the run"),
     case("wait_for_account_pending_awaits", WFA,
         "a send with wait_for_account: true over an armed account wait is accepted as pending with send_awaits for the armed cause from the first session.send reply and on later status or resend reads; N/A when the group or prepare_account_wait is missing"),
     case("wait_for_account_head_waiting_send", WFA,
@@ -1672,7 +1687,7 @@ pub const NARROWINGS: &[&str] = &[
     "the hooks_at_acceptance cases observe the hooks pre_user and post_tool; that the order, the time limit and on_unavailable of a run's hooks stay the run's, and that reads_structured counts only when both plans have it, is covered by session_change::hooks_in_force's own tests",
     "the tool_result_hooks_first cases search what the adapter can show: without session_entries_replies or post_tool_durable_state the report names the surface that wasn't searched, and the runner's log files, a tool provider's own copies and the live output of a running command are never searched",
     "the tool_result_hooks_first cases drive one post_tool chain on successful, failed, late and handed-back results; refusals that reach a hook, held interim answers, a host's own limit reached by added text, and a save while the session is frozen for a move are covered by the shared HookedResult's own tests, not by a live case",
-    "the group scope_end_wait has no case: the suite can't end a session's scope at the daemon and move its clock by 60 seconds",
+    "scope_end_wait has no standalone case; the billing_owner fixture tests the ended-parent wait for a parent-billed session",
     "the saved_output cases check when a file is written, its text, its place, its note and, on Unix, its mode; how long files stay, the size of the folder, the removal with the session's rows, access lists on Windows and links on the way are covered by the shared writer's own tests, not by a live case",
     "the crash guarantee that each resume writes one informational record (§14, 8) is not checked: where that record sits is the runner's schema",
     "a call's indeterminate window between a restart and its outcome_unknown close is not observable reliably, so crash_at_DispatchIntent checks the state after the close",

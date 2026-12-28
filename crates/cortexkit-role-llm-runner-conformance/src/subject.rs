@@ -253,6 +253,8 @@ pub enum Capability {
     SpendingUnsettled,
     /// Runs work in the live scope epoch's directory (llm-runner §9.37).
     FollowsFolder,
+    /// Keeps the payer fixed for a parent-billed session.
+    BillingOwner,
     /// The `run_cause` group: `send_id` on the live `run_started` event,
     /// naming the send that started the run, absent only for a turn the
     /// host started with no send.
@@ -439,6 +441,7 @@ impl Capability {
         Self::SpendCheckWait,
         Self::SpendingUnsettled,
         Self::FollowsFolder,
+        Self::BillingOwner,
         Self::RunCause,
         Self::StepEvents,
         Self::RoutedAccounts,
@@ -556,6 +559,7 @@ impl Capability {
             Self::SpendCheckWait => groups::SPEND_CHECK_WAIT,
             Self::SpendingUnsettled => groups::SPENDING_UNSETTLED,
             Self::FollowsFolder => groups::FOLLOWS_FOLDER,
+            Self::BillingOwner => groups::BILLING_OWNER,
             Self::RunCause => groups::RUN_CAUSE,
             Self::StepEvents => groups::STEP_EVENTS,
             Self::RoutedAccounts => groups::ROUTED_ACCOUNTS,
@@ -2238,6 +2242,33 @@ pub trait LlmRunnerSubject: Harness {
         Ok(None)
     }
 
+    /// Set the session's service-side scope; replace previous fixture state
+    /// without touching the runner's storage. Close its outbound scoped routes
+    /// when replacing the state so a later paid step must establish freshness.
+    /// Live stamps and `scope.describe` must agree. For the clocked waits,
+    /// `scope.describe` reports `owner_synced: true`. For a live scope, give the
+    /// runner a real budget peer that grants a hold and run approval, with the
+    /// next step of that run covered only by its original allowance. Keep this
+    /// peer and its observations across scope changes and runner restarts.
+    /// Return false if the state cannot be arranged.
+    async fn arrange_billing_scope(
+        &self,
+        _session: &str,
+        _scope: crate::BillingScope,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Observe requests and releases that reached the actual scripted peers,
+    /// including entries since the runner restarted, not the runner's own
+    /// records. Return None if those boundaries cannot be observed.
+    async fn billing_owner_activity(
+        &self,
+        _session: &str,
+    ) -> Result<Option<crate::BillingOwnerActivity>, HarnessError> {
+        Ok(None)
+    }
+
     /// Drive the real budget or routing dependency at the named boundary.
     /// `Wait` and `RoutingWait` give a pause of 1,000 ms. `RoutingRejectsChoice`
     /// refuses the member by name as unknown; `Silent` gives no readable answer.
@@ -3771,7 +3802,8 @@ pub trait LlmRunnerSubject: Harness {
     /// End the runner's process at once, as a crash does: no orderly stop, no
     /// further write. The suite drops the handle afterwards and restarts the
     /// runner on the same root. `false` (the default) means the adapter can't,
-    /// which makes the `tool_result_hooks_first_restart_` cases inapplicable.
+    /// which makes the `tool_result_hooks_first_restart_` and billing owner
+    /// restart cases inapplicable.
     async fn kill_runner(&self, _handle: &Self::Handle) -> Result<bool, HarnessError> {
         Ok(false)
     }

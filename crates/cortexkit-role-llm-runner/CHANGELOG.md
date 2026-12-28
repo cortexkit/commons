@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.104
+
+- **For runners:** `billing_owner` keeps a parent-billed session's original payer (`CONTRACT.md`, §9.40). Store the stamp's attribution with `BillingOwner`; a mismatch ends paid work with `billing_owner_changed`, while a parent scope that is not yet known can end the wait with retryable `scope_parent_pending`.
+
 ## 0.10.103
 
 - **For runners:** `selected_turn` requires `queue` (§9.39). Check the ID before the recorded proof and the person's choice. Check the choice again before starting a turn of its own; never promote the send or use another model.
