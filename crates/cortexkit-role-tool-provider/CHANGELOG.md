@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.15.46
+
+- Says which late entry belongs to a waiting call (§7). **For runners:** record the scope epoch of
+  the route that a call is sent on, not the one that the session began with; a Fonso that came back
+  from the archive has a later one, and its answers were thrown away. Only text; the types are the
+  same. Providers have nothing to do.
+- **For tool providers with `call-yield/v1`:** write a call down before its handler waits for
+  anything (§4.6). A `tool.yield` right behind a new call was answered `unknown_call`.
+
 ## 0.15.45
 
 - A result can say that its call was refused on purpose: `refused: {by}` with `person`, `no_answer`

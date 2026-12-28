@@ -1784,6 +1784,9 @@ Answers are bare values (`call_yield::YieldAnswer`), not route errors:
   on this route, or, for a held release (§4.6.1), no open hold under that key
   for this carrier and scope. It covers a repeat or a yield after the final
   frame and changes nothing. An accepted yield is not accepted again.
+  - [pinned] A provider writes a call down before its handler waits for
+    anything, so that a yield that arrives after the call on the same route
+    finds it.
 
 After `accepted`, the final frame is either the real result if ready, an
 ordinary final result handing work to the provider's own background mechanism
@@ -2116,6 +2119,16 @@ update, is the call's answer, correlated by `(carrier, call_key)`.
     this contract prescribes no duration or budgeting algorithm.
   - `test-vectors/tool-provider-v1/held-update-v1.json` pins the sequence,
     held payloads, malformed entries and route-bind gate.
+- [pinned] **Which entry belongs to a call.** The provider stamps an entry with
+  the scope of the route that the call came in on, and never changes it. The
+  consumer therefore records, before it sends a call, the `scope_epoch` of the
+  route that it sends it on, not the one that the session or the run began
+  with: a scope's epoch can rise in between, for example when a Fonso comes
+  back from the archive.
+  - `call_key`, `owner` and `ref` have to be those of the call, and
+    `scope_epoch` the recorded one.
+  - An entry whose `call_key` no waiting call has is recorded and acked as
+    before.
 - Ack: `late_results.ack {through: cursor}` (`AckRequest`), per custodian,
   answered with an empty `RESPONSE` body `{}`.
   Each custodian has its own cursor and acks only its own entries.
