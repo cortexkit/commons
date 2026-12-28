@@ -7467,6 +7467,8 @@ its host's file storage, not a second copy of the host's media store.
   the full size, and a later send of the same session may name the ID again. The runner
   may keep the bytes once, wherever they lie. An ID that only another session
   named, and one that never existed, stay `gone`.
+  Whether `session.media_read` serves the digest of a file that only an undelivered send names is
+  up to the runner; a caller needs only the ID for sending again.
 - [pinned] `session.send` adds optional `content: [{type: "upload",
   upload_id}, ...]` (`attachments::ContentPart`), in order, after the
   existing prompt text. Absent `content` is omitted and prompt-only sends
@@ -9926,7 +9928,8 @@ and the project that pay from the Fonso's own scope, and the module can't name o
 - [pinned] The runner stores the billing owner with the session when it is opened, before the first
   paid step. A session that ran before its runner had this group has no stored owner. For it, a
   stamp with `billed_to_parent: true` names another owner; with any other stamp the runner stores
-  what the next route says.
+  what the service next says about the session's own scope, never what the route of an app or another
+  sender says.
 - [pinned] **The owner never changes within a session.** The rule counts when the stored owner or the
   stamp says `billed_to_parent: true`; a chat without it keeps the rules of §9 and §9.37. The runner
   compares at every route that the owner opens for the session, at every `scope.describe` it asks for,
@@ -9953,7 +9956,9 @@ and the project that pay from the Fonso's own scope, and the module can't name o
   what is proved not sent, with new IDs. It doesn't send again what may have been sent.
 - [pinned] **Reading after the link to the payer has ended.** The service opens no route under such a
   scope any more, not even to read. The module that owned the scope can still open a route that
-  names the session (harness and session) but no scope. On it the runner answers `run.result`,
+  names the session (harness and session) but no scope. This rule is only about a session whose link has
+  ended; routes without a scope that apps, senders and plan readers use for other sessions keep their
+  rules. On it the runner answers `run.result`,
   `session.send_status` and `session.release`, and refuses everything else as for a stranger. Only
   the owner under whose scope the session was opened may ask, compared by the principal that the
   service attests; not the owner of its parent, an earlier sender or a reader named in a plan.
