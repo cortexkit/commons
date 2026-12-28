@@ -275,6 +275,7 @@ fn queues_plain_sends(session: &str) -> bool {
         || session.starts_with("cf-session-hold-")
         || session.starts_with("cf-start-refused-")
         || session.starts_with("cf-follows_folder_missing_queued-")
+        || session.starts_with("cf-follows_folder_head_barrier_queued_start-")
         || session.starts_with("cf-billing_owner_queued-")
         || session.starts_with("cf-wait_for_account")
 }
@@ -320,6 +321,7 @@ pub struct Defects {
     pub history_intake_legacy: bool,
     pub follows_folder_fixture: bool,
     pub follows_folder: Option<(&'static str, &'static str)>,
+    pub follows_folder_rule: Option<&'static str>,
     pub billing_owner_fixture: bool,
     pub no_billing_unscoped_routes: bool,
     pub billing_owner: Option<(&'static str, &'static str)>,
@@ -1773,6 +1775,7 @@ fn baseline() -> Baseline {
 
 /// One running incarnation: its log on disk and what it rebuilt from it.
 pub struct Module {
+    folder_epochs: Mutex<BTreeMap<String, follows_folder::Epoch>>,
     forks: Mutex<fork_answer::Store>,
     attachments: Mutex<attachments::Store>,
     /// Store a sent upload as a `data:` URL `file` part, the way a runner
@@ -1948,6 +1951,7 @@ impl Module {
             sender_observer: Mutex::new(None),
             user_command_gate: Mutex::new(()),
             replayed: AtomicBool::new(false),
+            folder_epochs: Mutex::default(),
         });
         let mut last_point = "";
         if let Ok(text) = log::all_records(&module.log) {
@@ -2205,6 +2209,17 @@ impl Module {
         let text = |key: &str| record[key].as_str().unwrap_or_default().to_owned();
         let session = text("session");
         let kind = text("kind");
+        if kind == "folder_epoch" {
+            if !(self.replayed.load(Ordering::SeqCst)
+                && self.world.defects.follows_folder_rule == Some("head_epoch_not_durable"))
+            {
+                self.folder_epochs.lock().unwrap().insert(
+                    session,
+                    serde_json::from_value(record["epoch"].clone()).unwrap(),
+                );
+            }
+            return;
+        }
         let mut sessions = self.sessions.lock().unwrap();
         if kind == "session_hold" {
             if !(self.replayed.load(Ordering::SeqCst)
@@ -4133,9 +4148,10 @@ impl Module {
             };
             let run_id = format!("run-{}", sess.runs.len() + 1);
             let queued = &sess.ordered[&id];
-            let workdir = match follows_folder::choose(&self.world, session, true) {
-                Ok(path) => path,
-                Err(path) => {
+            let workdir = match follows_folder::choose(self, session, true, None) {
+                follows_folder::Start::Ready(path) => path,
+                follows_folder::Start::Waiting | follows_folder::Start::Held => return Ok(()),
+                follows_folder::Start::Missing(path) => {
                     follows_folder::refuse_queued(self, session, &id, queued, &run_id, &path)?;
                     continue;
                 }
@@ -5839,9 +5855,12 @@ impl Module {
         if let Some(reply) = on_spend_limit::refuse_at_send(&self.world, session, &request) {
             return Ok(reply);
         }
-        let workdir = match follows_folder::choose(&self.world, session, false) {
-            Ok(path) => path,
-            Err(path) => {
+        let workdir = match follows_folder::choose(self, session, false, Some(stamp)) {
+            follows_folder::Start::Ready(path) => path,
+            follows_folder::Start::Waiting | follows_folder::Start::Held => {
+                return Ok(refuse(errors::TRANSIENT, None));
+            }
+            follows_folder::Start::Missing(path) => {
                 return Ok(refuse(
                     errors::INVALID_PARAMS,
                     Some(follows_folder::detail(&self.world, &path)),
@@ -8031,9 +8050,27 @@ impl RunnerRoute for FakeRoute {
             .lock()
             .unwrap()
             .push((case, method.to_owned()));
+        if method == ops::SESSION_HEAD && follows_folder::head_held(self) {
+            return Ok(refuse(errors::TRANSIENT, None));
+        }
         let mut result = self
             .module
             .handle(&self.stamp, &self.session, method, params.clone());
+        if method == ops::SESSION_SEND && follows_folder::checked(world, &self.session, Some(false))
+        {
+            // The synchronous send handler stopped after the directory check.
+            // Resume it with its held decision before exposing a wire reply.
+            while follows_folder::checked(world, &self.session, Some(false)) {
+                tokio::task::yield_now().await;
+            }
+            result = self
+                .module
+                .handle(&self.stamp, &self.session, method, params.clone());
+        }
+        if method == ops::SESSION_HEAD && matches!(&result, Ok(Reply::Response(_))) {
+            follows_folder::acknowledge(self)
+                .map_err(|Killed| RouteFailure::new("the module was killed"))?;
+        }
         if let Ok(Reply::Response(body)) = &mut result {
             run_reads::hide_account(&self.module, &self.stamp, &self.session, method, body);
             if let Some(polls) = world.defects.send_run_id_pending_polls {
@@ -9111,7 +9148,9 @@ impl LlmRunnerSubject for FakeSubject {
 
     async fn kill_runner(&self, handle: &FakeHandle) -> Result<bool, HarnessError> {
         self.kill_now(handle);
-        Ok(self.hook_views || self.defects.billing_owner_fixture)
+        Ok(self.hook_views
+            || self.defects.billing_owner_fixture
+            || self.defects.follows_folder_fixture)
     }
 
     async fn arrange_billing_scope(
@@ -9881,6 +9920,49 @@ impl LlmRunnerSubject for FakeSubject {
         scenario: cortexkit_role_llm_runner_conformance::FollowsFolderScenario,
     ) -> Result<Option<String>, HarnessError> {
         follows_folder::arrange(self, session, scenario)
+    }
+
+    async fn prepare_follows_folder_empty_scope(
+        &self,
+        session: &str,
+        state: cortexkit_role_llm_runner_conformance::FollowsFolderEmptyScope,
+    ) -> Result<Option<RouteStamp>, HarnessError> {
+        follows_folder::prepare_empty(self, session, state)
+    }
+
+    async fn prepare_follows_folder_epoch(
+        &self,
+        session: &str,
+        previous: Option<&RouteStamp>,
+        describe_available: bool,
+    ) -> Result<Option<(RouteStamp, String)>, HarnessError> {
+        follows_folder::prepare_epoch(self, session, previous, describe_available)
+    }
+
+    async fn prepare_follows_folder_foreign(
+        &self,
+        session: &str,
+    ) -> Result<Option<RouteStamp>, HarnessError> {
+        follows_folder::prepare_foreign(self, session)
+    }
+
+    async fn hold_follows_folder_start(
+        &self,
+        session: &str,
+        queued: bool,
+    ) -> Result<bool, HarnessError> {
+        Ok(follows_folder::arm(self, session, queued))
+    }
+
+    async fn await_follows_folder_start(&self, session: &str) -> Result<bool, HarnessError> {
+        while !follows_folder::checked(&self.world(), session, None) {
+            tokio::task::yield_now().await;
+        }
+        Ok(true)
+    }
+
+    async fn release_follows_folder_start(&self, session: &str) -> Result<bool, HarnessError> {
+        follows_folder::release(self, session)
     }
 
     async fn follows_folder_run_workdir(
@@ -11068,6 +11150,9 @@ impl LlmRunnerSubject for FakeSubject {
         self.poll_hooks();
         for module in self.modules.lock().unwrap().clone() {
             module.poll_routing_pauses();
+            if module.alive.load(Ordering::SeqCst) && self.defects.follows_folder_fixture {
+                follows_folder::retry_pending(&module);
+            }
         }
         // Rewrite rides are timed on their own clock, so a case waiting on
         // one moves it without real or Tokio time passing.

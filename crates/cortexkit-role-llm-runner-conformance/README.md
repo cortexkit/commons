@@ -224,6 +224,27 @@ execution, independently of the configured path. The cases check the moved
 and stored workdirs, unchanged earlier message identities, and direct and
 queued refusal when the live path is missing or not a directory.
 
+The folderless waiting cases use `prepare_follows_folder_empty_scope` to distinguish
+a `head` scope, unknown workdir history, a previously local workdir, and a
+non-head session started here without one. A blocked direct send must return
+`transient` without writing or starting work. The separate idle-queue cases
+require `delivery_order`: an `idle_start` send stays pending, then the original
+send runs in the new directory without resubmission. Lack of ordered delivery
+does not skip the direct cases. Report actual model calls with `model_invocations`.
+
+Implement `prepare_follows_folder_epoch` to supply real owner stamps at
+distinct epochs of the same scope. The kit acknowledges a move with
+`session.head`, then probes from the older stamp, including with a silent scope
+service and after a runner restart. The restart check uses `kill_runner` so a
+shutdown flush cannot make an earlier acknowledgment look durable. The `hold_follows_folder_start`,
+`await_follows_folder_start` and `release_follows_folder_start` hooks let the
+kit read head after a direct or queued start checks its folder but before it
+records a run. At that boundary head must wait, refuse with `transient`, or
+identify the in-flight turn; it cannot report idle. With
+`prepare_follows_folder_foreign`, the kit checks that a usable path carried in
+from another computer cannot start work while its owner is silent. Missing
+fixtures for declared `follows_folder` cases are reported as not checked.
+
 Version **0.17.19** pins `cortexkit-role-llm-runner =0.8.15`. The independent
 `media_refs_*` cases use the defaulted `media_tool_result` fixture and check
 media references, unchanged large inline payloads, descriptor identities, and

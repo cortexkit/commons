@@ -24,6 +24,85 @@ const FAULTS: &[(&str, &str, &str)] = &[
     ),
 ];
 
+const RULE_FAULTS: &[(&str, &str, &[&str])] = &[
+    (
+        "ignores_head_kind",
+        "",
+        &[
+            "follows_folder_head_waits",
+            "follows_folder_head_queued_waits",
+        ],
+    ),
+    (
+        "guesses_unknown_folderless",
+        "",
+        &[
+            "follows_folder_unknown_waits",
+            "follows_folder_unknown_queued_waits",
+        ],
+    ),
+    (
+        "uses_previous_when_empty",
+        "",
+        &[
+            "follows_folder_previously_local_waits",
+            "follows_folder_previously_local_queued_waits",
+        ],
+    ),
+    (
+        "blocks_known_folderless",
+        "transient",
+        &["follows_folder_known_folderless_runs"],
+    ),
+    (
+        "never_retries_waiting_send",
+        "did not complete after the owner named a folder",
+        &[
+            "follows_folder_head_queued_waits",
+            "follows_folder_unknown_queued_waits",
+            "follows_folder_previously_local_queued_waits",
+        ],
+    ),
+    (
+        "drops_head_epoch",
+        "worked in",
+        &[
+            "follows_folder_head_barrier_silent",
+            "follows_folder_head_barrier_restart",
+        ],
+    ),
+    (
+        "head_epoch_not_durable",
+        "worked in",
+        &["follows_folder_head_barrier_restart"],
+    ),
+    (
+        "old_stamp_wins",
+        "worked in",
+        &[
+            "follows_folder_head_barrier_silent",
+            "follows_folder_head_barrier_restart",
+            "follows_folder_head_barrier_old_stamp",
+        ],
+    ),
+    (
+        "head_hides_checked_start",
+        "reported idle",
+        &[
+            "follows_folder_head_barrier_direct_start",
+            "follows_folder_head_barrier_queued_start",
+        ],
+    ),
+    (
+        "uses_foreign",
+        "",
+        &[
+            "follows_folder_foreign_waits",
+            "follows_folder_foreign_queued_waits",
+        ],
+    ),
+];
+
 fn subject(
     declared: bool,
     fixture: bool,
@@ -35,9 +114,11 @@ fn subject(
         ..Defects::default()
     });
     if declared {
-        subject
-            .capabilities
-            .extend([Capability::FollowsFolder, Capability::SendStatus]);
+        subject.capabilities.extend([
+            Capability::FollowsFolder,
+            Capability::SendStatus,
+            Capability::DeliveryOrder,
+        ]);
     }
     subject
 }
@@ -59,11 +140,21 @@ async fn exercise(subject: &FakeSubject) -> SuiteReport {
 async fn follows_folder_passes_with_fixture_and_skips_without_it() {
     for (declared, fixture) in [(true, true), (true, false), (false, true)] {
         let report = exercise(&subject(declared, fixture, None)).await;
-        for &(name, _, _) in FAULTS {
+        let names = CASES
+            .iter()
+            .map(|spec| spec.name)
+            .filter(|name| name.starts_with("follows_folder_"));
+        for name in names {
             if declared && fixture {
                 assert_eq!(
                     report.outcome(name),
                     Some(&CaseOutcome::Passed),
+                    "{}",
+                    report.render()
+                );
+            } else if declared {
+                assert!(
+                    matches!(report.outcome(name), Some(CaseOutcome::SkippedWithReason { missing, reason }) if missing.is_empty() && reason.contains("adapter cannot")),
                     "{}",
                     report.render()
                 );
@@ -74,6 +165,84 @@ async fn follows_folder_passes_with_fixture_and_skips_without_it() {
                     report.render()
                 );
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn follows_folder_waiting_direct_does_not_require_ordered_delivery() {
+    let mut subject = subject(true, true, None);
+    subject.capabilities.remove(&Capability::DeliveryOrder);
+    let report = exercise(&subject).await;
+    for (direct, queued) in [
+        (
+            "follows_folder_head_waits",
+            "follows_folder_head_queued_waits",
+        ),
+        (
+            "follows_folder_unknown_waits",
+            "follows_folder_unknown_queued_waits",
+        ),
+        (
+            "follows_folder_previously_local_waits",
+            "follows_folder_previously_local_queued_waits",
+        ),
+        (
+            "follows_folder_foreign_waits",
+            "follows_folder_foreign_queued_waits",
+        ),
+    ] {
+        assert_eq!(
+            report.outcome(direct),
+            Some(&CaseOutcome::Passed),
+            "{}",
+            report.render()
+        );
+        assert!(
+            matches!(report.outcome(queued), Some(CaseOutcome::Skipped { missing }) if missing == &[Capability::DeliveryOrder]),
+            "{}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn follows_folder_rule_faults_fail_exactly_their_guards() {
+    for &(defect, expected, guards) in RULE_FAULTS {
+        let mut subject = subject(true, true, None);
+        subject.defects.follows_folder_rule = Some(defect);
+        let report = exercise(&subject).await;
+        for case in &report.cases {
+            if guards.contains(&case.case) {
+                let expected = if expected.is_empty() {
+                    if case.case.ends_with("queued_waits") {
+                        "did not stay pending"
+                    } else {
+                        "not refused"
+                    }
+                } else {
+                    expected
+                };
+                let reason = failed(&report, case.case);
+                assert!(
+                    reason.contains(expected),
+                    "{defect}: {}: {reason}",
+                    case.case
+                );
+            } else {
+                assert_eq!(
+                    case.outcome,
+                    CaseOutcome::Passed,
+                    "{defect}: {}",
+                    report.render()
+                );
+            }
+        }
+        for guard in guards {
+            assert!(
+                report.outcome(guard).is_some(),
+                "missing guard {guard} for {defect}"
+            );
         }
     }
 }

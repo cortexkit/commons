@@ -2,7 +2,7 @@
 
 ## 0.19.114
 
-- Uses contract 0.10.107. The cases are unchanged.
+- Uses contract 0.10.107. The `follows_folder` cases now cover folderless waits and queued resumption, sessions known to have started without a folder, the `session.head` epoch barrier across silence, stale stamps, restart and in-flight starts, and the refusal to use foreign workdirs. Missing fixtures are reported as not checked.
 
 ## 0.19.113
 

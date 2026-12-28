@@ -658,6 +658,20 @@ pub enum FollowsFolderScenario {
     OwnerSilent,
 }
 
+/// What the runner can know about a session whose live epoch has no workdir.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FollowsFolderEmptyScope {
+    /// An existing `head` session with no record on this machine of an earlier workdir.
+    Head,
+    /// An existing non-`head` session that came from elsewhere, with no evidence of whether it had a workdir.
+    Unknown,
+    /// A non-`head` session that the case has already run here with a workdir.
+    PreviouslyLocal,
+    /// A non-`head` scope that has never named a workdir, in which the case will start the session here.
+    KnownFolderless,
+}
+
 /// An account or model-admission state the adapter can put on a session for
 /// the `wait_for_account` cases through
 /// [`LlmRunnerSubject::prepare_account_wait`]. The first five are causes a
@@ -3036,6 +3050,80 @@ pub trait LlmRunnerSubject: Harness {
         Ok(None)
     }
 
+    /// Give the session a live epoch without a workdir, and return the authentic
+    /// owner stamp for it. For `PreviouslyLocal`, raise the epoch of the same
+    /// session after the case's first run, leaving its former directory usable.
+    /// For `Head` and `Unknown`, supply an existing idle session without adding
+    /// local workdir evidence. For `KnownFolderless`, leave starting the session
+    /// to the case. Keep `scope.describe` answering and do not implement waiting
+    /// by withholding sends or disabling the model. The default (`None`) leaves
+    /// the named empty-scope case not checked.
+    async fn prepare_follows_folder_empty_scope(
+        &self,
+        _session: &str,
+        _state: FollowsFolderEmptyScope,
+    ) -> Result<Option<RouteStamp>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Name an existing directory in the scope and return its owner stamp and
+    /// exact path. With no previous stamp, set up the initial non-`head` scope.
+    /// Otherwise raise the epoch without changing the owner or scope ref, keep
+    /// the old directory if there was one, and leave the old route usable.
+    /// `describe_available` controls the scope service, not route admission:
+    /// a silent service must not supply the new epoch even during the change,
+    /// but the returned stamp must open a real route at that epoch. Do not send
+    /// any runner requests or prepopulate its epoch cache. When switching back
+    /// to a responsive owner, let the runner retry pending work on its own.
+    /// The default (`None`) leaves these epoch checks not checked.
+    async fn prepare_follows_folder_epoch(
+        &self,
+        _session: &str,
+        _previous: Option<&RouteStamp>,
+        _describe_available: bool,
+    ) -> Result<Option<(RouteStamp, String)>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Supply an existing idle session imported or restored from another
+    /// computer, retaining its persisted epoch/workdir and foreign provenance.
+    /// Make the foreign path usable here so filesystem failure cannot reject it
+    /// by accident. Keep `scope.describe` silent and return an authentic owner
+    /// stamp that supplies no local workdir evidence. Do not mark the imported
+    /// epoch locally heard, delete it, or block work independently of the
+    /// runner's start check. The default (`None`) leaves this case not checked.
+    async fn prepare_follows_folder_foreign(
+        &self,
+        _session: &str,
+    ) -> Result<Option<RouteStamp>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Arm a hold after the next direct or dequeued start has passed its real
+    /// folder check, before it records a run. Do not hold mere queue admission,
+    /// change the folder decision, or serialize the owner route in the fixture.
+    /// Return `false` (the default) if this boundary cannot be held.
+    async fn hold_follows_folder_start(
+        &self,
+        _session: &str,
+        _queued: bool,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Wait until the armed start reaches the hold, without advancing it. The
+    /// default (`false`) leaves the in-flight check not checked.
+    async fn await_follows_folder_start(&self, _session: &str) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Release or disarm the start hold, including during cleanup. Let the
+    /// original start continue normally; do not resend it or save a scope epoch
+    /// for the runner. The default (`false`) leaves the in-flight check not checked.
+    async fn release_follows_folder_start(&self, _session: &str) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
     /// Observe the workdir actually used by a successful run. Read it at
     /// the execution boundary (for example from a tool running there), not
     /// from the scope configuration. Required for the successful-run
@@ -3828,8 +3916,8 @@ pub trait LlmRunnerSubject: Harness {
     /// End the runner's process at once, as a crash does: no orderly stop, no
     /// further write. The suite drops the handle afterwards and restarts the
     /// runner on the same root. `false` (the default) means the adapter can't,
-    /// which makes the `tool_result_hooks_first_restart_` and billing owner
-    /// restart cases inapplicable.
+    /// which leaves the `tool_result_hooks_first_restart_`, billing owner and
+    /// folder epoch restart cases unchecked.
     async fn kill_runner(&self, _handle: &Self::Handle) -> Result<bool, HarnessError> {
         Ok(false)
     }
