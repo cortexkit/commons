@@ -9921,11 +9921,15 @@ and the project that pay from the Fonso's own scope, and the module can't name o
      its hold and its allowance for the run (`budget/v1`, `ended_run_id`);
   2. a request that may have reached the provider is billed under the IDs and the owner that it
      was sent with. It is never sent again;
-  3. a waiting send ends `not_delivered` with the reason `billing_owner_changed`;
+  3. a queued send of which nothing went to a provider or a host ends `not_delivered` with the
+     reason `billing_owner_changed`. A send whose request may have gone out keeps its receipt, and
+     point 2 counts for it;
   4. a new `session.send`, `session.fork` and every other request that can cost something is
      refused `billing_owner_changed`, also after the first owner came back. Reading,
      `run.result` and closing the session work on.
-  The session keeps its first owner for good, so nothing of it can pay for somebody else.
+  The runner stores with the session that this happened, before it answers anybody. It holds from
+  then on, also after a restart and when the first owner is named again. Bills and results of what
+  was sent before are still taken in.
 - [pinned] The module goes on in a **new session** under a new scope `ref`. It may send there again
   what is proved not sent, with new IDs. It doesn't send again what may have been sent.
 - [pinned] **The Fonso's scope isn't known yet.** After a restart of the service, opening a route can
@@ -9935,7 +9939,10 @@ and the project that pay from the Fonso's own scope, and the module can't name o
   the waiting step was sent; what the run sent before stands as it is. `scope_parent_ended` is an
   ended scope: §9, `scope_end_wait`. `scope.describe` says the same as `parent_state` `"pending"` or
   `"ended"`, and then names no Fonso and no project. The runner reads that state first: it says
-  nothing about the owner, so it is never taken for a chat without one.
+  nothing about the owner, so it is never taken for a chat without one. A send whose run had no
+  model step yet ends as at a spending check that nobody answers (§9.36): `not_delivered` with the
+  reason `scope_parent_pending`, or, when its words are in the chat already, with its ordinary receipt
+  and only the run ending that way.
 - [pinned] Before each paid step of a session with `billed_to_parent: true` the runner has asked
   `scope.describe`, or had a route to the session's scope opened, since the last time that a
   route of it closed. So an account choice that the runner kept is never used for an owner that
