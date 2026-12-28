@@ -16,6 +16,9 @@ impl FakeRoute {
                 "only runners continue",
             ));
         }
+        if let Some((fixture, time)) = &state.pool_reset {
+            return self.pool_reset_reply(fixture, *time);
+        }
         let mut describe: RoleDescribe = serde_json::from_value(self.describe(state)?).unwrap();
         if self.defects.continue_undeclared {
             describe = describe.with_capability("account_continue");

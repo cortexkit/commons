@@ -124,6 +124,8 @@ pub enum Capability {
     Steer,
     /// Atomically move the caller's queued send into the running turn; requires steer.
     SendPromote,
+    /// Send a proved undelivered message again on the session's chosen model.
+    SelectedTurn,
     /// The `queue` delivery mode of `session.send`. Cases start every
     /// session it writes with a `queue` send (the mode an absent `delivery`
     /// means), so every case that needs a written session requires it.
@@ -501,6 +503,7 @@ impl Capability {
             Self::Streaming => groups::STREAMING,
             Self::Steer => groups::STEER,
             Self::SendPromote => groups::SEND_PROMOTE,
+            Self::SelectedTurn => groups::SELECTED_TURN,
             Self::Queue => groups::QUEUE,
             Self::Plans => groups::PLANS,
             Self::Interrupt => groups::INTERRUPT,
@@ -1362,6 +1365,20 @@ pub trait LlmRunnerSubject: Harness {
         Ok(None)
     }
 
+    /// Arm the next run to end at an account limit after a model request.
+    /// Supply `routing_detail` through the real routing refusal path and
+    /// `failed_account_reset_ms` through the provider's limit signal. Do not
+    /// synthesize run or head answers. Return false when the runner cannot
+    /// exercise a terminal (rather than paused) limit this way.
+    async fn prepare_terminal_pool_reset(
+        &self,
+        _session: &str,
+        _routing_detail: &Value,
+        _failed_account_reset_ms: u64,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
     /// Stop the runner through its planned-stop path, with a zero tool drain
     /// budget, and return once the runner has stopped. Leave any held provider
     /// call unanswered through the seal; do not kill the process or simulate
@@ -1801,6 +1818,44 @@ pub trait LlmRunnerSubject: Harness {
         _session: &str,
     ) -> Result<Option<Vec<crate::MidRunModelIngress>>, HarnessError> {
         Ok(None)
+    }
+
+    /// Arrange an existing session, a selectable model and the named old-send
+    /// record. Seed storage when the public route cannot create the record,
+    /// such as a prior version's finished receipt without proof of delivery.
+    /// `None` makes the named case inapplicable. Use the actual runner for all
+    /// management replies, and observe model identity through `model_requests`.
+    async fn selected_turn_fixture(
+        &self,
+        _session: &str,
+        _old_send_id: &str,
+        _old_send: crate::SelectedTurnOldSend,
+    ) -> Result<Option<crate::SelectedTurnFixture>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Change the fixture's choice or model availability, or let its work
+    /// settle. Stage the cause, not any send or promote response.
+    async fn stage_selected_turn(
+        &self,
+        _session: &str,
+        _stage: crate::SelectedTurnStage,
+    ) -> Result<(), HarnessError> {
+        Err(HarnessError::new(
+            "selected turn staging is not implemented",
+        ))
+    }
+
+    /// Observe whether any durable write carried this send ID, even if it
+    /// was later removed. A refusal must not write a send, history or receipt.
+    async fn selected_turn_wrote_send(
+        &self,
+        _session: &str,
+        _send_id: &str,
+    ) -> Result<bool, HarnessError> {
+        Err(HarnessError::new(
+            "selected turn write observation is not implemented",
+        ))
     }
 
     /// Arrange a current route supporting fast but not ultrafast, with served

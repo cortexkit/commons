@@ -1,0 +1,16 @@
+{
+  "request": {
+    "prompt": "Summarize the result.",
+    "send_id": "selected-send-1",
+    "delivery": "selected_turn",
+    "model": { "provider": "example", "model": "model-b", "variant": "low" },
+    "service_tier": "standard",
+    "replaces": { "send_id": "old-send-1" }
+  },
+  "refusals": [
+    { "code": "selection_changed" },
+    { "code": "replaced_send_unproven", "detail": { "send_id": "old-send-1" } }
+  ],
+  "not_delivered": { "state": "not_delivered", "reason": "selection_changed" },
+  "not_promoted": { "outcome": "not_promoted", "reason": "selected_turn" }
+}

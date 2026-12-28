@@ -336,6 +336,16 @@ fn request_models(observed: &[ModelRequestObservation], expected: &[&PlanModel])
     Ok(())
 }
 
+/// A row may have the provider before the model's id.
+fn row_names(row: Option<&str>, model: &PlanModel) -> bool {
+    row.is_some_and(|row| {
+        row == model.model
+            || row
+                .split_once('/')
+                .is_some_and(|(provider, id)| provider == model.provider && id == model.model)
+    })
+}
+
 async fn model_events<R: RunnerRoute>(route: &R) -> Check<Vec<LiveEvent>> {
     Ok(stream(route, SubscribeFrom::Start)
         .await?
@@ -626,9 +636,12 @@ async fn ordinary<S: LlmRunnerSubject<Route: RunnerRoute>>(
         REFRESH_PRESERVES => {
             generation += 1;
             // The session owner can refresh a different plan member without
-            // resetting the moment of an unchanged selection.
+            // resetting the moment of an unchanged selection. `interactive` is one
+            // that every plan may have, and `true` means the same as leaving it out.
             let mut other_plan = plan.clone();
-            other_plan.insert("fixture_revision".into(), json!(generation));
+            if other_plan.remove("interactive") != Some(json!(true)) {
+                other_plan.insert("interactive".into(), json!(true));
+            }
             refresh(
                 &session.route,
                 &choice(&other_plan, &fixture.selected, generation, None, None),
@@ -691,14 +704,15 @@ async fn ordinary<S: LlmRunnerSubject<Route: RunnerRoute>>(
             .filter(|entry| entry.row.role == "assistant")
             .map(|entry| (entry.row.text.as_str(), entry.row.model.as_deref()))
             .collect();
-        if assistants
-            != [
-                (first_marker.as_str(), Some(fixture.initial.model.as_str())),
-                (
-                    second_marker.as_str(),
-                    Some(fixture.selected.model.as_str()),
-                ),
-            ]
+        let expected = [
+            (&first_marker, &fixture.initial),
+            (&second_marker, &fixture.selected),
+        ];
+        if assistants.len() != expected.len()
+            || !assistants
+                .iter()
+                .zip(expected)
+                .all(|((text, row), (marker, model))| text == marker && row_names(*row, model))
         {
             return Err(format!(
                 "assistant rows did not keep their own model labels: {assistants:?}"

@@ -1,0 +1,25 @@
+{
+  "about": "pool_reset is for display. Only reset_at_ms or until_ms determines when to ask routing again.",
+  "answers": [
+    {
+      "name": "first_known_reset",
+      "refusal": {"code":"account_pool_exhausted","message":"Every account is at a limit","detail":{"reset_at_ms":1900000005000,"pool_reset":{"accounts":2,"resets_at_ms":1900000300000,"limit_window":"five_hour"}}},
+      "hold": {"kind":"hold","routing_code":"account_pool_exhausted","detail":{"waiting_for":"saved_reset"},"until_ms":1900000005000,"pool_reset":{"accounts":2,"resets_at_ms":1900000300000,"limit_window":"five_hour"}}
+    },
+    {
+      "name": "multiple_accounts_no_time",
+      "refusal": {"code":"account_pool_exhausted","message":"Every account is at a limit","detail":{"pool_reset":{"accounts":2}}},
+      "hold": {"kind":"hold","routing_code":"account_pool_exhausted","detail":{},"pool_reset":{"accounts":2}}
+    },
+    {
+      "name": "one_account_no_time",
+      "refusal": {"code":"account_pool_exhausted","message":"The account is at a limit","detail":{"pool_reset":{"accounts":1}}},
+      "hold": {"kind":"hold","routing_code":"account_pool_exhausted","detail":{},"pool_reset":{"accounts":1}}
+    },
+    {
+      "name": "no_snapshot",
+      "refusal": {"code":"account_pool_exhausted","message":"No account available","detail":{}},
+      "hold": {"kind":"hold","routing_code":"account_pool_exhausted","detail":{}}
+    }
+  ]
+}

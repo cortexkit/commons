@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.108
+
+- **For runners:** checks `selected_turn` proof and repeat safety, refusal without writes, and delivery on the selected model only (§9.39), using `cortexkit-role-llm-runner` 0.10.103.
+- **For runners:** two `mid_run_model` cases asked too much. `another_refresh_keeps_the_waiting_moment` changed the plan with a member that doesn't exist, which a runner may refuse; it now changes `interactive`. `each_assistant_row_names_its_own_model` now accepts a row that says `<provider>/<model>`, too.
+- Takes `cortexkit-role-llm-runner` 0.10.103 and checks that routing's `pool_reset` survives account refusals, account waits and restarts without changing a retry time.
+
 ## 0.19.107
 
 - For cortexkit-role-llm-runner 0.10.102. The cases are the same.

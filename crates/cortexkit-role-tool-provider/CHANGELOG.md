@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.47
+
+- **For runners:** two rules for late answers after a chat came back from the archive (§7). A call from
+  an older version, without an epoch of its own on record, accepts an entry up to the latest confirmed
+  epoch of the same scope. An entry that names a waiting call but another chat ends the wait as
+  `outcome_unknown`, and shows nobody its content. Only text; the types are the same. Providers have
+  nothing to do.
+
 ## 0.15.46
 
 - Says which late entry belongs to a waiting call (§7). **For runners:** record the scope epoch of

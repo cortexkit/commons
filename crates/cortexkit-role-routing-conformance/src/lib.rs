@@ -18,12 +18,16 @@ extern crate self as cortexkit_role_routing_conformance;
 mod checks;
 pub mod fixture;
 mod placement_facts;
+mod pool_reset_fixture;
 mod report;
 mod route;
 mod runner;
 mod subject;
 
 pub use cortexkit_role_routing as wire;
+pub use pool_reset_fixture::{
+    PoolResetBaseline, PoolResetFixture, PoolResetOutcome, PoolResetSignIn,
+};
 pub use report::{
     CheckOutcome, CheckReport, CheckSpec, SuiteReport, SuiteVerdict, CHECKS, NARROWINGS,
 };

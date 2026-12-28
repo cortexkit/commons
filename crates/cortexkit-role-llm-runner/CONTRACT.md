@@ -514,6 +514,7 @@ format stays between the catalog and the runner.
 | `saved_output` | The whole text of a result that was cut is saved in a file for up to seven days, and the note names it. Adds no operation | §11.3.1 |
 | `hooks_at_acceptance` | A refreshed plan's hooks count from its acceptance on, not only once the rest of the plan does; requires `session_change` | §10.2 |
 | `scope_end_wait` | A run whose session's scope has ended waits 60 seconds for a later epoch, then ends `scope_ended`. Adds no operation | §9 |
+| `selected_turn` | `session.send` with `delivery: "selected_turn"` and `replaces`; requires `queue`. Adds no operation | §9.39 |
 | `follows_folder` | A session works in the folder that its scope names now, checked before every start. Adds no operation | §9.37 |
 | `send_status` | `session.send_status` | §9.8 |
 | `call_input_receipt` | `session.call_input_receipt` | §9.30 |
@@ -3789,6 +3790,31 @@ Added in 0.10.1.
 - [pinned] `test-vectors/llm-runner-v1/run-status-step.json` shows a
   `run.status` answer in each of the four phases.
 
+### 6.8 `pool_reset`: when the first of several accounts can go on
+
+- [pinned] Routing may say with a limit's refusal or hold when the first of the person's accounts
+  can serve again: `pool_reset {accounts, resets_at_ms?, limit_window?}` (`routing/v1` §9.1.4, added
+  here in 0.10.103). A runner that gets it stores it with that refusal or wait and serves it
+  unchanged, wherever it reports it:
+
+  | What happened | Where it stands |
+  |---|---|
+  | A send is refused at once (`account_limit_exhausted`, `account_selection_refused`) | `detail.pool_reset` of the refusal |
+  | A queued message ends unsent for this reason | `error.pool_reset` of its run (`run.status`, `run.result`), and `last_run_error.pool_reset` while the head's `last_run_state` names that run. A run refused before it started needn't become the session's last run; the head then keeps the earlier run and carries nothing of this refusal |
+  | A run ends `error` at the limit | the same two |
+  | A run is paused, or a message waits, for an account | `awaits.pool_reset` on every surface that carries this wait, `send_awaits` included |
+
+- [pinned] It's a snapshot that belongs to that one answer of routing. A new answer replaces it, and an
+  answer without it removes it: an old one never stands beside a new refusal. It goes with the
+  record through a restart and a move.
+- [pinned] It's for people to read. A runner and a caller never time anything by it:
+  `retry_after_secs`, `resets_at_ms`, `next_ms` and `resume_not_before_ms` keep their meaning and
+  their values. `resets_at_ms` beside it is still the reset of the one account that failed.
+- [pinned] A runner never makes one itself, also not from its own accounts. When routing's object is
+  malformed, the runner leaves it out and keeps the rest of the answer. A reader without it shows
+  the failed account's reset as that account's, never as the only one there is. What an app shows
+  for each form is in the table of `routing/v1` §9.1.4.
+
 ## 7. `streaming`: `session.subscribe`
 
 - [pinned] A page and its `head` come from one snapshot. A subscription from
@@ -5376,7 +5402,8 @@ So the runner says what each would cost, and the person says which.
 - [pinned] **Which runs follow.** A run whose starting send left the model to
   the session. A run whose send named it, by a runner parameter,
   `account_route` or `route_decision_id`, keeps it to its end, whatever `model_from`
-  says. A run whose send named only `service_tier` follows the model and keeps its tier where
+  says. A `selected_turn` (§9.39) left it to the session, too: its `model` and `service_tier` only check
+  the choice until the turn starts, so from then on the run follows. A run whose send named only `service_tier` follows the model and keeps its tier where
   the new route can apply it; otherwise it takes the session's default tier. Every other
   run takes the session's tier with the model. A fork keeps the model it was
   started with. A model that a person picks in the host's own interface counts from the
@@ -8829,6 +8856,8 @@ provider's breakpoint limit (four on Anthropic).
   - `{outcome: "not_promoted", reason: "no_active_run"}`: the send is still
     queued but no run is active, including a parked session with a `pending`
     send. It stays queued and is sent when the next turn starts.
+  - `{outcome: "not_promoted", reason: "selected_turn"}`: the selected turn
+    stays queued for its own turn (§9.39).
   - `{outcome: "not_queued"}`: no send exists in the caller's applicable
     namespace, or the send ended without delivery, such as withdrawn or
     `not_delivered`. Nothing changes and no other sender's information is
@@ -9810,6 +9839,52 @@ shows and how it ends.
   seconds in place of the 60.
 - [pinned] An app says that earlier spending is still being added up, never that a limit was
   reached. `on_spend_limit` doesn't change any of this.
+
+### 9.39 `selected_turn`: a message goes again, on the model that the person chose
+
+A message waited in a chat, and the model's accounts had reached their limit, so it was never sent.
+The person then chooses another model, and the app sends the message again by itself, once, on that
+model only. Two devices may try it at the same time, answers get lost, and the choice can change
+once more in between. This delivery form keeps all of that safe.
+
+- [pinned] `selected_turn` is an opt-in describe group (added in 0.10.103) that requires `queue`. It
+  adds the value `selected_turn` to `delivery` in `session.send`. The value never stands in a list of
+  `delivery_order`. A runner without the group refuses it (§9: an unknown mode is never read as
+  `queue`), so a caller never tries it as another mode instead.
+- [pinned] The send carries `send_id`, `model` with provider and model, and `replaces: {send_id}`: the
+  runner's ID of the message that was never sent. It carries no plan and no plan template. A missing
+  or malformed member is refused `invalid_params` naming it. For delivery grants the value counts as
+  `idle_start`.
+  `model` names provider, model and `variant`; the tier stands in the send's own `service_tier` (§9.3.2), as in every other send.
+  A `service_tier` inside `model` is refused `invalid_params` naming `model.service_tier`.
+- [pinned] The runner checks in this order, in one transaction with the acceptance:
+  1. **The ID.** The same `send_id` with the same content, sender, `model` and `replaces` gets the
+     send's current receipt (§9), without the checks 2 and 3, whatever has changed since. With
+     anything different it is refused `send_id_reuse`.
+  2. **The old message.** `replaces` names a send of the same sender in this session, and the
+     runner's own lasting record proves that nothing of it ever reached a model or a host:
+     `not_delivered`, or a queued send with its recorded refusal and no start. `finished` with an
+     error and without `delivered` is no such proof on its own. Without proof, for an ID that the
+     runner doesn't know (also after a chat moved to another harness), and for the new send's own ID,
+     the refusal is `replaced_send_unproven {send_id}`. An app then says that it isn't known whether
+     the message arrived, and never sends it again by itself.
+  3. **The choice.** `model` equals what the person has chosen for this session: provider, model and
+     `variant` (absent only equals absent) and `service_tier` (absent equals `standard`). Otherwise
+     the refusal is `selection_changed`.
+  A refusal stores nothing.
+- [pinned] One old message has one successor. The sender makes the new `send_id` from the old one, by
+  the same rule on every device and in a name space of its own, so that rule 1 decides between two
+  devices that try at once.
+- [pinned] An accepted send waits like `queue` and always starts a turn of its own. Right before that
+  the runner compares the choice again. When it no longer fits, the send ends `not_delivered` with
+  the reason `selection_changed`.
+- [pinned] The turn starts on this model only, never on a fallback. Another account for the same
+  model is allowed. `session.promote` answers `{outcome: "not_promoted", reason: "selected_turn"}`
+  while it waits, and changes nothing. Once the turn runs, it's an ordinary one: others may steer into it, and the
+  person may change its model (§9.3.4).
+- [pinned] A runner never sends a stored `selected_turn` as an ordinary message, also not after
+  somebody went back to an older version. It declares the group only when the public version before
+  it reads such a record and leaves it unsent, or refuses to start with it.
 
 ## 10. `session.baseline` and the admission reply
 
@@ -11261,6 +11336,8 @@ treats it as a terminal refusal of that one request.
 | `too_large` | the complete encoded `session.plan_view` reply exceeds the 4,194,304-byte transport frame limit, including its 21-byte header (§4.9) | — | no: never truncate the plan |
 | `template_part_gone` | a template send whose `part_tag` slot names a part the request that would carry it does not show (§9.7); a queued send meeting it later ends in the send state of the same name instead | `{slot}` (`errors::TemplatePartGoneDetail`) | no |
 | `unknown_send` | `session.send_status` names a `send_id` the session has no record of for the caller (§9.8) | — | no |
+| `replaced_send_unproven` | the runner cannot prove the earlier send named by `selected_turn` was never delivered in the same session and sender's space, or that send names itself (§9.39) | `{send_id}` (the earlier send's ID as supplied) | no |
+| `selection_changed` | `selected_turn` does not match the model chosen for the session (§9.39) | — | no |
 | `unknown_session` | an upload into a session that does not exist (§9.12), or a `notice: true` send to a name with no session (§9.7.3) | — | no |
 | `unknown_upload` | append, commit or send names an unknown upload (§9.12) | — | no |
 | `upload_not_committed` | a send names an open upload | — | no |
@@ -11396,7 +11473,15 @@ treats it as a terminal refusal of that one request.
   `account_pool_exhausted`, a quota `no_route` or `pin_unavailable`, or an
   `account_hold`'s `until_ms`) means when to ask again, not when the limit
   resets: a runner puts it in `retry_after_secs` and leaves `resets_at_ms`
-  absent unless it also knows the provider's reset. Apps word
+  absent unless it also knows the provider's reset. It writes the time as the
+  seconds from the moment it received the answer, rounded up to a whole second,
+  and does so also when routing's detail names a relative delay beside the
+  time: the time is when routing expects to have an account, and the delay may
+  have a margin in it. This holds for every account refusal whose detail names
+  both, whatever its code. A refusal's `retry_after_s` has the same value. Where
+  the detail has only a relative delay, the runner takes that delay unchanged.
+  Routing's own detail stays as it came.
+  Apps word
   `resets_at_ms` on this code as the limit's reset, so a recheck time there
   would tell the person the wrong time. `concurrency_full` is not a usage
   limit: its `resets_at_ms` from routing's `reset_at_ms` stays a wait time.

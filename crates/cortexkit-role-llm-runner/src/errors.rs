@@ -506,6 +506,10 @@ impl Default for RetentionInvalidDetail {
 /// a `session.adopt` reused one with another plan. `detail.field` names the
 /// first field that differs, for example `delivery` or `plan`.
 pub const SEND_ID_REUSE: &str = "send_id_reuse";
+/// A selected turn did not name the model the person chose for the session.
+pub const SELECTION_CHANGED: &str = "selection_changed";
+/// The runner cannot prove the named send was never delivered (§9.39).
+pub const REPLACED_SEND_UNPROVEN: &str = "replaced_send_unproven";
 /// A promotion request id was reused for another send. Detail: `{field: "send_id"}`.
 pub const REQUEST_ID_REUSE: &str = "request_id_reuse";
 /// The operation is not supported by this runner or the session's harness.
@@ -954,6 +958,8 @@ pub const CODES: &[&str] = &[
     CONTEXT_CEILING,
     EXPIRED,
     SEND_ID_REUSE,
+    SELECTION_CHANGED,
+    REPLACED_SEND_UNPROVEN,
     REQUEST_ID_REUSE,
     UNSUPPORTED,
     SEND_RETRACTED,
@@ -1265,6 +1271,13 @@ pub struct AccountSelectionDetail {
     /// An open string describing why the send was refused, when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<String>,
+    /// Routing's display snapshot. The caller does not schedule by it.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::pool_reset::deserialize_optional"
+    )]
+    pub pool_reset: Option<crate::pool_reset::PoolReset>,
 }
 
 impl AccountSelectionDetail {
@@ -1279,7 +1292,13 @@ impl AccountSelectionDetail {
             resets_at_ms: None,
             routing_detail: None,
             cause: None,
+            pool_reset: None,
         }
+    }
+
+    pub fn with_pool_reset(mut self, pool_reset: crate::pool_reset::PoolReset) -> Self {
+        self.pool_reset = Some(pool_reset);
+        self
     }
 
     pub fn with_cause(mut self, cause: impl Into<String>) -> Self {

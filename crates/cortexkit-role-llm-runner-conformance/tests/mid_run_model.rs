@@ -27,6 +27,7 @@ use cortexkit_role_llm_runner_conformance::{
     ScriptedPart, ScriptedTurn, SubscribeOutcome, CASES, SCRIPTED_TOOL,
 };
 use serde_json::{json, Map, Value};
+use subc_protocol::ErrorBody;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fault {
@@ -49,6 +50,9 @@ enum Fault {
     AskForFreeChange,
     IgnoreExplicitSend,
     RelabelRows,
+    /// No fault: the display rows have the provider before the model.
+    RowsWithProvider,
+    RowsWithOtherProvider,
 }
 
 const OLD: &str = "quartz";
@@ -232,6 +236,16 @@ impl Session {
         let request: RelaunchRefreshRequest = serde_json::from_value(body).unwrap();
         if let Some(reply) = self.receipts.get(&request.generation) {
             return Reply::Response(json!(reply));
+        }
+        // A runner may refuse a plan member that it doesn't know, so no case sends one.
+        if let Some(name) = request
+            .plan
+            .keys()
+            .find(|name| !["fixture", "model", "interactive"].contains(&name.as_str()))
+        {
+            let mut error = ErrorBody::new("invalid_params", "unknown plan member");
+            error.detail = Some(json!({"field": format!("plan.{name}")}));
+            return Reply::Error(error);
         }
         let next = model(&request.plan["model"]);
         let requested = request.model_from;
@@ -509,6 +523,17 @@ impl RunnerRoute for Route {
                 if state.faulty(Fault::RelabelRows) {
                     for row in &mut entries {
                         row["row"]["model"] = json!(state.head);
+                    }
+                }
+                let provider = match state.fault {
+                    Some(Fault::RowsWithProvider) => Some("example-models"),
+                    Some(Fault::RowsWithOtherProvider) => Some("other-models"),
+                    _ => None,
+                };
+                if let Some(provider) = provider {
+                    for row in &mut entries {
+                        let id = row["row"]["model"].as_str().unwrap().to_owned();
+                        row["row"]["model"] = json!(format!("{provider}/{id}"));
                     }
                 }
                 json!({"history_version":0,"incarnation":"fixture","messages":entries})
@@ -940,6 +965,33 @@ rejects_fault!(
     RelabelRows,
     "their own model labels"
 );
+
+rejects_fault!(
+    mid_run_model_rejects_rows_with_another_provider,
+    "each_assistant_row_names_its_own_model",
+    RowsWithOtherProvider,
+    "their own model labels"
+);
+
+#[tokio::test]
+async fn mid_run_model_rows_may_have_the_provider_before_the_model() {
+    let name = "mid_run_model_each_assistant_row_names_its_own_model";
+    let subject = Fake::new(Some(Fault::RowsWithProvider));
+    let dir = tempfile::tempdir().unwrap();
+    let report = run_suite_with(
+        &subject,
+        dir.path(),
+        SuiteOptions::new().only(move |case| case == name),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        report.outcome(name),
+        Some(&CaseOutcome::Passed),
+        "{}",
+        report.render()
+    );
+}
 
 #[tokio::test]
 async fn mid_run_model_undeclared_or_missing_fixture_is_named_inapplicable() {

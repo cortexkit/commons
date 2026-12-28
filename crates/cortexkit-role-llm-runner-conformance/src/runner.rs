@@ -194,6 +194,8 @@ where
                     crate::mid_run_model::restart(subject, work_dir, &declared, &mint).await
                 } else if spec.name == "session_hold_restart" {
                     crate::session_hold::restart(subject, work_dir, &declared, &mint).await
+                } else if spec.name == "pool_reset_survives_restart" {
+                    crate::pool_reset::restart(subject, work_dir, &mint).await
                 } else if spec.name == "input_token_cap_restart_between_episodes" {
                     crate::input_token_cap::restart(
                         subject,
@@ -696,6 +698,8 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("on_spend_limit_")
             || spec.name == crate::refusal_causes::NAME
             || spec.name.starts_with("wait_for_account_")
+            || spec.name.starts_with("selected_turn_")
+            || spec.name.starts_with("pool_reset_")
             || spec.name.starts_with("spend_check_wait_")
             || spec.name.starts_with("spending_unsettled_")
             || spec.name.starts_with("follows_folder_")

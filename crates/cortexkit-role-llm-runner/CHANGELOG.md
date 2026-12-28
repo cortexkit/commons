@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.103
+
+- **For runners:** `selected_turn` requires `queue` (§9.39). Check the ID before the recorded proof and the person's choice. Check the choice again before starting a turn of its own; never promote the send or use another model.
+- **For callers:** use `selected_turn` to send a proved undelivered message again on the chosen model. Repeating the same request returns its current receipt. If delivery of the old message cannot be proved absent, do not send it again automatically.
+- **For runners and apps:** carry routing's `pool_reset` on account refusals, run errors, the last run error and account waits (§6.8). It shows when the first account can serve again without changing retry times.
+- **For runners:** when routing names both a time and a delay on an account refusal, `retry_after_secs` comes from the time, in whole seconds from the receipt (§12.1). Text only.
+
 ## 0.10.102
 
 - Compiles again beside a crate that brings `bytes` along, such as `subc-protocol` 0.40.23 with `subc-os`'s `tokio` feature

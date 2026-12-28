@@ -180,10 +180,14 @@ runner_causes! {
         tool: Option<String> => (StaticValueSpec::new("tool", ValueType::Name).optional(), opt_name),
     }=> "repeats_itself", "other",
         "The same tool call came again and again, so the answer was stopped.";
+    ReplacedSendUnproven => "replaced_send_unproven", "other",
+        "It isn't known whether the earlier message arrived. Nothing sends it again by itself.";
     Restarting => "restarting", "wait",
         "CortexKit restarts, and the answer goes on by itself afterwards.";
     RunnerFault => "runner_fault", "defect",
         "The runner failed inside.";
+    SelectionChanged => "selection_changed", "input",
+        "The model chosen for this chat has changed. The message wasn't sent.";
     SignInEnded {
         provider: Option<CauseThing> => (StaticValueSpec::thing("provider", "provider").optional(), opt_thing),
     }=> "sign_in_ended", "sign_in",

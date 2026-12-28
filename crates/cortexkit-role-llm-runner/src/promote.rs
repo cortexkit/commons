@@ -53,6 +53,8 @@ pub fn check_request(params: &Map<String, Value>) -> Result<PromoteRequest, Stri
 #[non_exhaustive]
 pub enum PromoteReason {
     NoActiveRun,
+    /// A selected turn must start its own turn, even when another is active.
+    SelectedTurn,
     Unknown(String),
 }
 
@@ -60,6 +62,7 @@ impl From<String> for PromoteReason {
     fn from(value: String) -> Self {
         match value.as_str() {
             "no_active_run" => Self::NoActiveRun,
+            crate::capabilities::SELECTED_TURN => Self::SelectedTurn,
             _ => Self::Unknown(value),
         }
     }
@@ -69,6 +72,7 @@ impl From<PromoteReason> for String {
     fn from(value: PromoteReason) -> Self {
         match value {
             PromoteReason::NoActiveRun => "no_active_run".into(),
+            PromoteReason::SelectedTurn => crate::capabilities::SELECTED_TURN.into(),
             PromoteReason::Unknown(value) => value,
         }
     }
@@ -83,7 +87,7 @@ pub enum PromoteReply {
     Promoted,
     /// Already started or joined a turn; no additional delivery occurs.
     Delivered,
-    /// Still queued and unchanged, with no active run.
+    /// Still queued and unchanged.
     NotPromoted { reason: PromoteReason },
     /// Missing in this caller's namespace, or ended without delivery.
     NotQueued,

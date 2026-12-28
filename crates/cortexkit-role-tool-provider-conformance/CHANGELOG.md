@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.52
+
+- For cortexkit-role-tool-provider 0.15.47. The cases are the same.
+
 ## 0.15.51
 
 - For cortexkit-role-tool-provider 0.15.46. The cases are the same.

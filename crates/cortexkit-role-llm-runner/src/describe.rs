@@ -33,6 +33,7 @@ pub mod problem_names {
     pub const SESSION_HOLD_OP_WITHOUT_GROUP: &str = "session_hold_op_without_group";
     pub const MID_RUN_MODEL_OP_WITHOUT_GROUP: &str = "mid_run_model_op_without_group";
     pub const SEND_PROMOTE_WITHOUT_STEER: &str = "send_promote_without_steer";
+    pub const SELECTED_TURN_WITHOUT_QUEUE: &str = "selected_turn_without_queue";
     pub const RESTART_SURVIVAL_WITHOUT_INTERRUPT_REASON: &str =
         "restart_survival_without_interrupt_reason";
     pub const RESTART_SURVIVAL_WITHOUT_LIVE_EVENTS: &str = "restart_survival_without_live_events";
@@ -1135,6 +1136,11 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             capabilities::SEND_PROMOTE,
             capabilities::STEER,
             problem_names::SEND_PROMOTE_WITHOUT_STEER,
+        ),
+        (
+            capabilities::SELECTED_TURN,
+            capabilities::QUEUE,
+            problem_names::SELECTED_TURN_WITHOUT_QUEUE,
         ),
         (
             capabilities::RESTART_SURVIVAL,

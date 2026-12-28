@@ -24,6 +24,7 @@ mod model_retired;
 mod observe_success;
 mod pin_origin;
 mod placement;
+mod pool_reset;
 mod select_engine;
 mod select_media;
 mod select_search;
@@ -305,6 +306,10 @@ type ObserveRetest = (ObserveScope, ObserveBlock);
 
 #[derive(Default)]
 struct State {
+    pool_reset: Option<(
+        cortexkit_role_routing_conformance::PoolResetFixture,
+        Option<u64>,
+    )>,
     pin_origin_reserve: Option<(String, Vec<String>)>,
     search: select_search::SearchState,
     observe_blocks: HashMap<ObserveScope, ObserveBlock>,
@@ -661,6 +666,17 @@ impl FakeSubject {
 
 #[async_trait]
 impl RoutingSubject for FakeSubject {
+    async fn prepare_pool_reset(
+        &self,
+        fixture: &cortexkit_role_routing_conformance::PoolResetFixture,
+    ) -> Result<Option<cortexkit_role_routing_conformance::PoolResetBaseline>, String> {
+        let time = pool_reset::baseline(fixture);
+        self.state.lock().unwrap().pool_reset = Some((fixture.clone(), time));
+        Ok(Some(
+            cortexkit_role_routing_conformance::PoolResetBaseline::new(time),
+        ))
+    }
+
     async fn configure_selection_facts(
         &self,
         facts: &cortexkit_role_routing_conformance::SelectionFacts,
@@ -2652,6 +2668,9 @@ impl FakeRoute {
                 RefusalCode::AccountNotAuthorized,
                 "only runner modules call the account ops",
             ));
+        }
+        if let Some((fixture, time)) = &state.pool_reset {
+            return self.pool_reset_reply(fixture, *time);
         }
         let mut declared = if self.service_tier_control {
             vec![cortexkit_role_routing_conformance::wire::capabilities::SERVICE_TIER]

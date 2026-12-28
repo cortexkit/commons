@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.25
+
+- **For routers:** say with a limit's refusal or hold how many accounts could serve the request and when the first of
+  them is free again: `pool_reset` (§9.1.4). With several accounts, a chat showed the reset of the one that had failed,
+  which can be days later.
+- **For runners and apps:** pass it on unchanged and show it. It decides no retry.
+- §10's table names the hints that `account_pool_exhausted` and `account_pool_reserve_limited` carry, and that the time
+  comes before the delay. Text only.
+
 ## 0.10.24
 
 - **For routers and runners:** a `budget_hold` whose `owner` is `null`, empty or otherwise no module id makes the whole answer malformed. It was read like a hold from before owners were named and would have gone to `astrocyte`.

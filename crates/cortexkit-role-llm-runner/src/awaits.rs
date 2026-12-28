@@ -74,6 +74,13 @@ pub struct RunAwaits {
     /// run's state (§6.1.2), not inside `awaits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub causes: Option<serde_json::Value>,
+    /// Routing's display snapshot, independent of when the wait ends.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::pool_reset::deserialize_optional"
+    )]
+    pub pool_reset: Option<crate::pool_reset::PoolReset>,
 }
 
 impl RunAwaits {
@@ -88,6 +95,7 @@ impl RunAwaits {
             person: None,
             message: None,
             causes: None,
+            pool_reset: None,
         }
     }
 

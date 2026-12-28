@@ -494,6 +494,21 @@ impl Refusal {
         }
     }
 
+    /// Attach display information to a quota or account reserve refusal.
+    /// The caller still rechecks only at [`Self::wait_until_ms`].
+    pub fn with_pool_reset(mut self, pool_reset: crate::pool_reset::PoolReset) -> Self {
+        self.detail.insert(
+            "pool_reset".into(),
+            serde_json::to_value(pool_reset).expect("pool reset contains only JSON values"),
+        );
+        self
+    }
+
+    /// Display information, if the refusal carries a well-formed snapshot.
+    pub fn pool_reset(&self) -> Option<crate::pool_reset::PoolReset> {
+        crate::pool_reset::PoolReset::from_detail(&self.detail)
+    }
+
     /// Say what a `no_route` `concurrency_full` refusal waits for, usually
     /// [`WAITING_FOR_SAVED_RESET`]. Never set it on another refusal. The refusal
     /// stays a wait until `reset_at_ms`, which it must still carry.

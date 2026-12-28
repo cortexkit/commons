@@ -17,7 +17,7 @@ fn runner_causes_match_the_published_list_in_both_directions() {
     let list = LIST.to_list();
     assert_eq!(list.to_json(), CAUSES_JSON);
     assert_eq!(CauseList::parse(CAUSES_JSON).unwrap(), list);
-    let cases: [(LlmRunnerCause, &str, &[&str]); 73] = [
+    let cases: [(LlmRunnerCause, &str, &[&str]); 75] = [
         (
             AccessEnded {
                 provider: Some(thing()),
@@ -253,8 +253,10 @@ fn runner_causes_match_the_published_list_in_both_directions() {
             "repeats_itself",
             &["tool"],
         ),
+        (ReplacedSendUnproven, "replaced_send_unproven", &[]),
         (Restarting, "restarting", &[]),
         (RunnerFault, "runner_fault", &[]),
+        (SelectionChanged, "selection_changed", &[]),
         (
             SignInEnded {
                 provider: Some(thing()),

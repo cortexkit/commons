@@ -65,6 +65,7 @@ pub mod observe;
 pub mod panel;
 pub mod placement;
 pub mod pool_block;
+pub mod pool_reset;
 pub mod price;
 pub mod refusals;
 pub mod report;

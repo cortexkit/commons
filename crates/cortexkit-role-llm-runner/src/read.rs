@@ -2901,6 +2901,27 @@ pub struct LastRunError {
     /// member.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<String>,
+    /// The run error's display snapshot, not another retry time.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::pool_reset::deserialize_optional"
+    )]
+    pub pool_reset: Option<crate::pool_reset::PoolReset>,
+}
+
+impl From<&crate::run::RunError> for LastRunError {
+    fn from(error: &crate::run::RunError) -> Self {
+        Self {
+            class: error.class.clone(),
+            retry_after_secs: error.retry_after_secs.and_then(RetryAfterSecs::new),
+            resets_at_ms: error.resets_at_ms,
+            provider_code: Some(error.provider_code.clone()),
+            limit_window: error.limit_window.clone(),
+            cause: error.cause.clone(),
+            pool_reset: error.pool_reset.clone(),
+        }
+    }
 }
 
 impl LastRunError {
@@ -2912,6 +2933,7 @@ impl LastRunError {
             provider_code: None,
             limit_window: None,
             cause: None,
+            pool_reset: None,
         }
     }
 

@@ -40,6 +40,7 @@ pub mod call_input_receipt;
 pub mod call_yield;
 #[cfg(feature = "causes")]
 pub mod causes;
+pub mod pool_reset;
 #[cfg(feature = "causes")]
 pub use causes::CAUSES_JSON;
 pub mod compaction;
@@ -72,6 +73,7 @@ pub mod run;
 pub mod saved_output;
 pub mod scope_admission;
 pub mod sealed;
+pub mod selected_turn;
 pub mod send;
 pub mod send_state;
 pub mod send_status;
@@ -518,6 +520,8 @@ pub mod capabilities {
     /// yet and sends it once an account can (CONTRACT §9.35). Serves
     /// `session.send` and `session.head` and adds no other op.
     pub const WAIT_FOR_ACCOUNT: &str = "wait_for_account";
+    /// Send a proved undelivered message again on the session's chosen model.
+    pub const SELECTED_TURN: &str = "selected_turn";
     /// Spending checks that cannot be answered are reported as runner-owned waits (§9.36).
     pub const SPEND_CHECK_WAIT: &str = "spend_check_wait";
     /// Wait for earlier spending to be added up before making a paid request.
@@ -754,6 +758,7 @@ pub mod capabilities {
         (SESSION_CLASS, &[ops::SESSION_SEND]),
         (SESSION_HOLD, &[ops::SESSION_HOLD]),
         (WAIT_FOR_ACCOUNT, &[ops::SESSION_SEND, ops::SESSION_HEAD]),
+        (SELECTED_TURN, &[]),
         (
             SPEND_CHECK_WAIT,
             &[
