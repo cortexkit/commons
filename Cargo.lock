@@ -1173,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-compaction"
-version = "0.5.7"
+version = "0.5.8"
 dependencies = [
  "cortexkit-role-llm-runner 0.10.102",
  "serde",

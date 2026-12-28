@@ -56,6 +56,10 @@ pub struct SetupRequest {
     /// (view library 0.1.8 or later). Changes apply to the next view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view_anchor: Option<bool>,
+    /// Only `true` says that the runner applies a view it accepts before this
+    /// Setup is answered in the first request it renders afterwards (S7).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view_in_setup: Option<bool>,
     /// Runner-owned read ceilings and window budget (W5.1). The page ceiling
     /// applies to every provider; named-read and window behaviour requires
     /// `compaction-limits/v1`.
@@ -229,6 +233,7 @@ impl SetupRequest {
             model,
             accepts_images: None,
             view_anchor: None,
+            view_in_setup: None,
             limits: None,
             context_window,
             output_reserve,
@@ -291,6 +296,11 @@ impl SetupRequest {
         self
     }
 
+    pub fn with_view_in_setup(mut self, view_in_setup: bool) -> Self {
+        self.view_in_setup = Some(view_in_setup);
+        self
+    }
+
     pub fn with_accepts_images(mut self, accepts_images: bool) -> Self {
         self.accepts_images = Some(accepts_images);
         self
@@ -317,7 +327,8 @@ impl Serialize for SetupRequest {
         crate::statement_order::serialize_statement!(self, serializer, "SetupRequest",
             [optional statement_epoch, optional statement_seq, optional signed_floor,
                 required preset, optional child_harness, required model,
-                optional accepts_images, optional view_anchor, optional limits,
+                optional accepts_images, optional view_anchor,
+                optional view_in_setup, optional limits,
                 required context_window, required output_reserve, required rules,
                 required detects, optional applied_view, optional newest,
                 optional sealed_through, required now])
