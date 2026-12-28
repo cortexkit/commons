@@ -1965,6 +1965,27 @@ bought for a ChatGPT plan, extra usage on a Claude plan. (Added in 0.10.15.)
 - [pinned] A runner that doesn't know the member ignores it and counts such work as the plan's,
   as before.
 
+**Whose sign-in paid.** Two bills for the same extra can look alike, and a sign-in's name says
+nothing: a person may call it anything. So the record of an attempt says what was chosen.
+(Added in 0.10.27.)
+
+- [pinned] A runner that keeps a record per attempt for the spending owner adds
+  `sign_in: {provider?, auth_method?}` (`sign_in::AttemptSignIn`) to it when the attempt can be
+  paid on top of a plan. `provider` is the sign-in provider that was matched when the credential
+  was selected; `auth_method` is what the vault said of that same credential at that moment
+  (§1.3).
+- [pinned] The first provider of a list, a label, a catalog alias and a gateway are no
+  `provider`. A credential's id is evidence of neither member.
+- [pinned] Both are fixed when the credential is selected and go with the record through a
+  refresh of the token, a fork, and a request that is built or sent again. Nobody fills them in
+  later from today's accounts or today's vault. What isn't known is left out, and older records
+  have neither. An empty object isn't written.
+- [pinned] A continuation (§9.1.1) keeps both only when the router was held to the same provider
+  and the method was known; otherwise its record has none, until a credential is selected anew.
+- [pinned] They are evidence beside the attempt's identity: two records that differ only in them
+  are the same attempt. The spending owner uses them only when that credential is the one that
+  the charge names.
+
 ### 9.1.4 `pool_reset`: when the first of several accounts can go on
 
 A chat shows a person when its account's limit ends. With several accounts that is the wrong

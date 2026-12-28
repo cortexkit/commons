@@ -55,6 +55,7 @@ const FILES: &[&str] = &[
     "consumers-and-placement.json",
     "open-sets.json",
     "pool-reset.json",
+    "attempt-sign-in.json",
     "refusals.json",
     "reply-envelope.json",
     "role-describe.json",

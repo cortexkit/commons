@@ -171,6 +171,10 @@ pub const FILES: &[(&str, &str)] = &[
         "pool-reset.json",
         include_str!("../test-vectors/routing-v1/pool-reset.json"),
     ),
+    (
+        "attempt-sign-in.json",
+        include_str!("../test-vectors/routing-v1/attempt-sign-in.json"),
+    ),
     ("refusals.json", REFUSALS_JSON),
     ("reply-envelope.json", REPLY_ENVELOPE_JSON),
     ("role-describe.json", ROLE_DESCRIBE_JSON),

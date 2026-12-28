@@ -582,7 +582,7 @@ fn parse_media(kind: Kind, value: &Value) -> Result<MediaSpend, ValidationError>
     let parse = || {
         for field in members.keys() {
             match field.as_str() {
-                "kind" | "use" | "provider" | "model" | "output" => {}
+                "kind" | "use" | "provider" | "model" | "output" | "output_facts" => {}
                 _ => return Err(ValidationError::new(field)),
             }
         }
@@ -592,6 +592,10 @@ fn parse_media(kind: Kind, value: &Value) -> Result<MediaSpend, ValidationError>
             provider: required(members, "provider")?,
             model: required(members, "model")?,
             output: required(members, "output")?,
+            // The type leaves out what it can't read, so this never fails.
+            output_facts: members
+                .get("output_facts")
+                .and_then(|facts| serde_json::from_value(facts.clone()).ok()),
         })
     };
     parse().map_err(|error| ValidationError::new(format!("media.{}", error.field)))

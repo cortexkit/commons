@@ -1,0 +1,29 @@
+{
+  "about": "`record` and `continuation` are the parts of two attempts' records that this sample is about; other members are the runner's own. `continued_with_provider` is the provider that the router was held to for the continuation, null when it was held to none.",
+  "attempts": [
+    {
+      "name": "both_known",
+      "record": {"paid_credits": true, "sign_in": {"provider": "example-provider", "auth_method": "oauth"}}
+    },
+    {
+      "name": "absent_when_unknown_and_on_older_records",
+      "record": {"paid_credits": true}
+    },
+    {
+      "name": "method_unknown",
+      "record": {"paid_credits": true, "sign_in": {"provider": "example-provider"}}
+    },
+    {
+      "name": "continuation_held_to_the_same_provider",
+      "record": {"paid_credits": true, "sign_in": {"provider": "example-provider", "auth_method": "chatgpt"}},
+      "continued_with_provider": "example-provider",
+      "continuation": {"paid_credits": true, "sign_in": {"provider": "example-provider", "auth_method": "chatgpt"}}
+    },
+    {
+      "name": "continuation_without_evidence",
+      "record": {"paid_credits": true, "sign_in": {"provider": "example-provider", "auth_method": "oauth"}},
+      "continued_with_provider": null,
+      "continuation": {"paid_credits": true}
+    }
+  ]
+}

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.27
+
+- **For runners and the spending owner:** the record of an attempt that can be paid on top of a plan says which provider's
+  sign-in was chosen and how it signs in: `sign_in: {provider?, auth_method?}` (§9.1.3, `sign_in::AttemptSignIn`). A
+  sign-in's name proves neither. Sample: `attempt-sign-in.json`.
+
 ## 0.10.26
 
 - **For routers and runners:** a run goes on with another key when its pay-per-use key has no credit left:
