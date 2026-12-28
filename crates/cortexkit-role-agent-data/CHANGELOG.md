@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.5.6
+
+- A cut may begin after the start of its stream, so that a move or a new archive holds a chat once instead of all its
+  earlier snapshots (§7.12). Only what is sent gets shorter, never the live stream. Such a stream has a `format` of its
+  own, and versions that read it come out one public version before the first one that writes it.
+- `prepare` takes an optional `receiver_reads` (`CutRequest::receiver_reads`, `CutRequest::receiver_can_read`): the
+  formats that the same module on the receiver can read. Entorhinal sends it only to a participant that lists the new
+  feature `prepare_receiver_reads` (`describe::PREPARE_RECEIVER_READS`), so older participants see no change.
+
 ## 0.5.5
 
 - Any refusal may carry `causes` in its `detail` (`cortexkit-causes`), so that an app can say in the person's language why a move ended. The typed details still refuse every other member that they don't know. Contract, §6.2: when a participant may send it.

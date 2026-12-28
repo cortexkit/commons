@@ -437,7 +437,8 @@ code outside the closed set is in no row.
     readers reject the unknown member.
   - `features`: optional, a list of feature names this participant
     supports, unique, each matching `[a-z][a-z0-9_]{0,63}`. The defined
-    names are `carried_import` (§7.11) and `prepare_others` (§7.4). Unknown
+    names are `carried_import` (§7.11), `prepare_others` and
+    `prepare_receiver_reads` (both §7.4). Unknown
     names are kept and ignored.
     Omit the member when listing none; do not send `null` or `[]`.
     **Readers first:** upgrade entorhinal on every computer to read
@@ -513,6 +514,22 @@ On the source: decide where the data ends, and freeze it where possible.
     part of the ref set of the cut (§8.1): the later ops name `refs` alone.
   - The participant answers for `refs` only, and learns nothing from `others`
     about whether another participant agreed.
+- **`receiver_reads`** (added in 0.5.6, `CutRequest::receiver_reads`): the
+  `formats.reads` (§7.1) of the same module on the receiver, unchanged. It
+  tells the source what the other side has proven that it can read, so that
+  the source may write something newer than before (§7.12).
+  - Entorhinal sends it to every participant whose `describe` lists the
+    feature `prepare_receiver_reads`, when it has that list. It leaves the
+    member out when the receiver lacks the module or doesn't declare
+    `formats`, and when it couldn't ask. For an archive it sends the list that
+    this module declares on this computer. An empty list is sent as
+    `[]`. **Readers first:** a participant lists the feature only once its
+    `prepare` decodes the member; older strict readers refuse it.
+  - Missing means unknown, never "it will do". It isn't part of the ref set
+    of the cut (§8.1), nor of what makes two requests the same (§5): the
+    receiver may be updated between a request and its repeat, and the first
+    answer stands.
+  - An item twice, an empty string or `null` is `invalid_request`.
 - Reply (`prepare::PrepareReply`):
 
   ```
@@ -892,6 +909,76 @@ the module was installed.
   0.5.0 before any participant lists `features`. A participant lists
   `carried_import` only once its `diverged`, `import` and `activate` decode
   `carried` and enforce the rules above.
+
+### 7.12 A cut that begins after 0: one whole copy instead of the history
+
+Some participants write a complete snapshot of a chat into its stream again
+and again. A cut that begins at the last snapshot holds the chat once instead
+of many times. Only what is sent gets shorter: the live stream on the source
+keeps all its bytes, for its undo, its backup and every other reader.
+
+- **The start** is a byte offset `start` of the stream, `0 < start <
+  endOffset`, at which a complete snapshot begins. The participant checks the
+  bytes `[start, endOffset)` by reading them as its own `import` would: they
+  give the whole chat without anything from before. A snapshot that it only
+  believes to be complete doesn't count.
+- **It is agreed with the door before the seal**, with
+  `session.transfer_start {cutId, sessionRef, start, end, digest}` on
+  `session-door`. `end` is the item's `endOffset`, `digest` the one of
+  `[0, endOffset)`, both as in the `prepare` reply, which don't change: offsets
+  keep counting from the beginning of the stream, and so does the digest.
+  The door checks all members at once against the caller's own stream, and
+  changes nothing when one doesn't fit; `start` and `end` are ends of records
+  that it holds. A cut has one start for each stream. Asked again with the same
+  members it answers the same; with others for that stream it refuses. There is
+  no cut before `cut.seal`, so the seal compares the start once more with the
+  item's length and digest and ignores one that doesn't fit. After `cut.seal`
+  the call refuses: a sealed cut never changes. The reply is `{"registered":
+  true}`. Until the seal it is advice only: a restart of the door or a time limit
+  may forget it, as if the call had been lost. After the seal the cut's stored
+  floor counts.
+- **The answer isn't the proof.** The source may lose it, and an older door
+  doesn't know the call. Then the cut is sealed whole, or shortened if the call
+  arrived; both are right. The receiver never asks the source. It reads what the
+  door gives for this `cutId`: the `floor`, the `midstate` there and the end
+  (§7.7), and checks the digest from them as always.
+- **Its own format.** An item whose cut may begin after 0 carries a `format` of
+  its own, another string than that of a whole stream. A participant lists it
+  in `formats.reads` only when it has tested to import such a stream, to go on
+  writing to it, and to send it on in a later move. Whoever reads this format
+  reads whole streams in it, too, with a start of 0. It is never in
+  `formats.writes`: that map says what is written when nothing is known about
+  the reader.
+- **When a source may shorten:** only if `receiver_reads` (§7.4) names that
+  format. Otherwise, also when the member is missing, it sends the whole stream
+  in the format from before. An archive goes by the same rule: its reader is a
+  later run of the same module, so there `receiver_reads` is the module's own
+  `formats.reads` on this computer.
+- **Readers first, by one public version:** a version that reads such a stream
+  comes out before the first one that shortens, for the participant and for
+  Engram on its own. Otherwise `ck upgrade --undo` brings back a program that
+  can't read what arrived in the meantime. The version before the reading one
+  can't read it either: in the same transaction as its first import of such a
+  stream, a participant gives its store a number that older versions refuse.
+  Then an undo treats it as any store that a newer version changed.
+- **A stream that arrived shortened stays so.** On the receiver it begins after
+  0 from then on, also in its backups. If the agent moves on, or into an
+  archive, its item carries the format of a shortened stream whatever the
+  reader is. If `receiver_reads` is missing or doesn't name it, because the
+  module there is older or isn't installed, `prepare` refuses `not_exportable`
+  before it freezes anything. Nothing is lost then: the agent stays where it is,
+  and an update of that module on the other computer is what helps.
+- **One format per ref kind in an archive.** The plan that an archive carries
+  for its restore names one format for each `(module, ref_kind)`. If one item of
+  a ref kind begins after 0, the participant gives all its items of that kind in
+  this cut the format of a shortened stream; the whole ones stay whole.
+  Entorhinal accepts an item format that the participant lists in its own
+  `formats.reads`, not only the one in `formats.writes`, refuses two formats for
+  one ref kind, and takes the plan's format from the prepared items. So it
+  writes its own part of the cut after the other participants have answered
+  `prepare`.
+- **Nothing old is shortened.** An archive that exists isn't rewritten, and no
+  step of this section waits for a cloud copy.
 
 ## 8. The step machine
 

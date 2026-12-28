@@ -1,0 +1,103 @@
+{
+  "description": "The optional member receiver_reads on prepare: what the same module on the receiver says it can read, sent only to a participant that lists prepare_receiver_reads. The refs and ids are synthetic; the formats are Model Runner's.",
+  "requests": [
+    {
+      "name": "the receiver reads a stream that begins after 0, too",
+      "method": "agent_data.prepare",
+      "params": {
+        "refs": [
+          {
+            "ref_kind": "broca-session",
+            "ref": "session-1"
+          }
+        ],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "receiver_reads": [
+          "broca/record-fields-v8",
+          "broca/record-fields-v8+floor"
+        ]
+      }
+    },
+    {
+      "name": "the receiver reads nothing that it named",
+      "method": "agent_data.prepare",
+      "params": {
+        "refs": [
+          {
+            "ref_kind": "broca-session",
+            "ref": "session-1"
+          }
+        ],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "receiver_reads": []
+      }
+    }
+  ],
+  "describe": {
+    "ref_kinds": [
+      "broca-session"
+    ],
+    "stores": [
+      {
+        "name": "sessions",
+        "sync_class": "agent"
+      }
+    ],
+    "external": false,
+    "formats": {
+      "writes": {
+        "broca-session": "broca/record-fields-v8"
+      },
+      "reads": [
+        "broca/record-fields-v8",
+        "broca/record-fields-v8+floor"
+      ]
+    },
+    "features": [
+      "prepare_receiver_reads"
+    ]
+  },
+  "refused": [
+    {
+      "name": "a format twice",
+      "method": "agent_data.prepare",
+      "params": {
+        "refs": [],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "receiver_reads": [
+          "broca/record-fields-v8",
+          "broca/record-fields-v8"
+        ]
+      }
+    },
+    {
+      "name": "an empty format",
+      "method": "agent_data.prepare",
+      "params": {
+        "refs": [],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "receiver_reads": [
+          ""
+        ]
+      }
+    },
+    {
+      "name": "null instead of leaving it out",
+      "method": "agent_data.prepare",
+      "params": {
+        "refs": [],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "receiver_reads": null
+      }
+    },
+    {
+      "name": "on another op",
+      "method": "agent_data.export",
+      "params": {
+        "refs": [],
+        "cutId": "0123456789abcdef0123456789abcdef",
+        "receiver_reads": []
+      }
+    }
+  ]
+}

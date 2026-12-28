@@ -18,7 +18,7 @@ use crate::{
 
 /// `{refs, cutId}`: the request of `status`, `prepare`, `export`,
 /// `diverged`, `import`, `activate` and `abort`. [`Request::decode`]
-/// checks which ops allow `sourceCutId`, `carried` or `others`.
+/// checks which ops allow `sourceCutId`, `carried`, `others` or `receiver_reads`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
 #[non_exhaustive]
 pub struct CutRequest {
@@ -40,6 +40,11 @@ pub struct CutRequest {
     /// that lists [`crate::describe::PREPARE_OTHERS`] gets it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub others: Option<Refs>,
+    /// The formats that the same module on the receiver says it can read. Only
+    /// `prepare` accepts this member, and only a participant that lists
+    /// [`crate::describe::PREPARE_RECEIVER_READS`] gets it. `None` is unknown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub receiver_reads: Option<Vec<String>>,
 }
 
 impl CutRequest {
@@ -50,6 +55,7 @@ impl CutRequest {
             source_cut_id: None,
             carried: None,
             others: None,
+            receiver_reads: None,
         }
     }
 
@@ -74,6 +80,20 @@ impl CutRequest {
         }
         self.others = Some(others);
         Ok(self)
+    }
+
+    /// Pass on what the receiver's module has declared as `formats.reads`.
+    pub fn with_receiver_reads(mut self, reads: Vec<String>) -> Self {
+        self.receiver_reads = Some(reads);
+        self
+    }
+
+    /// Whether the receiver has declared that it can read `format`. Unknown is no.
+    pub fn receiver_can_read(&self, format: &str) -> bool {
+        self.receiver_reads
+            .iter()
+            .flatten()
+            .any(|read| read == format)
     }
 
     /// Whether the cut holds `wanted`, in this request or in the rest that
@@ -104,6 +124,8 @@ impl<'de> Deserialize<'de> for CutRequest {
             carried: Option<Carried>,
             #[serde(default, deserialize_with = "deserialize_others")]
             others: Option<Refs>,
+            #[serde(default, deserialize_with = "deserialize_receiver_reads")]
+            receiver_reads: Option<Vec<String>>,
         }
 
         let wire: Wire = deserialize_object(de)?;
@@ -118,6 +140,7 @@ impl<'de> Deserialize<'de> for CutRequest {
             source_cut_id: wire.source_cut_id,
             carried: wire.carried,
             others: None,
+            receiver_reads: wire.receiver_reads,
         };
         match wire.others {
             Some(others) => request.with_others(others).map_err(D::Error::custom),
@@ -134,6 +157,23 @@ fn deserialize_source_cut_id<'de, D: Deserializer<'de>>(de: D) -> Result<Option<
 
 fn deserialize_carried<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Carried>, D::Error> {
     Carried::deserialize(de).map(Some)
+}
+
+fn deserialize_receiver_reads<'de, D: Deserializer<'de>>(
+    de: D,
+) -> Result<Option<Vec<String>>, D::Error> {
+    let reads = Vec::<String>::deserialize(de)
+        .map_err(|error| D::Error::custom(format_args!("receiver_reads: {error}")))?;
+    let unique = reads
+        .iter()
+        .enumerate()
+        .all(|(index, read)| !read.is_empty() && !reads[..index].contains(read));
+    if !unique {
+        return Err(D::Error::custom(
+            "receiver_reads needs different, non-empty formats",
+        ));
+    }
+    Ok(Some(reads))
 }
 
 fn deserialize_others<'de, D: Deserializer<'de>>(de: D) -> Result<Option<Refs>, D::Error> {
@@ -306,6 +346,12 @@ impl Request {
                 format!("others is not allowed on {method}"),
             ));
         }
+        if op != Op::Prepare && params.get("receiver_reads").is_some() {
+            return Err(ErrorBody::new(
+                RefusalCode::InvalidRequest,
+                format!("receiver_reads is not allowed on {method}"),
+            ));
+        }
         Ok(match op {
             Op::Describe => Self::Describe(decode_request(params)?),
             Op::Busy => Self::Busy(decode_request(params)?),
@@ -384,6 +430,8 @@ impl Request {
             | Self::Abort(r) => {
                 r.refs = r.refs.sorted();
                 r.others = r.others.as_ref().map(Refs::sorted);
+                // The receiver may have been updated since the first request.
+                r.receiver_reads = None;
             }
             Self::Release(r) => r.refs = r.refs.sorted(),
         }

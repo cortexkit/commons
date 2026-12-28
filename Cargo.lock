@@ -1090,7 +1090,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-agent-data"
-version = "0.5.5"
+version = "0.5.6"
 dependencies = [
  "cortexkit-role-llm-runner 0.10.105",
  "serde",

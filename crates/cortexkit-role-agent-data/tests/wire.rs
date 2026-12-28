@@ -46,6 +46,8 @@ const FILES: &[&str] = &[
     "participant-failed.json",
     "carried-streams.json",
     "prepare-others.json",
+    "prepare-receiver-reads.json",
+    "transfer-start.json",
 ];
 
 fn dir() -> String {
