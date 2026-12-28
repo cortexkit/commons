@@ -6,6 +6,8 @@
   `account_continue_billing` and `limit_window: "billing_exhausted"` (§9.1.1). Until now the run ended, although other
   keys of the same provider had credit. Only an exact refusal before any output counts, and only the refused request is
   sent again. A subscription's `credit` wall still doesn't continue on another account.
+- A continuation may carry `card: "never"`, so that a run that doesn't wait at a spending limit files no card for the
+  account it moves to. Only for routers that declare `account_for_card` and `account_continue_billing`.
 - `account_continue::SIGNED_OUT` and `account_continue::BILLING_EXHAUSTED` name the two reasons.
 
 ## 0.10.25

@@ -675,7 +675,7 @@ pub(crate) fn parse_choice(
 
 /// A router that doesn't read `card` must not pass over it: it would file the card that
 /// the runner asked it not to file.
-fn parse_card<C: AsRef<str>>(
+pub(crate) fn parse_card<C: AsRef<str>>(
     members: &Members<'_>,
     capabilities: &[C],
 ) -> Result<Option<AccountCard>, Refusal> {
