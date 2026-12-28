@@ -40,6 +40,7 @@ cortexkit-role-budget = { version = "0.1.23", path = "../cortexkit-role-budget" 
 cortexkit-role-tool-provider = { version = "0.15.46", path = "../cortexkit-role-tool-provider" }
 
 [dev-dependencies]
+bytes = "1"
 cortexkit-rich-ui-syntax = { version = "0.4.0", path = "../cortexkit-rich-ui-syntax", features = ["test-vectors"] }
 cortexkit-role-tool-provider = { version = "0.15.46", path = "../cortexkit-role-tool-provider", features = ["test-vectors"] }
 tempfile = "3"

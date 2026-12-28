@@ -213,8 +213,10 @@ fn is_time(value: &str) -> bool {
         && [bytes[0], bytes[1], bytes[3], bytes[4]]
             .iter()
             .all(u8::is_ascii_digit)
-        && &bytes[..2] <= b"23"
-        && &bytes[3..] <= b"59"
+        // As slices on both sides: a crate that adds comparisons for `[u8]`, such as
+        // `bytes`, otherwise leaves the compiler without a single candidate.
+        && bytes[..2] <= b"23"[..]
+        && bytes[3..] <= b"59"[..]
 }
 
 /// Actual per-step cache facts, separate from the requested policy.

@@ -2,6 +2,8 @@
 
 ## 0.10.102
 
+- Compiles again beside a crate that brings `bytes` along, such as `subc-protocol` 0.40.23 with `subc-os`'s `tokio` feature
+  (E0277 in `cache.rs`).
 - **For runners with `mid_run_model`:** send `run_status` when a choice of a model for a running turn is accepted, changed or
   taken back (§9.3.4). Without it, another device saw the waiting choice only with its next read. Text only.
 
