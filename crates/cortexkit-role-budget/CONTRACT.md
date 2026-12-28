@@ -96,6 +96,13 @@ daemon's stamp on the route it was called on (`agent_id`, or
 knows no agent omits it; then only the overall, project and sign-in limits
 apply.
 
+**[pinned]** A side chat can be billed to the Fonso it works for (added in 0.1.27). The service then
+puts that Fonso and its project into the stamp (`billed_to_parent: true`, subconscious
+`docs/scopes.md`). The spender passes them like any other, and the owner of `budget/v1` counts such
+spending under the Fonso's, the project's and the sign-in's limits. A hold, an approval or an
+allowance for a run that was given for one Fonso and project is never used for another, also not
+when the chat came from no Fonso before: the spender's rules for that are `llm-runner/v1` §9.40.
+
 **[pinned]** `request_id` is the hold's **match key** (below), so it is unique
 on the computer, not only per spender: each spender takes it from its own id
 space. Routing uses its admission id (for a run, the runner's run id); a media

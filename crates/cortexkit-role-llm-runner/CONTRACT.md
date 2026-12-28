@@ -516,6 +516,7 @@ format stays between the catalog and the runner.
 | `scope_end_wait` | A run whose session's scope has ended waits 60 seconds for a later epoch, then ends `scope_ended`. Adds no operation | §9 |
 | `selected_turn` | `session.send` with `delivery: "selected_turn"` and `replaces`; requires `queue`. Adds no operation | §9.39 |
 | `follows_folder` | A session works in the folder that its scope names now, checked before every start. Adds no operation | §9.37 |
+| `billing_owner` | A side chat that is billed to its Fonso keeps that owner for good; a run or a send under another one ends. Adds no operation | §9.40 |
 | `send_status` | `session.send_status` | §9.8 |
 | `call_input_receipt` | `session.call_input_receipt` | §9.30 |
 | `send_promote` | `session.promote`; only where `steer` is declared | §9.24 |
@@ -9886,6 +9887,57 @@ once more in between. This delivery form keeps all of that safe.
   somebody went back to an older version. It declares the group only when the public version before
   it reads such a record and leaves it unsent, or refuses to start with it.
 
+### 9.40 `billing_owner`: a side chat's costs stay with the Fonso it works for
+
+A module can open a side chat for a Fonso, for example to answer a question from its history. The
+scope of such a chat can say `billed_to_parent: true`: the CortexKit service then takes the Fonso
+and the project that pay from the Fonso's own scope, and the module can't name others
+(subconscious `docs/scopes.md`). What was allowed for one of them must never pay for another.
+
+- [pinned] `billing_owner` is an opt-in describe group (added in 0.10.104). It adds no operation. A
+  runner that declares it also provides `scope-billed-to-parent/v1`, `scope-on-behalf-of/v1` and
+  `scope-workdir/v1` in its manifest, because without them the service doesn't show it the members
+  below.
+- [pinned] **The billing owner** of a chat is what the service's stamp says, never a request body:
+  the Fonso (`agent_id`, otherwise `on_behalf_of_agent`), the project (`project_id`) and whether
+  `billed_to_parent` is `true`. An absent member is a value, too: a chat that names no Fonso has
+  another owner than one that does.
+  It is always the session's own scope that counts, also for a turn that another program starts, for
+  example an app: that program's route says who sends, never who pays (§9, "Authority stays the
+  owner's"). `scope.describe` answers it for the session's owner and `ref`.
+- [pinned] The runner stores the billing owner with the session when it is opened, before the first
+  paid step. A session that ran before its runner had this group has no stored owner. For it, a
+  stamp with `billed_to_parent: true` names another owner; with any other stamp the runner stores
+  what the next route says.
+- [pinned] **The owner never changes within a session.** The rule counts when the stored owner or the
+  stamp says `billed_to_parent: true`; a chat without it keeps the rules of §9 and §9.37. The runner
+  compares at every route that the owner opens for the session, at every `scope.describe` it asks for,
+  and after its own restart before it takes up a run again. The epoch doesn't matter:
+  the same owner under a later epoch goes on as today, with its holds, approvals and account.
+- [pinned] When the owner differs:
+  1. a running, waiting or paused run ends `error` with `class: "permanent"` and
+     `provider_code: "billing_owner_changed"`. What it finished stays. No further request goes out
+     for it, on no account, with no hold and with no approval that it had. The runner releases
+     its hold and its allowance for the run (`budget/v1`, `ended_run_id`);
+  2. a request that may have reached the provider is billed under the IDs and the owner that it
+     was sent with. It is never sent again;
+  3. a waiting send ends `not_delivered` with the reason `billing_owner_changed`;
+  4. a new `session.send`, `session.fork` and every other request that can cost something is
+     refused `billing_owner_changed`, also after the first owner came back. Reading,
+     `run.result` and closing the session work on.
+  The session keeps its first owner for good, so nothing of it can pay for somebody else.
+- [pinned] The module goes on in a **new session** under a new scope `ref`. It may send there again
+  what is proved not sent, with new IDs. It doesn't send again what may have been sent.
+- [pinned] **The Fonso's scope isn't known yet.** After a restart of the service, opening a route can
+  be refused `scope_parent_pending`, which is retryable. The run waits up to 60 seconds, counted like
+  the wait of `scope_end_wait` (§9), and doesn't use its account, its hold or an older route
+  meanwhile. Then it ends `error` with `scope_parent_pending`, `class: "transient"`, and nothing was
+  sent. `scope_parent_ended` is an ended scope: §9, `scope_end_wait`.
+- [pinned] Before each paid step of a session with `billed_to_parent: true` the runner has asked
+  `scope.describe`, or had a route to the session's scope opened, since the last time that a
+  route of it closed. So an account choice that the runner kept is never used for an owner that
+  the service no longer names. A session without the member needs no such question.
+
 ## 10. `session.baseline` and the admission reply
 
 - [pinned] `session.baseline` is required of every runner and answered only
@@ -11733,6 +11785,8 @@ The provider codes this role names:
 | `model_unknown` | the runner's model list has no such model; `class: "permanent"`; the request was never sent |
 | `invalid_params` | a queued send's run couldn't start because the folder of its session's scope isn't there; `class: "permanent"`, with the detail of §9.37 (`errors::WorkdirMissingDetail`); the request was never sent |
 | `scope_ended` | the session's scope, or its parent, has ended and none has taken its place, so the run can open no route any more (§9); `class: "permanent"`. A new send under a live scope starts a new run |
+| `billing_owner_changed` | the session's scope names another Fonso or project to pay than the session began with (§9.40); `class: "permanent"`. The module goes on in a new session |
+| `scope_parent_pending` | the service didn't know the scope of the Fonso that pays yet, for 60 seconds (§9.40); `class: "transient"`; nothing was sent |
 | `billing_exhausted` | the provider account's billing or spending allowance is exhausted |
 | `account_changed` | the provider served an account different from the run's frozen account |
 | `cyber_policy` | a provider content-policy refusal |
