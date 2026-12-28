@@ -74,6 +74,24 @@ fn legacy_statements_keep_derive_key_order() {
 }
 
 #[test]
+fn view_in_setup_is_absent_unless_stated_and_follows_view_anchor() {
+    assert!(!SETUP_LEGACY.contains("view_in_setup"));
+    for flag in [true, false] {
+        let wire = serde_json::to_string(&setup().with_view_in_setup(flag)).unwrap();
+        assert_eq!(
+            wire,
+            SETUP_LEGACY.replacen(
+                r#""view_anchor":true,"#,
+                &format!(r#""view_anchor":true,"view_in_setup":{flag},"#),
+                1
+            )
+        );
+        let read: SetupRequest = serde_json::from_str(&wire).unwrap();
+        assert_eq!(read.view_in_setup, Some(flag));
+    }
+}
+
+#[test]
 fn stamped_statements_put_epoch_and_stamp_first() {
     let setup = setup()
         .with_statement_order("89abcdef0123456789abcdef01234567", 42, true)

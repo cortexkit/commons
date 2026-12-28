@@ -615,6 +615,14 @@ fn samples() -> Vec<(&'static str, Value)> {
             ),
         ),
         (
+            "setup-view-in-setup-request.json",
+            request(ops::COMPACTION_SETUP, {
+                let mut first = setup.clone().with_view_in_setup(true);
+                first.applied_view = None;
+                first
+            }),
+        ),
+        (
             "applied-view-attributed.json",
             value(
                 AppliedViewAnswer::new()

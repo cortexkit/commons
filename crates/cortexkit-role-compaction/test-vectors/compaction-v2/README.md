@@ -35,6 +35,9 @@ person's prompt, and the host-only entry is not a user turn or summary boundary.
 flags and sealed view bytes. Without true, both policy members are absent and
 the view retains the 0.2.9 shape and checksum.
 
+`setup-view-in-setup-request.json` is the Setup of a new chat whose runner puts a
+view it accepts before the answer into the first request (S7).
+
 `delivered-rides.json` shows legacy and new ride entries with optional
 `send_id` and ordered `forms`, plus a later ride-text `tokens` count that
 leaves part and entry digests unchanged.

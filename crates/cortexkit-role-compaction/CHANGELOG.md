@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.8
+
+- **A new chat's first request can already hold the provider's view** (S7). Setup's optional `view_in_setup: true` says that the runner applies a view it accepts before the answer `ready` in the first request it renders afterwards. Without the flag nothing changes: a provider answers `ready` at once, and its first view counts from a later request on.
+
 ## 0.5.7
 
 - **When a runner has to leave out pictures itself, it chooses so that the model provider's cache survives** (RD7). If only a few pictures are wider than the provider allows beside so many others, those go, and no longer the oldest twenty one by one. Otherwise the oldest go in steps of a quarter of the limit, so that the next pictures fit without another change. No member changes.

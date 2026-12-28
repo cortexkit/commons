@@ -62,6 +62,7 @@ The request, answer and refusal examples in `test-vectors/compaction-v2` round-t
 | S4 | If the applied view differs from the one the provider holds (version or checksum), the provider reads the runner's with `session.applied_view` and adopts it unless it is foreign (W5.6). |
 | S5 | The provider sets no ceiling or percentage on the runner. |
 | S6 | A runner that has asked for Setup during a notice pass does not ask again in that pass; it waits out its existing backoff. This is runner-side scheduling, not a new provider obligation. |
+| S7 | `view_in_setup: true` (W5.1) says something about this one Setup: before the runner renders the first request after it, it takes the newest view that it accepted before the answer `ready`, and applies it under the usual boundary rules. So a view can still be refused there, and a newer one can replace it. The flag holds only when the session had no view in force, and never for a retry whose bytes are frozen. A provider that has a first view in time sends it with `session.apply_view`, waits for `accepted`, and only then answers `ready`, all within the time the runner gives a Setup. It never holds `ready` back for a view that isn't ready: it answers, and the view comes later like any other. A view accepted after `ready` may miss that request. Without the flag, a provider doesn't delay `ready` for a view. |
 
 ## A5. Notices
 
@@ -991,6 +992,7 @@ Request:
 | `model` | `ModelRef` | W3.1. |
 | `accepts_images` | boolean, optional | Whether the session's model reads images. The runner sends it only when known; absent means unknown. A provider inserts images only when it is `true`. |
 | `view_anchor` | boolean, optional | Runner opt-in to checksummed `View.built_through` and `View.new_signed`. Only `true` enables either member. |
+| `view_in_setup` | boolean, optional | Whether a view that the runner accepts before the answer to this Setup is in the first request it renders afterwards (S7). Only `true` says so. A runner decides it for each Setup, because it can depend on the harness and on whether a request is still to be rendered. |
 | `limits` | `Limits`, optional | The runner's own read ceilings and window budget, below. May be sent to every provider. |
 | `context_window` | integer | W3.4. |
 | `output_reserve` | integer | W3.4. |
