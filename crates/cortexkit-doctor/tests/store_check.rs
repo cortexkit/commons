@@ -94,14 +94,26 @@ fn second_process() {
         // In the middle of a write to a rollback-journal store, with part of it
         // already in the database file.
         "half-written" => {
+            let len = || fs::metadata(&database).unwrap().len();
+            let before = len();
             let conn = Connection::open(&database).unwrap();
             conn.execute_batch(
-                "PRAGMA cache_size=1; BEGIN;
-                 UPDATE points SET value = value + 1000;
-                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
-                 INSERT INTO points SELECT 5000 FROM n;",
+                "PRAGMA cache_size=1; BEGIN; UPDATE points SET value = value + 1000;",
             )
             .unwrap();
+            // SQLite keeps changed pages in memory while another program holds a read
+            // lock on the file, and tries again with the next page.
+            for _ in 0..100 {
+                conn.execute_batch(
+                    "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 20000)
+                     INSERT INTO points SELECT 5000 FROM n;",
+                )
+                .unwrap();
+                if len() > before {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
             ready_and_wait();
         }
         "starts-often" => {
