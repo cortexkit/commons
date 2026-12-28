@@ -363,6 +363,84 @@ async fn continue_signed_out_faulty_undeclared_capability_fails_by_name() {
 }
 
 #[tokio::test]
+async fn continue_billing_without_capability_refuses_by_field() {
+    let report = run_suite(&FakeSubject::without_billing_control(Defects::default())).await;
+    assert_eq!(report.verdict, SuiteVerdict::Passed, "{}", report.render());
+    assert_eq!(
+        report.outcome("continue_billing_undeclared_refuses_window"),
+        Some(&CheckOutcome::Passed)
+    );
+    assert_eq!(
+        report.outcome("continue_signed_out"),
+        Some(&CheckOutcome::Passed)
+    );
+    for spec in CHECKS
+        .iter()
+        .filter(|spec| spec.name.starts_with("continue_billing"))
+    {
+        if spec.name != "continue_billing_undeclared_refuses_window" {
+            assert!(matches!(
+                report.outcome(spec.name),
+                Some(CheckOutcome::NotApplicable { .. })
+            ));
+        }
+    }
+}
+
+#[tokio::test]
+async fn continue_billing_faulty_undeclared_capability_fails_by_name() {
+    let report = run_suite(&FakeSubject::without_billing_control(Defects {
+        extension: Some("continue_billing_undeclared_refuses_window"),
+        ..Defects::default()
+    }))
+    .await;
+    assert_eq!(
+        report.failing(),
+        ["continue_billing_undeclared_refuses_window"],
+        "{}",
+        report.render()
+    );
+    assert!(
+        matches!(report.outcome("continue_billing_undeclared_refuses_window"),
+            Some(CheckOutcome::Failed { reason }) if reason.contains("not refused invalid_request")
+        )
+    );
+}
+
+#[tokio::test]
+async fn continue_billing_defects_fail_only_the_owning_check() {
+    for (name, reason) in [
+        ("continue_billing", "same-id retry changed billing offer"),
+        (
+            "continue_billing_chain",
+            "second billing continuation reused the first key",
+        ),
+        (
+            "continue_billing_never_returns",
+            "previously refused key regained credit",
+        ),
+        (
+            "continue_billing_without_another_key",
+            "must hold without until_ms or refuse",
+        ),
+        (
+            "continue_billing_asks_for_the_new_key",
+            "billing spending question must name the new key",
+        ),
+    ] {
+        breaks(
+            Defects {
+                extension: Some(name),
+                ..Defects::default()
+            },
+            name,
+            reason,
+        )
+        .await;
+    }
+}
+
+#[tokio::test]
 async fn continue_faulty_exhausted_account_fails_by_name() {
     breaks_with_account_decision_checks(
         Defects {
@@ -913,6 +991,7 @@ async fn without_the_group_the_hold_checks_are_not_applicable_and_the_verdict_pa
         "warm_credential_undeclared_refused",
         "fork_of_undeclared_refused",
         "continue_signed_out_undeclared_refuses_window",
+        "continue_billing_undeclared_refuses_window",
         "continue_undeclared_group_refuses_mode",
         "undeclared_select_harness_capabilities_refused",
         "undeclared_harness_group_refuses_member",
@@ -1127,6 +1206,7 @@ async fn without_harness_group_requests_are_refused() {
             "warm_credential_undeclared_refused",
             "fork_of_undeclared_refused",
             "continue_signed_out_undeclared_refuses_window",
+            "continue_billing_undeclared_refuses_window",
             "continue_undeclared_group_refuses_mode",
             "requested_harness_is_hosted_and_echoed",
             "undeclared_select_harness_capabilities_refused",
@@ -1385,6 +1465,7 @@ async fn passes_every_check(subject: &FakeSubject) {
             "undeclared_prefer_group_refuses_member",
             "undeclared_exclude_providers_group_refuses_member",
             "continue_signed_out_undeclared_refuses_window",
+            "continue_billing_undeclared_refuses_window",
             "continue_undeclared_group_refuses_mode",
         ]
         .contains(&check.check)
@@ -1502,6 +1583,7 @@ async fn decision_input_checks_without_fixture_hook_are_not_applicable() {
         "undeclared_prefer_group_refuses_member",
         "undeclared_exclude_providers_group_refuses_member",
         "continue_signed_out_undeclared_refuses_window",
+        "continue_billing_undeclared_refuses_window",
         "continue_undeclared_group_refuses_mode",
         "questions_requirement_honoured",
         "max_cost_usd_requirement_honoured",
@@ -2126,6 +2208,7 @@ async fn without_exclude_providers_group_its_checks_are_not_applicable() {
             "warm_credential_undeclared_refused",
             "fork_of_undeclared_refused",
             "continue_signed_out_undeclared_refuses_window",
+            "continue_billing_undeclared_refuses_window",
             "continue_undeclared_group_refuses_mode",
             "undeclared_select_harness_capabilities_refused",
             "undeclared_harness_group_refuses_member",

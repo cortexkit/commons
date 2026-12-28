@@ -406,6 +406,14 @@ pub trait RoutingSubject: Send + Sync {
         Err("continuation credential fixtures are not supported by this subject".into())
     }
 
+    /// Simulate someone adding credit to this pay-per-use key. Restore its
+    /// eligibility for new runs without changing existing admissions, decisions,
+    /// or the refusals recorded for the run that used up the key. Return `false`
+    /// if the adapter cannot exercise this; the restored-credit check then skips.
+    async fn restore_continue_billing_credit(&self, _credential_id: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+
     /// Give the router a usage reading of this account: at `observed_at_ms` the
     /// window (`five_hour`) was `used_percent` percent used. Deliver it the way
     /// the router receives its ordinary readings, and preserve admissions,
@@ -595,6 +603,13 @@ pub trait RoutingSubject: Send + Sync {
     /// router's actual dependency, not its route replies. Return `false` if
     /// there is no fixture that can drive this state.
     async fn configure_spend_check_outage(&self, _away: bool) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    /// Make the real budget dependency deny an extension at a spending limit,
+    /// or restore an allowing answer. Return `false` when no fixture can drive
+    /// the denial. The billing continuation check calls this after admission.
+    async fn configure_spend_check_denial(&self, _deny: bool) -> Result<bool, String> {
         Ok(false)
     }
 

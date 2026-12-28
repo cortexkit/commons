@@ -366,6 +366,7 @@ struct State {
     /// (runner, admission id) to its first body and answer.
     admissions: HashMap<(String, String), (AccountForRequest, AccountForAnswer)>,
     spend_check_away: bool,
+    spend_check_denied: bool,
     unsettled_retry_ms: Option<i64>,
     unsettled_checks: Vec<cortexkit_role_routing_conformance::SpendingQuestion>,
     spend_check_cached_errors: BTreeSet<(String, String)>,
@@ -386,6 +387,8 @@ struct State {
     /// Account id to the end of its blocking window; `None` when unknown.
     blocks: HashMap<String, Option<u64>>,
     signed_out_credentials: Vec<String>,
+    billing_empty: BTreeSet<String>,
+    billing_refusals: HashMap<(String, String), BTreeSet<String>>,
     /// Account id to its latest usage reading: window, percent used, time.
     usage_readings: HashMap<String, (String, u8, u64)>,
     /// (route key, account id) to the end of a report fence.
@@ -499,6 +502,7 @@ pub struct FakeSubject {
     pub usage_reading_hook: bool,
     continue_control: bool,
     signed_out_control: bool,
+    billing_control: bool,
     service_tier_control: bool,
     state: Arc<Mutex<State>>,
     defects: Defects,
@@ -562,6 +566,12 @@ impl FakeSubject {
             ..Self::new(defects)
         }
     }
+    pub fn without_billing_control(defects: Defects) -> Self {
+        Self {
+            billing_control: false,
+            ..Self::new(defects)
+        }
+    }
     pub fn without_service_tier(defects: Defects) -> Self {
         Self {
             service_tier_control: false,
@@ -582,6 +592,7 @@ impl FakeSubject {
             usage_reading_hook: true,
             continue_control: true,
             signed_out_control: true,
+            billing_control: true,
             state: Arc::new(Mutex::new(State::default())),
             service_tier_control: true,
             defects,
@@ -800,6 +811,13 @@ impl RoutingSubject for FakeSubject {
             );
         }
         Ok(self.usage_reading_hook)
+    }
+
+    async fn restore_continue_billing_credit(&self, credential_id: &str) -> Result<bool, String> {
+        let mut state = self.state.lock().unwrap();
+        state.billing_empty.remove(credential_id);
+        state.ineligible.retain(|(id, _)| id != credential_id);
+        Ok(true)
     }
 
     async fn configure_service_tiers(
@@ -1039,6 +1057,7 @@ impl RoutingSubject for FakeSubject {
             uses_saved_resets: self.uses_saved_resets,
             continue_control: self.continue_control,
             signed_out_control: self.signed_out_control,
+            billing_control: self.billing_control,
             service_tier_control: self.service_tier_control,
             state: Arc::clone(&self.state),
             defects: self.defects,
@@ -1072,6 +1091,11 @@ impl RoutingSubject for FakeSubject {
 
     async fn configure_spend_check_outage(&self, away: bool) -> Result<bool, String> {
         self.state.lock().unwrap().spend_check_away = away;
+        Ok(true)
+    }
+
+    async fn configure_spend_check_denial(&self, deny: bool) -> Result<bool, String> {
+        self.state.lock().unwrap().spend_check_denied = deny;
         Ok(true)
     }
 
@@ -1117,6 +1141,7 @@ pub struct FakeRoute {
     uses_saved_resets: bool,
     continue_control: bool,
     signed_out_control: bool,
+    billing_control: bool,
     service_tier_control: bool,
     state: Arc<Mutex<State>>,
     defects: Defects,
@@ -1476,6 +1501,9 @@ impl FakeRoute {
             describe = describe.with_capability("account_continue");
             if self.signed_out_control {
                 describe = describe.with_capability("account_continue_signed_out");
+            }
+            if self.billing_control {
+                describe = describe.with_capability("account_continue_billing");
             }
         }
         if !self.fault("warm_credential_without_group")
