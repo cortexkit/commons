@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.28
+
+- **For spenders of media, owners and apps:** a media request can say its output in numbers, too (`output_facts`), so that an approval card can name it in the person's language. Send it only to an owner that lists `media-output-facts/v1`. No amount, limit or rule changes.
+
 ## 0.1.27
 
 - **For spenders:** a side chat can be billed to its parent. Attribute spending to the agent and project from its scope stamp and never reuse a hold, approval, or allowance for a different payer. Contract text only.

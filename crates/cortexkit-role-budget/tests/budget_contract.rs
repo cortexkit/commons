@@ -4,17 +4,18 @@ use cortexkit_role_budget::{
     decode_release_reply, decode_verdict_ask, decode_verdict_reply,
     decode_verdict_reply_with_approval, decode_withdraw_reply, is_wire_id,
     validate_verdict_request, ApprovalCard, CardPolicy, Covers, EstCovers, Kind, MediaKind,
-    MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode, Period, RefuseReason,
-    ReleaseReply, ReleaseRequest, ReplyDecodeError, Scope, SpendApprovalPending, SpendLimit,
-    SpendLimitReached, UnpricedVerdictRequest, Verdict, VerdictAsk, VerdictReply, VerdictRequest,
-    WithdrawReply, WithdrawRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED, SPEND_APPROVAL_PENDING,
-    SPEND_LIMIT_REACHED, UNAVAILABLE,
+    MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode, OutputFacts, Period,
+    RefuseReason, ReleaseReply, ReleaseRequest, ReplyDecodeError, Scope, SpendApprovalPending,
+    SpendLimit, SpendLimitReached, UnpricedVerdictRequest, Verdict, VerdictAsk, VerdictReply,
+    VerdictRequest, WithdrawReply, WithdrawRequest, MALFORMED, MAX_NANOS, NOT_PERMITTED,
+    SPEND_APPROVAL_PENDING, SPEND_LIMIT_REACHED, UNAVAILABLE,
 };
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 const MEDIA_REQUEST: &str = "verdict-media-request.json";
+const MEDIA_REQUEST_WITH_FACTS: &str = "verdict-media-request-output-facts.json";
 const STACK_MEDIA_REQUEST: &str = "verdict-stack-media-request.json";
 const DEFAULT_MEDIA_ASK: &str = "verdict-ask-default-media.json";
 const WORKSPACE_VIDEO_ASK: &str = "verdict-ask-workspace-video.json";
@@ -676,6 +677,31 @@ fn budget_media_request_builders_match_samples() {
 }
 
 #[test]
+fn budget_media_output_facts_only_choose_words() {
+    let request = round_trip::<VerdictRequest>(MEDIA_REQUEST_WITH_FACTS);
+    let facts = request.media.unwrap().output_facts.unwrap();
+    assert_eq!((facts.count, facts.duration_ms), (Some(1), Some(8_000)));
+    assert_eq!((facts.width, facts.height), (Some(1_920), Some(1_080)));
+    assert_eq!(facts.characters, None);
+    assert_eq!(facts.format.as_deref(), Some("video/mp4"));
+
+    // Nothing in there may turn a paid request away.
+    let mut raw = media_request();
+    for facts in [
+        json!({"count": -1, "duration_ms": 1.5, "width": "wide", "height": null, "format": "mp4"}),
+        json!({"count": 9_007_199_254_740_992_u64, "format": "video/\nmp4", "future": {"a": 1}}),
+        json!("a video"),
+    ] {
+        raw["media"]["output_facts"] = facts;
+        let media = validate_verdict_request(&raw).unwrap().media.unwrap();
+        assert_eq!(media.output_facts, Some(OutputFacts::default()));
+    }
+    raw["media"]["output_facts"] = json!({"count": "two", "duration_ms": 8_000});
+    let facts = validate_verdict_request(&raw).unwrap().media.unwrap();
+    assert_eq!(facts.output_facts.unwrap().duration_ms, Some(8_000));
+}
+
+#[test]
 fn budget_media_ask_and_declined_keep_distinct_rules_and_card_ids() {
     let default = MediaRule::new_ask(MediaScope::Overall, Covers::Media).with_default();
     assert_eq!(
@@ -1031,6 +1057,7 @@ fn budget_sample_checksums_cover_every_file() {
     .copied()
     .chain([
         "README.md",
+        MEDIA_REQUEST_WITH_FACTS,
         UNPRICED_REQUEST,
         UNPRICED_EXTENSION,
         "verdict-request-strict.json",
