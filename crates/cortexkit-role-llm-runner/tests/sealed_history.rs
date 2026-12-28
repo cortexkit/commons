@@ -388,6 +388,7 @@ fn sealed_history_move_requests_and_answers() {
         ("freeze-sealing.json", false, None),
         ("freeze-fits.json", true, Some(true)),
         ("freeze-does-not-fit.json", true, Some(false)),
+        ("freeze-too-large.json", true, Some(false)),
         ("freeze-no-seal.json", true, None),
     ] {
         let answer = round_trip::<FreezeAnswer>(name);
@@ -399,6 +400,8 @@ fn sealed_history_move_requests_and_answers() {
             "{name}"
         );
         if let Some(sealed) = answer.sealed {
+            let measured = (name == "freeze-too-large.json").then_some(231_400);
+            assert_eq!(sealed.size, measured, "{name}");
             check_parts(&sealed.parts).unwrap();
         }
         assert_eq!(

@@ -18,6 +18,7 @@ All ids and text are made up.
 - `freeze-sealing.json` reports progress before the freeze takes hold.
 - `freeze-fits.json` reports a known estimate that fits the requested input limit.
 - `freeze-does-not-fit.json` makes no promise that the last request fits the destination.
+- `freeze-too-large.json` says the measured size of a chat that is too large for it.
 - `freeze-no-seal.json` reports an idle freeze without sealed history.
 - `head-sealed-formats.json` is a `session.head` answer with the format names that a reader of this chat needs. The runner of `describe-member-formats.json` has them all.
 - `freeze-formats.json` repeats those names, computed from the frozen session.

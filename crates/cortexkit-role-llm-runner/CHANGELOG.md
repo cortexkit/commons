@@ -2,6 +2,11 @@
 
 ## 0.10.107
 
+- **For the source of a sealed move:** `size` beside `fits` in the answer of `harness_move.freeze` is the measured size of
+  the last real request, so that the coordinator can tell a chat that is too large from one whose size nobody knows
+  (§9.31.4). `FreezeSealedAnswer::with_size`. A chat without a view may count a request that carried none.
+- **For both ends of a sealed move:** after an abort at the destination the same chat can be prepared again
+  (`sealed_history.second_try`). Text only.
 - **For runners with `follows_folder`:** a chat that had a folder and whose scope names none now waits until the person has
   chosen one, and a folder that came along from another computer never counts (§9.37). Text only.
 - **For runners with `follows_folder`, and for scope owners:** a successful `session.head` on a route at a new epoch says

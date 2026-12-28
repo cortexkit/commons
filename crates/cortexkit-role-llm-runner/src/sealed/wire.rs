@@ -183,6 +183,10 @@ impl FreezeThrough {
 pub struct FreezeSealedAnswer {
     pub parts: Vec<SealedPart>,
     pub fits: bool,
+    /// The measured input tokens of the last real request under the view that
+    /// applies. Absent when the source doesn't know it, never an estimate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
     /// The format names a reader of the frozen session needs, in the form of
     /// `sealed_formats` on `session.head` and checked with
     /// [`super::check_formats`]. They may be more than the head named, because
@@ -197,8 +201,14 @@ impl FreezeSealedAnswer {
         Self {
             parts,
             fits,
+            size: None,
             formats: None,
         }
+    }
+
+    pub fn with_size(mut self, input_tokens: u64) -> Self {
+        self.size = Some(input_tokens);
+        self
     }
 
     pub fn with_formats(mut self, formats: Formats) -> Self {
