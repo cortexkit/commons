@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{capabilities, session_change::RefreshRequest};
+use crate::{capabilities, head_selection::ModelFrom, session_change::RefreshRequest};
 
 pub const NOTES_UNTIL_REBUILD: &str = "notes_until_rebuild";
 pub const SYSTEM_NOTE_MAX: usize = 8_192;
@@ -117,6 +117,18 @@ pub struct PlanNotesRefreshRequest {
     /// Accepted only when `refresh_relaunch` is also declared.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub required: Option<bool>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::session_change::decode_model_from"
+    )]
+    pub model_from: Option<ModelFrom>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::session_change::decode_model_basis"
+    )]
+    pub model_basis: Option<String>,
 }
 
 impl PlanNotesRefreshRequest {
@@ -132,6 +144,26 @@ impl PlanNotesRefreshRequest {
     pub fn with_required(mut self, required: bool) -> Self {
         self.required = Some(required);
         self
+    }
+
+    pub fn with_model_from(mut self, from: ModelFrom) -> Self {
+        self.model_from = Some(from);
+        self
+    }
+
+    pub fn with_model_basis(mut self, basis: impl Into<String>) -> Self {
+        self.model_basis = Some(basis.into());
+        self
+    }
+
+    /// Validate the model-choice members before accepting this refresh.
+    pub fn check_model_choice(&self, mid_run_model: bool) -> Result<(), &'static str> {
+        crate::session_change::check_model_choice(
+            &self.plan,
+            self.model_from,
+            self.model_basis.as_deref(),
+            mid_run_model,
+        )
     }
 
     /// Validate declarations and the note before acceptance. Compare the
@@ -166,6 +198,8 @@ impl From<RefreshRequest> for PlanNotesRefreshRequest {
             refetch: request.refetch,
             system_note: None,
             required: None,
+            model_from: request.model_from,
+            model_basis: request.model_basis,
         }
     }
 }

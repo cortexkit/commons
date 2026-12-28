@@ -190,6 +190,8 @@ where
                             .await
                         }
                     }
+                } else if spec.name == crate::mid_run_model::RESTART {
+                    crate::mid_run_model::restart(subject, work_dir, &declared, &mint).await
                 } else if spec.name == "session_hold_restart" {
                     crate::session_hold::restart(subject, work_dir, &declared, &mint).await
                 } else if spec.name == "input_token_cap_restart_between_episodes" {

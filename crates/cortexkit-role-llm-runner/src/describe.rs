@@ -31,6 +31,7 @@ pub mod steer_receipt {
 /// Named discovery refusals carried by [`DescribeProblem::Undecodable`].
 pub mod problem_names {
     pub const SESSION_HOLD_OP_WITHOUT_GROUP: &str = "session_hold_op_without_group";
+    pub const MID_RUN_MODEL_OP_WITHOUT_GROUP: &str = "mid_run_model_op_without_group";
     pub const SEND_PROMOTE_WITHOUT_STEER: &str = "send_promote_without_steer";
     pub const RESTART_SURVIVAL_WITHOUT_INTERRUPT_REASON: &str =
         "restart_survival_without_interrupt_reason";
@@ -82,6 +83,8 @@ pub mod problem_names {
     pub const SENDER_ATTRIBUTION_WITHOUT_HISTORY_DISPLAY: &str =
         "sender_attribution_without_history_display";
     pub const HEAD_SELECTION_WITHOUT_PLANS: &str = "head_selection_without_plans";
+    pub const MID_RUN_MODEL_WITHOUT_HEAD_SELECTION: &str = "mid_run_model_without_head_selection";
+    pub const MID_RUN_MODEL_WITHOUT_SESSION_CHANGE: &str = "mid_run_model_without_session_change";
     pub const TURN_END_WORD_WITHOUT_PLANS: &str = "turn_end_word_without_plans";
     pub const TURN_END_WORD_WITHOUT_PLAN_VIEW: &str = "turn_end_word_without_plan_view";
     pub const REPLY_METHOD_WITHOUT_PLANS: &str = "reply_method_without_plans";
@@ -1149,6 +1152,16 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             problem_names::HEAD_SELECTION_WITHOUT_PLANS,
         ),
         (
+            capabilities::MID_RUN_MODEL,
+            capabilities::HEAD_SELECTION,
+            problem_names::MID_RUN_MODEL_WITHOUT_HEAD_SELECTION,
+        ),
+        (
+            capabilities::MID_RUN_MODEL,
+            capabilities::SESSION_CHANGE,
+            problem_names::MID_RUN_MODEL_WITHOUT_SESSION_CHANGE,
+        ),
+        (
             capabilities::TURN_END_WORD,
             capabilities::PLANS,
             problem_names::TURN_END_WORD_WITHOUT_PLANS,
@@ -1330,6 +1343,13 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             if major.serves(ops::SESSION_HOLD) && !describe.declares(capabilities::SESSION_HOLD) {
                 problems.push(DescribeProblem::Undecodable(
                     problem_names::SESSION_HOLD_OP_WITHOUT_GROUP.into(),
+                ));
+            }
+            if major.serves(ops::SESSION_MODEL_CHANGE_COSTS)
+                && !describe.declares(capabilities::MID_RUN_MODEL)
+            {
+                problems.push(DescribeProblem::Undecodable(
+                    problem_names::MID_RUN_MODEL_OP_WITHOUT_GROUP.into(),
                 ));
             }
             for op in REQUIRED_OPS {

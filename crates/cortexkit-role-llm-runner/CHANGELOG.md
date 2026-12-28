@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.101
+
+- **For runners:** declare `mid_run_model` on sessions that can take another model between steps (§9.3.4). Check the refresh's moment and basis, and use the accepted moment in the reply. The costs read leaves the choice of when to switch with the person.
+- **For callers:** read `session.model_change_costs` before asking to change at `next_step`. A missing or stale basis defers the choice to `next_run`, which the refresh reply reports.
+- **For readers:** `model_change` on the head and run status shows what is waiting or why the change failed. The live events mark when the new model takes over or the old one has to continue. Each assistant display row names the model that wrote it.
+- `cortexkit-causes` is now always available to decode model-change failures; the `causes` feature still gates the runner's cause catalog API.
+
 ## 0.10.100
 
 - **For runners:** §9.37 says where the path of a missing folder may stand: in every answer that somebody asks for, also in its causes, and in no message that is sent around. Before, it named two places only, which the rule about causes in §6.1.2 contradicted. Text only.

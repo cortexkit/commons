@@ -437,6 +437,7 @@ format stays between the catalog and the runner.
 | `service_tier` | `session.send`; supported levels in discovery, fixed per-run sends and applied/served usage | §9.3.2 |
 | `persistent_reasoning` | `session.send` with `reasoning_mode: "persistent"`; no added op or discovery metadata | §9.3.7 |
 | `head_selection` | `session.send`, `session.head`; requires `plans`; selection through `session.refresh` additionally requires `session_change` | §9.3.4 |
+| `mid_run_model` | `session.model_change_costs`; `session.refresh` with `model_from` and `model_basis`; `model_change` on `session.head` and `run.status`; requires `head_selection` and `session_change`; also a session-level capability | §9.3.4 |
 | `cache_policy` | `session.send`; flag accepting `cache`, no discovery metadata | §9.3.5 |
 | `cache_tool_waits` | `session.send`; requires `cache_policy`; flag accepting `keep_warm: tool_waits`, no discovery metadata | §9.3.5 |
 | `session_class` | `session.send` with `session_class`; declares `backup_classes`, the labels the runner backs up | §9 |
@@ -5246,7 +5247,7 @@ A runner that declares `retract` serves `session.retract`.
   naming `account_route`, without writing the send. It cannot replace the
   active run's value.
 
-### 9.3.4 `head_selection`: durable next-run model and tier
+### 9.3.4 `head_selection`: the session's durable model and tier
 
 - [pinned] A runner declares this opt-in group only when it can accept an
   owner-selected session model. A runner that can never change a session's
@@ -5286,9 +5287,11 @@ A runner that declares `retract` serves `session.retract`.
   effect. A runner without `plans` still refuses a plan-bearing send as §10.1
   requires.
 - [pinned] The choice governs runs starting after the refresh is durably
-  accepted, never a run already running. On a session-creating send it
-  governs the first run. Other model-facing plan changes still obey §10.2's
-  rung; selection changes do not wait for a tools or text rebuild.
+  accepted. A run that is already running keeps its model, unless a person chose
+  otherwise for it with `model_from: "next_step"` on a session that declares
+  `mid_run_model` (**A changed choice inside a run**, below). On a session-creating
+  send it governs the first run. Other model-facing plan changes still obey
+  §10.2's rung; selection changes do not wait for a tools or text rebuild.
 - [pinned] For a run-starting send the tier precedence is explicit send
   `service_tier`, then the session's latest recorded default tier, then
   `standard`. That default is first set from `plan.model.service_tier` and
@@ -5321,6 +5324,185 @@ A runner that declares `retract` serves `session.retract`.
   use the compaction contract's existing `model_change` / `tier_change`
   causes; this group defines no new cause or notice shape. Effort changes
   follow §9.3.6.
+
+**A changed choice inside a run: `mid_run_model` (added in 0.10.101).**
+
+A person who picks another model in the middle of a long turn may want it to answer
+next, or only once the turn is over: the first costs more, the second can take hours.
+So the runner says what each would cost, and the person says which.
+
+- [pinned] `mid_run_model` is an opt-in describe group and a session-level capability
+  of the same name (§10 `session_capabilities`, value `true`). The group requires
+  `head_selection` and `session_change`; `check_describe` refuses it without them as
+  `mid_run_model_without_head_selection` and `mid_run_model_without_session_change`.
+  It adds `session.model_change_costs`, two members of `session.refresh` and one of
+  its reply, `model_change` on `session.head` and `run.status`, and two live events. A runner
+  declares the session-level value for each session whose host can take another model
+  between two model steps. On any other session a running run keeps its model and tier
+  to its end, and `next_step` below is refused `invalid_params` with `{field: "model_from"}`.
+
+**The choice.**
+
+- [pinned] `session.refresh` takes the optional member
+  `model_from: "next_step" | "next_run"`. It says from when `plan.model`, with its variant
+  and tier, counts for a run that is running at acceptance. Absent is `next_run`, for everybody
+  who doesn't ask a person: another agent, an automation, an older app. `null`, another value,
+  or the member without a `plan.model` is refused `invalid_params` naming `model_from`.
+  - `next_step` acts only on what the person saw. It carries `model_basis`, the string that
+    `session.model_change_costs` gave with the costs. If it's missing, or if another run or
+    another model is running by now, the choice is accepted all the same, but as `next_run`.
+    That is no refusal: costs that nobody has seen are never caused, and nothing that the person
+    picked is lost. A present `model_basis` must be a non-null string of 1 to 200
+    characters. Anything else, or `model_basis` without `next_step`, is refused
+    `invalid_params` with `{field: "model_basis"}`.
+  - The reply (`RefreshReply`) says in `model_from` what counts now, whenever the request had
+    the member. An app that asked for `next_step` and reads `next_run` beside
+    `run_in_progress: true` can ask for the costs again. For a running run that doesn't follow the
+    session (below) it's `next_run`, too. A repeat of a `generation` gets the first reply's value.
+  - With `model_from` the refresh sets the moment also when `plan.model` is the one of
+    the latest accepted plan: that is how a person changes their mind. It's a change like any
+    other and takes a new `generation`, also when the plan is the same byte for byte.
+  - Without it, a refresh with the `plan.model` of the latest accepted plan leaves the
+    moment as it is: an owner refreshes a plan for other reasons, too, while a choice
+    waits. One with another `plan.model` sets `next_run`.
+  - Taking a waiting change back is a refresh whose `plan.model` is the selection that
+    the run uses.
+- [pinned] **The plan waits with its model.** While a choice waits for the next run, no part of
+  the accepted plan's tools and system text applies inside the running run, also with the rung
+  `immediately`, at a riding point or at a view point (§10.2), and no plan note of it
+  (`notes_until_rebuild`) reaches the running run: all of it was made for the new model.
+  They apply at the start of the next run or at their rung's later point. Senders and readers
+  count from acceptance as always.
+- [pinned] **Which runs follow.** A run whose starting send left the model to
+  the session. A run whose send named it, by a runner parameter,
+  `account_route` or `route_decision_id`, keeps it to its end, whatever `model_from`
+  says. A run whose send named only `service_tier` follows the model and keeps its tier where
+  the new route can apply it; otherwise it takes the session's default tier. Every other
+  run takes the session's tier with the model. A fork keeps the model it was
+  started with. A model that a person picks in the host's own interface counts from the
+  next run.
+
+**The change.**
+
+- [pinned] **From which request.** The first model request that the runner sends
+  after the acceptance is durable. A request on its way is neither cancelled nor
+  changed; its answer and the tool calls in it belong to the model that it was
+  sent to. If that answer ends the turn, the choice counts from the next run.
+  Sending again a request that got no answer counts as the next request: a retry
+  after an error, and the request that a waiting run (§6.1.1) still has to send.
+- [pinned] **What happens at that request,** in this order:
+  1. The runner asks whether the new model can work now: for its account and, where they
+     apply, its spending limits. That is another question than the running one: a new
+     `admission_id` for the same `run_id`, durable before it is asked (§9.35). It is asked with
+     `card: "never"` (§9.33), so no card is filed. The old admission stays in force.
+  2. After a yes it makes the new model, variant and tier durable for this run, with
+     the step from which they count and the new admission. `run_id`, step numbers and
+     `max_steps` go on.
+  3. It rides `model_change`, `tier_change` or `effort_change` exactly as at the
+     start of a run with another selection (§9.3.6), and renders the view that the
+     ride returns. On a session declaring `mid_run_apply` this is a riding point
+     (§10.2), so a pending change that came with the model, such as other tools,
+     applies to the same request. Without `mid_run_apply` the tools and system
+     text stay the run's own until the next run.
+  4. It leaves out the signed reasoning that the new model can't read, the open tool loop's
+     included (§11.1.1), and reads the new model's facts, such as its window and
+     output limit. A view too large for the new window is treated as at the start
+     of a run. Then it sends the request.
+  5. **The change is done** when the new model has begun to answer, a step with nothing but a tool call included, or as soon as the way back below is ruled out, whichever comes first. Now the runner sends
+     `model_changed`, and the old admission ends: with `run_finished` if it was used, else with
+     `route.account_release`. Neither says that the run is over, and an
+     approval for this run (budget contract) goes on counting, for this run's own steps; routing's question about another model can't use it.
+- [pinned] **If the new model can't work,** the run goes on with the model that it has, and the
+  runner says why. That is so for every answer in point 1 that isn't a yes, also one that would only have to wait,
+  and for a refusal of the first request that proves that the model did nothing and nothing was
+  charged: a used-up limit, a missing sign-in, a model that this account can't use. The runner makes the return
+  durable, gives the new admission back, sends `model_change_failed`, and doesn't try again in this run.
+  An admission that has already started with the router can only end with `run_finished`, and that ends the run's earlier admissions with it. Then the runner asks for the old model again, under a fresh `admission_id` and as for any request of this run, before its next request.
+  A run that was waiting for an account goes on waiting. The choice stays the session's and counts from the next run,
+  which then waits or ends by the ordinary rules if the new model still can't work. So the plan, `session.head.model` and the
+  next run always agree.
+- [pinned] **Never two answers.** A first request that may have reached the new model, that was charged, or whose
+  outcome nobody knows is never followed by the same step on the old model. It's an ordinary error or
+  wait of the run, on the new model.
+- [pinned] **Calls in flight** of the old model run to their end, held and
+  yielded ones included, and the new model gets their results.
+- [pinned] **Only the latest counts.** Of several changes before one request the
+  runner uses the last. If that is what the run already uses, nothing happens:
+  no question, no ride, no event. If a newer choice or a stop arrives while the runner asks for an
+  account or gets ready, it gives the overtaken admission back and doesn't report a failure:
+  nobody waits for that choice any more.
+- [pinned] **Restart.** After a restart the runner goes on from the durable records of points 1 and 2 and
+  asks under the same ids. It never starts a change anew, and never forgets one that waits.
+
+**What readers see.**
+
+- [pinned] `session.head.model` names the choice from its acceptance on.
+  While a running run that follows the session uses another selection, `session.head` and
+  `run.status` carry `model_change` (`head_selection::ModelChange`):
+
+  ```json
+  {"running": {"provider": "…", "model": "…", "variant": "…", "service_tier": "fast"},
+   "from": "next_run", "since_ms": 1798420000000,
+   "failed": {"at_ms": 1798420100000, "causes": [{"module": "…", "group": "…", "code": "…", "values": {}}]}}
+  ```
+
+  `running` has the form of `plan.model`. `since_ms` is when the choice was accepted.
+  `failed` stands there after a try that didn't work; `from` is `next_run` then. Its `causes` have the
+  form of §6.1.2 and are never empty: the sentence for the person comes from the part that refused.
+  The member goes when the change is done or the run ends.
+- [pinned] Two live events say it as it happens: `model_changed {run_id, model}` and
+  `model_change_failed {run_id, model, causes}`, `model` in the form of `plan.model`. The first comes
+  after the durable record of the change and before any frame of the new model's answer.
+  Both stand on the durable control lane, so a reader that reconnects gets them again, in their place among the run's other events. They tell a reader to look at `session.head`; a repeated one changes nothing.
+- [pinned] **Where the change stands in the chat.** On a session with this capability each assistant
+  row names the model that wrote it (`model`, §4.7), so its place is before the first assistant row that names another
+  model than the assistant row before it. There is no record of its own: a page of a hundred turns shows its
+  changes without one more read, the place is the same after every reconnect, and a try that
+  failed leaves no line behind. A row without `model`, for example from before, is unknown and never a
+  change, and a change of the effort alone has no line. `usage.by_model` splits the run.
+  `service_tier_applied` and `service_tier_served` in `usage` speak for the whole run, so a runner leaves both out when the run's requests had different levels. Each billing row carries its own level.
+
+**The costs: `session.model_change_costs`.**
+
+- [pinned] Params, beside the session: `{model: PlanModel}`. The runner answers from its own store and the model
+  catalog, asks nobody else, writes nothing, and answers within a second. The reply
+  (`head_selection::ModelChangeCosts`):
+
+  ```json
+  {"run_id": "…", "basis": "…",
+   "current": {"provider": "…", "model": "…", "variant": "xhigh"},
+   "model": {"provider": "…", "model": "…", "variant": "high"},
+   "ask": true,
+   "next_step": [{"code": "cache_lost", "values": {"tokens_at_most": 654000}}],
+   "next_run": []}
+  ```
+
+  - `current` is what the new model is compared with: the running run's selection, or the session's if none runs.
+    `model` is the selection as it would be used, so with the effort that the model has. Both have the form of `plan.model`.
+  - `run_id` and `basis` are there while a run runs that follows the session, on a session that declares
+    `mid_run_model`. `basis` is an opaque string of 1 to 200 characters. It stands for this run and its present
+    selection, and is another one after either has changed.
+  - **`ask` is the decision, so that every app makes the same.** `false`: the app opens no window
+    and applies the change at once: with `next_step` and the `basis` if there is one, else with
+    `next_run`. `true`: it shows the costs and lets the person choose. The runner says `true` when a run follows the session and either `next_step` isn't empty or the runner couldn't find out one of the facts below; in every other case it says `false`.
+- [pinned] The codes, an open vocabulary; a reader that doesn't know one shows the others. A fact
+  that the runner can't get is left out, never guessed:
+
+  | `code` | `values` | When |
+  |---|---|---|
+  | `reasoning_lost` | | another model, and the next request would still carry signed reasoning |
+  | `turn_reasoning_lost` | | only in `next_step`: the running turn's open tool loop has some |
+  | `cache_lost` | `tokens_at_most` | the history would be read anew; the size of the last request |
+  | `too_long` | `tokens`, `limit_tokens` | the last request is longer than the new window, so the older part is shortened first |
+  | `attachments_unreadable` | `pictures`, `documents` | the new model takes none, or fewer |
+  | `effort_replaced` | `from`, `to` | the model doesn't have the picked effort |
+  | `unavailable` | `causes` (§6.1.2) | known now: no sign-in, a model that isn't offered |
+
+- [informative] An app that gets no answer to this read offers "at the end of the turn" only, and lets the person
+  ask again. Prices and plans aren't in the answer: which account pays is decided when the request is sent. An
+  app takes them from the catalog and from routing.
+- [pinned] **Order.** Readers of `model_change` and of the two events first, then
+  runners declare the group, then callers send `model_from`.
 
 ### 9.3.5 `cache_policy`: session cache requests
 
@@ -8434,7 +8616,8 @@ provider's breakpoint limit (four on Anthropic).
   yielded: one that the provider accepted, or that hasn't answered yet. After
   `not_yieldable`, which only speaks of that moment, a later steer asks again. The runner may
   also ask again by itself while a steer waits for the call, at most once every two
-  seconds (added in 0.10.96). It waits at most five seconds per call for the call's final frame:
+  seconds (added in 0.10.96). `unknown_call` for a call that was sent and has no final frame yet can mean that the provider hasn't written it down. The runner asks again after 100 ms, at most three times, and after that at most once every two seconds while the steer waits. It never repeats the call itself. A final frame ends the asking.
+  It waits at most five seconds per call for the call's final frame:
   - A held reply with `held.reason: "running", held.yielded: true` closes the
     call now, using its interim content as the tool result. The runner never
     puts this call in `held_calls` (§6.1) and never pauses the run for it.
@@ -9652,8 +9835,8 @@ shows and how it ends.
     (`rungs`; `rungs::ALL` lists them, cheapest first);
   - the session-level capabilities (`session_capabilities`), keyed by name,
     each declared by the value `true`: `mid_session_appends`,
-    `ordered_hook_phases` where it is session-level, and `mid_run_apply`
-    (§10.2).
+    `ordered_hook_phases` where it is session-level, `mid_run_apply`
+    (§10.2) and `mid_run_model` (§9.3.4).
 - [pinned] A send that admits a session is answered with the same facts as a
   hint (`SendReply::baseline`), read from the record the runner wrote. A
   retried first send with the same `send_id` gets the same reply. After a
@@ -9665,8 +9848,8 @@ shows and how it ends.
   `mid_session_appends` depends on the session's model
   (`capabilities::session::MID_SESSION_APPENDS`), so a runner whose
   sessions can switch model re-evaluates it on a switch, which rebuilds
-  the prefix anyway, and at no other time. `mid_run_apply` may be gained by
-  a session admitted without it, so long-lived sessions get it once their
+  the prefix anyway, and at no other time. `mid_run_apply` and `mid_run_model` may be gained by
+  a session admitted without them, so long-lived sessions get them once their
   runner supports it: only at a run's first request, before that request is
   sent, and never lost afterwards. The run that gains it is a declaring run
   from its start. After a switch or a gain the owner reads the current value
@@ -9734,7 +9917,7 @@ shows and how it ends.
   a plan other than the one already applied with the same
   `plan_drift {frozen, sent}` (§9.5).
 - [pinned] Any refusal during admission writes nothing.
-- [pinned] `plan.model` selects the next-run model and optional default tier
+- [pinned] `plan.model` selects the session's model and optional default tier
   under `head_selection` (§9.3.4). It is checked before accepting admission;
   the creating send uses it on the first run. Unknown plan members remain
   uninterpreted and preserved verbatim, including `model` without the group.
@@ -9809,7 +9992,8 @@ every request, answer and refusal.
 
 **The next-run rule.**
 
-- [pinned] Except for sender and reader admission below, and a riding point
+- [pinned] Except for sender and reader admission below, the session's model
+  (§9.3.4), and a riding point
   on a session declaring `mid_run_apply` (below), a change never applies
   inside a run that is already running. The earliest it applies is the
   start of the next run, and the `immediately` rung means "from the next
@@ -9845,8 +10029,9 @@ every request, answer and refusal.
   straight away, whatever the policy rung and even while a run is in progress. This
   covers `delivery_order::admit`, `delivery_order::admit_delivery`, the
   `interrupt` grant, `idle_start`, templates and sender succession (§9.7), and read admission
-  (§9.19). `head_selection` records a changed choice at acceptance too, but
-  uses it only for later runs, independent of the rung (§9.3.4). Every other
+  (§9.19). `head_selection` records a changed choice at acceptance too, and
+  uses it for later runs, independent of the rung, and inside a running run only
+  with `model_from: "next_step"` (§9.3.4). Every other
   part of the plan keeps the next-run rule above: the admission
   exception changes who may send or read, not the text or tools a run
   started with. The offered-set gate that refuses calls to removed tools at
@@ -9930,7 +10115,8 @@ until the prompt is built anew.
   replacing any change pending before. It applies the change at the rung's
   point under the next-run rule, except that senders and readers govern
   admission from durable acceptance as above, and a changed `plan.model`
-  governs later runs from that acceptance under `head_selection`. The
+  counts from that acceptance under `head_selection`, for later runs or as
+  `model_from` says (§9.3.4). The
   `applies_from_next_run` flag still describes the rest of the new plan,
   not the independently recorded selection.
 - [pinned] The answer is `{accepted_generation, pending: {generation,
@@ -10319,8 +10505,8 @@ message, not a second rewrite of everything after it.
 - [pinned] **Scope.** A mid-run apply changes only the `tools` and
   `system_text` surfaces (`session_change::surfaces`), `upfront` lists
   included (§9.18). Every other part of a change keeps its own rule: senders
-  and readers govern from acceptance, a changed `plan.model` applies to later
-  runs under `head_selection` (§9.3.4), and effort follows §9.3.6.
+  and readers govern from acceptance, a changed `plan.model` counts as §9.3.4
+  says, and effort follows §9.3.6.
 - [pinned] **Signed reasoning.** A mid-run apply that changes the rendered
   `tools` array records the signed floor and strips as §11.1.1 requires,
   the open tool loop's signed reasoning included. A provider that refuses a

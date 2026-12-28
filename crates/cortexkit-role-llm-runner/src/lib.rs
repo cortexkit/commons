@@ -195,6 +195,8 @@ pub mod ops {
     /// A mid-session change: fetch a new plan's items and hold them as the
     /// pending change, with its policy and generation. In `session_change`.
     pub const SESSION_REFRESH: &str = "session.refresh";
+    /// Costs of taking a selection at the next request or the next run.
+    pub const SESSION_MODEL_CHANGE_COSTS: &str = "session.model_change_costs";
     /// A new policy for the pending change. In `session_change`.
     pub const SESSION_REFRESH_POLICY: &str = "session.refresh_policy";
     /// Drop the frozen prefix and apply the rest of any pending change at the
@@ -284,6 +286,8 @@ pub mod capabilities {
     /// Durable owner-selected model and default tier for subsequent runs.
     /// Requires `plans`; refreshing the choice also requires `session_change`.
     pub const HEAD_SELECTION: &str = "head_selection";
+    /// A session may use a newly accepted selection inside a running turn.
+    pub const MID_RUN_MODEL: &str = "mid_run_model";
     use crate::ops;
 
     /// In-place pruning of declared reasoning kinds in archived sessions at rest.
@@ -670,6 +674,7 @@ pub mod capabilities {
         (SERVICE_TIER, &[ops::SESSION_SEND]),
         (PERSISTENT_REASONING, &[ops::SESSION_SEND]),
         (HEAD_SELECTION, &[ops::SESSION_SEND, ops::SESSION_HEAD]),
+        (MID_RUN_MODEL, &[ops::SESSION_MODEL_CHANGE_COSTS]),
         (
             SESSION_RETENTION,
             &[ops::SESSION_SEND, ops::SESSION_HEAD, ops::SESSION_RELEASE],
@@ -899,6 +904,8 @@ pub mod capabilities {
         /// §10.2). Declared per session because it depends on whether the
         /// session's host can change those surfaces between two model steps.
         pub const MID_RUN_APPLY: &str = "mid_run_apply";
+        /// The session can take another model between two model steps.
+        pub const MID_RUN_MODEL: &str = super::MID_RUN_MODEL;
     }
 
     /// Where a runner's session-level capabilities come from, as

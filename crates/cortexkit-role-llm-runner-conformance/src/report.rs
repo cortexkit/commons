@@ -130,6 +130,14 @@ const TAG_READ_HISTORY: &[Capability] = &[
 ];
 const CACHE: &[Capability] = &[Capability::CachePolicy, Queue, TranscriptReads];
 const SESSION_CLASS: &[Capability] = &[Capability::SessionClass, Queue, TranscriptReads];
+const MODEL_TURN: &[Capability] = &[Queue, RunOps, TranscriptReads];
+const MODEL_EVENTS: &[Capability] = &[
+    Queue,
+    RunOps,
+    TranscriptReads,
+    Streaming,
+    Capability::LiveEvents,
+];
 const PLAN_VIEW: &[Capability] = &[Capability::PlanView, Queue, TranscriptReads];
 const TURN_END_WORD: &[Capability] = &[Capability::TurnEndWord, Queue, TranscriptReads];
 const CACHE_TOOL_WAITS: &[Capability] = &[
@@ -587,6 +595,23 @@ pub const CASES: &[CaseSpec] = &[
         "an absent plan.model preserves the choice; a present model with no tier or explicit standard resets the tier"),
     case("head_selection_unchanged_after_host_switch", &[Queue, TranscriptReads, Capability::Plans, Capability::SessionChange],
         "an unchanged plan selection does not overwrite a later recorded host switch"),
+    case(crate::mid_run_model::NEXT_STEP, MODEL_EVENTS, "the held request is unchanged; the next request uses the new model and emits its change before a tool-only answer; a repeat returns the first receipt"),
+    case(crate::mid_run_model::NEXT_RUN, MODEL_TURN, "an explicit later choice waits through the active turn"),
+    case(crate::mid_run_model::OLD_BASIS, MODEL_TURN, "costs from an earlier run defer the choice and the refresh reply says so"),
+    case(crate::mid_run_model::NO_BASIS, MODEL_TURN, "a next-step request without a basis is accepted for the next run"),
+    case(crate::mid_run_model::MIND_CHANGED, MODEL_TURN, "another generation can set next_step for the exact same plan"),
+    case(crate::mid_run_model::REFRESH_PRESERVES, MODEL_TURN, "a refresh with the same model and no moment does not unset the waiting choice"),
+    case(crate::mid_run_model::TAKE_BACK, MODEL_EVENTS, "the running selection cancels a waiting change without an event"),
+    case(crate::mid_run_model::PLAN_WAITS, MODEL_TURN, "old model requests do not receive the waiting plan's tools, system text or note"),
+    case(crate::mid_run_model::REFUSED, &[Queue, RunOps, TranscriptReads, Capability::HoldToolCalls, Streaming, Capability::LiveEvents], "a proved uncharged refusal ends the started admission; the old model gets a fresh admission, the failure has one explanation, and the next run uses the choice"),
+    case(crate::mid_run_model::WAIT_RESUMES, MODEL_TURN, "a run waiting for an account starts its first request with the new model"),
+    case(crate::mid_run_model::WAIT_STAYS, MODEL_EVENTS, "if the new account refuses, the original run keeps waiting and reports the failure"),
+    case(crate::mid_run_model::UNKNOWN, MODEL_EVENTS, "an unknown first outcome commits the new model and can never send the same step to the old model"),
+    case(crate::mid_run_model::RESTART, MODEL_TURN, "restart after the durable choice and before dispatch keeps the run and its new admission"),
+    case(crate::mid_run_model::OVERTAKEN, MODEL_EVENTS, "an admission overtaken by a newer choice is returned silently"),
+    case(crate::mid_run_model::FREE, MODEL_TURN, "a cost-free change has ask false"),
+    case(crate::mid_run_model::FIXED, MODEL_TURN, "an explicitly selected run keeps its model and has no current basis"),
+    case(crate::mid_run_model::ROWS, &[Queue, RunOps, TranscriptReads, Capability::HistoryDisplay], "old and new assistant display rows name their writing models"),
     case("service_tier_unsupported_before_model", &[Queue, RunOps],
         "an unsupported level is refused with unsupported_tier before any model call"),
     case("service_tier_run_fixed", &[Queue, RunOps],

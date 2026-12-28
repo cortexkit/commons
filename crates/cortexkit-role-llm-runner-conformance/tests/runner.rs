@@ -2162,6 +2162,12 @@ fn assert_passed(report: &FakeReport, case: &str) {
     {
         return;
     }
+    if case.starts_with("mid_run_model_")
+        && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
+            if reason == "runner does not declare mid_run_model")
+    {
+        return;
+    }
     if BLOCK_ORDER_CASES.contains(&case)
         && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
             if reason == "block_order is not declared")

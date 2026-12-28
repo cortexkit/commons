@@ -34,7 +34,12 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::{baseline::PendingChange, errors::PlanDriftDetail, rungs};
+use crate::{
+    baseline::PendingChange,
+    errors::PlanDriftDetail,
+    head_selection::{self, ModelFrom},
+    rungs,
+};
 
 /// The surfaces a change policy applies to, as a baseline's `rungs` names
 /// them and a `rung_unsupported` refusal reports them.
@@ -69,6 +74,18 @@ pub struct RefreshRequest {
         deserialize_with = "decode_refetch"
     )]
     pub refetch: Option<Vec<String>>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "decode_model_from"
+    )]
+    pub model_from: Option<ModelFrom>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "decode_model_basis"
+    )]
+    pub model_basis: Option<String>,
 }
 
 /// Strict `session.refresh` body for a runner declaring `refresh_relaunch`.
@@ -95,9 +112,40 @@ pub struct RelaunchRefreshRequest {
     /// policy `notes_until_rebuild`. Never the full replacement system text.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub system_note: Option<String>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "decode_model_from"
+    )]
+    pub model_from: Option<ModelFrom>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "decode_model_basis"
+    )]
+    pub model_basis: Option<String>,
 }
 
 impl RelaunchRefreshRequest {
+    /// Validate the model-choice members before accepting this refresh.
+    pub fn check_model_choice(&self, mid_run_model: bool) -> Result<(), &'static str> {
+        check_model_choice(
+            &self.plan,
+            self.model_from,
+            self.model_basis.as_deref(),
+            mid_run_model,
+        )
+    }
+
+    pub fn with_model_from(mut self, from: ModelFrom) -> Self {
+        self.model_from = Some(from);
+        self
+    }
+
+    pub fn with_model_basis(mut self, basis: impl Into<String>) -> Self {
+        self.model_basis = Some(basis.into());
+        self
+    }
     /// Validate group-only sender marks before storing a refresh.
     pub fn check_call_yield<S: AsRef<str>>(&self, declared: &[S]) -> Result<(), String> {
         crate::call_yield::check_plan(&self.plan, declared)
@@ -178,11 +226,32 @@ impl From<RefreshRequest> for RelaunchRefreshRequest {
             refetch: request.refetch,
             required: None,
             system_note: None,
+            model_from: request.model_from,
+            model_basis: request.model_basis,
         }
     }
 }
 
 impl RefreshRequest {
+    /// Validate the model-choice members before accepting this refresh.
+    pub fn check_model_choice(&self, mid_run_model: bool) -> Result<(), &'static str> {
+        check_model_choice(
+            &self.plan,
+            self.model_from,
+            self.model_basis.as_deref(),
+            mid_run_model,
+        )
+    }
+
+    pub fn with_model_from(mut self, from: ModelFrom) -> Self {
+        self.model_from = Some(from);
+        self
+    }
+
+    pub fn with_model_basis(mut self, basis: impl Into<String>) -> Self {
+        self.model_basis = Some(basis.into());
+        self
+    }
     /// Validate group-only sender marks before storing a refresh.
     pub fn check_call_yield<S: AsRef<str>>(&self, declared: &[S]) -> Result<(), String> {
         crate::call_yield::check_plan(&self.plan, declared)
@@ -221,6 +290,8 @@ impl RefreshRequest {
             policy: policy.into(),
             generation,
             refetch: None,
+            model_from: None,
+            model_basis: None,
         }
     }
 
@@ -239,8 +310,8 @@ impl RefreshRequest {
 
 /// The `session.refresh` answer. Decoded leniently.
 ///
-/// An identical repeat (same generation, plan identity, policy and `refetch`) gets
-/// the same answer as the request it repeats.
+/// An identical repeat gets the first answer, even if the run or its model
+/// changed in the meantime.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct RefreshReply {
@@ -258,6 +329,14 @@ pub struct RefreshReply {
     /// Senders and readers are never deferred: both govern admission from
     /// durable acceptance, regardless of this flag or a run in progress.
     pub applies_from_next_run: bool,
+    /// What counts, even when it differs from the requested moment. Sent
+    /// only when the request included `model_from`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "head_selection::read_optional"
+    )]
+    pub model_from: Option<ModelFrom>,
 }
 
 impl RefreshReply {
@@ -267,8 +346,56 @@ impl RefreshReply {
             pending,
             run_in_progress,
             applies_from_next_run,
+            model_from: None,
         }
     }
+
+    pub fn with_model_from(mut self, from: ModelFrom) -> Self {
+        self.model_from = Some(from);
+        self
+    }
+}
+
+pub(crate) fn decode_model_from<'de, D: serde::Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<ModelFrom>, D::Error> {
+    ModelFrom::deserialize(decoder)
+        .map(Some)
+        .map_err(|error| serde::de::Error::custom(format!("invalid model_from: {error}")))
+}
+
+pub(crate) fn decode_model_basis<'de, D: serde::Deserializer<'de>>(
+    decoder: D,
+) -> Result<Option<String>, D::Error> {
+    let basis = String::deserialize(decoder)
+        .map_err(|error| serde::de::Error::custom(format!("invalid model_basis: {error}")))?;
+    if !head_selection::valid_model_basis(&basis) {
+        return Err(serde::de::Error::custom(
+            "model_basis must contain 1 to 200 characters",
+        ));
+    }
+    Ok(Some(basis))
+}
+
+/// Check the model-choice members; errors name the field in `invalid_params`.
+/// The ordinary plan check still validates the model selection itself.
+pub fn check_model_choice(
+    plan: &Map<String, Value>,
+    from: Option<ModelFrom>,
+    basis: Option<&str>,
+    mid_run_model: bool,
+) -> Result<(), &'static str> {
+    if from.is_some() && plan.get("model").is_none_or(Value::is_null)
+        || from == Some(ModelFrom::NextStep) && !mid_run_model
+    {
+        return Err("model_from");
+    }
+    if basis.is_some_and(|basis| {
+        from != Some(ModelFrom::NextStep) || !head_selection::valid_model_basis(basis)
+    }) {
+        return Err("model_basis");
+    }
+    Ok(())
 }
 
 /// The `session.refresh_policy` request: a new rung for the pending change.
