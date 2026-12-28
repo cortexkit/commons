@@ -41,6 +41,7 @@ pub mod sealed_history {
         "freeze-no-seal.json",
         "freeze-request.json",
         "freeze-sealing.json",
+        "freeze-too-large.json",
         "head-sealed-formats.json",
         "history-closed.json",
         "history-display-request.json",
