@@ -1,12 +1,17 @@
 //! A scripted scope service, budget peer, and provider journal for paid steps.
 
-use super::{errors, json, ops, FakeRoute, Killed, Module, Sess, World};
+use super::{
+    errors, json, ops, refuse, respond, FakeRoute, Killed, Module, Reply, RouteFailure, Sess,
+    Value, World,
+};
 use cortexkit_role_llm_runner_conformance::{
     wire::{run::RunState, BillingOwner},
     BillingBudgetQuestion, BillingHoldRelease, BillingOwnerActivity, BillingProviderRequest,
     BillingScope,
 };
 use std::{collections::BTreeMap, sync::atomic::Ordering};
+
+pub(super) const PARENT_PRINCIPAL: &str = "reserved:payer-agent";
 
 pub(super) struct Fixture {
     scope: BillingScope,
@@ -176,6 +181,59 @@ pub(super) fn refuse_paid(route: &FakeRoute, method: &str) -> Result<bool, Kille
         }
     }
     Ok(refused && matches!(method, ops::SESSION_SEND | ops::SESSION_FORK_ASK))
+}
+
+pub(super) fn unscoped(
+    route: &FakeRoute,
+    method: &str,
+    params: &Value,
+) -> Result<Option<Reply>, RouteFailure> {
+    let module = &route.module;
+    let name = &route.session;
+    if !route.billing_without_scope
+        || route.stamp.scope.is_some()
+        || !matches!(scope(&module.world, name), Some(BillingScope::ParentEnded))
+    {
+        return Ok(None);
+    }
+    let sess = module.sessions.lock().unwrap()[name].clone();
+    let owner = sess.owner == route.stamp.principal;
+    let defect = fault(&module.world, name);
+    let mismatch = || Some(refuse(errors::SCOPE_OWNER_MISMATCH, None));
+    if !owner {
+        let bypass = match defect {
+            Some("admits_other_module") => route.stamp.principal != PARENT_PRINCIPAL,
+            Some("admits_parent_owner") => route.stamp.principal == PARENT_PRINCIPAL,
+            _ => false,
+        };
+        if bypass && method == ops::RUN_RESULT {
+            let mut stamp = route.stamp.clone();
+            stamp.principal = sess.owner;
+            return module
+                .handle(&stamp, name, method, params.clone())
+                .map(Some);
+        }
+        return Ok(if method == ops::SESSION_SEND_STATUS {
+            Some(refuse(errors::UNKNOWN_SEND, None))
+        } else {
+            mismatch()
+        });
+    }
+    match method {
+        ops::RUN_RESULT if defect == Some("refuses_owner_result") => Ok(mismatch()),
+        ops::RUN_RESULT | ops::SESSION_SEND_STATUS => Ok(None),
+        ops::SESSION_RELEASE if sess.deleted => Ok(Some(respond(json!({"state":"absent"})))),
+        ops::SESSION_RELEASE => {
+            module
+                .commit(name, json!({"kind":"deleted"}))
+                .map_err(|Killed| RouteFailure::new("the module was killed"))?;
+            Ok(Some(respond(json!({"state":"deleted"}))))
+        }
+        ops::SESSION_FORK_ASK => Ok(Some(refuse(errors::UNKNOWN_FORK, None))),
+        ops::SESSION_READ if defect == Some("opens_transcript") => Ok(None),
+        ops::SESSION_SEND if defect == Some("lets_send_through") => Ok(None),
+        _ => Ok(mismatch()),
+    }
 }
 
 pub(super) fn recover(module: &Module, session: &str, run: &str) -> Result<bool, Killed> {

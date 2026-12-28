@@ -3,21 +3,25 @@
 use crate::{
     cases::{Case, Ending, Session},
     drive::{
-        call, decode, expect_code, expect_error, expect_field, expect_ok, head, read, wait_run_end,
+        call, decode, expect_code, expect_error, expect_field, expect_ok, head, read, read_all,
+        send_status, wait_run_end, Mint, MAX_POLLS,
     },
     route::RunnerRoute,
-    subject::{LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
+    subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
+use cortexkit_role_harness::CrashDriver;
 use cortexkit_role_llm_runner::{
-    attachments::CHUNK_MAX,
+    attachments::{marker, CHUNK_MAX},
     content_digest::{content_digest, sha256_hex},
     errors, ops,
     read::{MediaMode, ReadRequest},
-    send::SendReply,
+    send::{SendReply, SendState, REASON_ROUTING_REFUSED},
 };
 use serde_json::{json, Value};
-use std::sync::OnceLock;
+use std::{collections::BTreeSet, path::Path, sync::OnceLock};
+
+pub(crate) const UNDELIVERED_UPLOAD: &str = "attachments_retains_undelivered_upload";
 
 type Check = Result<(), String>;
 
@@ -170,21 +174,24 @@ async fn send<S: LlmRunnerSubject>(case: &Case<'_, S>, s: &Session<S::Route>, id
 where
     S::Route: RunnerRoute,
 {
-    let before = head(&s.route).await?.last_run_state.map(|r| r.run_id);
-    let mut params = case.params(s, "look at media", &case.mint.next("send"), None);
+    let params = case.params(s, "look at media", &case.mint.next("send"), None);
+    send_upload(case.subject, case.declared, &s.route, params, id).await
+}
+
+async fn send_upload<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    subject: &S,
+    declared: &BTreeSet<Capability>,
+    route: &S::Route,
+    mut params: Value,
+    id: &str,
+) -> Check {
+    let before = head(route).await?.last_run_state.map(|r| r.run_id);
     params["content"] = json!([{"type":"upload","upload_id":id}]);
     let reply: SendReply = decode(
         "attachment send",
-        ok(&s.route, ops::SESSION_SEND, params).await?,
+        ok(route, ops::SESSION_SEND, params).await?,
     )?;
-    wait_run_end(
-        case.subject,
-        &s.route,
-        case.declared,
-        before.as_deref(),
-        &reply,
-    )
-    .await?;
+    wait_run_end(subject, route, declared, before.as_deref(), &reply).await?;
     Ok(())
 }
 
@@ -285,6 +292,171 @@ where
         _ => ordinary(case, name).await,
     };
     result.map(|()| Ending::Passed)
+}
+
+pub(crate) async fn undelivered_upload<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    subject: &S,
+    driver: &mut CrashDriver<'_, S>,
+    work_dir: &Path,
+    declared: &BTreeSet<Capability>,
+    mint: &Mint,
+) -> Result<Ending, String> {
+    let root = work_dir.join(UNDELIVERED_UPLOAD);
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let handle = driver.spawn(&root).await.map_err(|e| e.to_string())?;
+    let case = Case {
+        subject,
+        handle: &handle,
+        declared,
+        mint,
+    };
+    let mut origin = session(&case, UNDELIVERED_UPLOAD, true).await?;
+    let other = session(&case, "other-upload-session", true).await?;
+    let bytes = png();
+    let kept = upload(&origin.route, &bytes).await?;
+    let unused = upload(&origin.route, &bytes).await?;
+    check(
+        kept != unused,
+        "identical bytes must not merge two upload IDs",
+    )?;
+    if !subject
+        .prepare_not_delivered_send(&origin.name, REASON_ROUTING_REFUSED)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        return Ok(Ending::Inapplicable(
+            "adapter cannot drive a proven routing_refused send failure".into(),
+        ));
+    }
+    let before = read_all(&origin.route).await?.1;
+    let models = subject
+        .model_invocations(&origin.name)
+        .await
+        .map_err(|e| e.to_string())?;
+    let id = mint.next("send");
+    let mut params = case.params(&origin, &mint.next("undelivered-media"), &id, Some("queue"));
+    params["content"] = json!([{"type":"upload","upload_id":kept}]);
+    let mut receipt: SendReply = decode(
+        "queued upload send",
+        ok(&origin.route, ops::SESSION_SEND, params.clone()).await?,
+    )?;
+    for _ in 0..MAX_POLLS {
+        if receipt.send_state() != SendState::Pending {
+            break;
+        }
+        subject.pause().await;
+        receipt = if declared.contains(&Capability::SendStatus) {
+            send_status(&origin.route, &id).await?
+        } else {
+            decode(
+                "queued upload retry",
+                ok(&origin.route, ops::SESSION_SEND, params.clone()).await?,
+            )?
+        };
+    }
+    check(
+        receipt.send_state() == SendState::NotDelivered
+            && receipt.reason.as_deref() == Some(REASON_ROUTING_REFUSED)
+            && receipt.delivered.is_none(),
+        &format!("expected a kept not_delivered upload send, got {receipt:?}"),
+    )?;
+    check(
+        read_all(&origin.route).await?.1 == before
+            && subject
+                .model_invocations(&origin.name)
+                .await
+                .map_err(|e| e.to_string())?
+                == models,
+        "the undelivered upload send entered the transcript or reached the model",
+    )?;
+    if !subject
+        .expire_unused_uploads(&origin.name)
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        return Ok(Ending::Inapplicable(
+            "adapter cannot fast-forward the lifetime of unused uploads (expire_unused_uploads)"
+                .into(),
+        ));
+    }
+    let prompt = mint.next("reuse-upload");
+    let reuse = case.params(&origin, &prompt, &mint.next("send"), None);
+    drop(origin.route);
+    drop(other.route);
+    drop(handle);
+    let handle = subject.restart(&root).await.map_err(|e| e.to_string())?;
+    let stamp = subject.owner_stamp();
+    origin.route = subject
+        .session_route(&handle, &origin.name, &stamp)
+        .await
+        .map_err(|e| e.to_string())?;
+    let other_route = subject
+        .session_route(&handle, &other.name, &stamp)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    status(&origin.route, &kept, "committed", bytes.len())
+        .await
+        .map_err(|e| format!("named upload: {e}"))?;
+    status(&origin.route, &unused, "gone", 0)
+        .await
+        .map_err(|e| format!("unnamed upload: {e}"))?;
+    status(&other_route, &kept, "gone", 0)
+        .await
+        .map_err(|e| format!("another session's upload: {e}"))?;
+    let replay: SendReply = if declared.contains(&Capability::SendStatus) {
+        send_status(&origin.route, &id).await?
+    } else {
+        decode(
+            "undelivered upload retry after restart",
+            ok(&origin.route, ops::SESSION_SEND, params).await?,
+        )?
+    };
+    check(
+        replay == receipt,
+        "restart lost the receipt of the undelivered upload send",
+    )?;
+    check(
+        read_all(&origin.route).await?.1 == before,
+        "the undelivered upload send entered the transcript after restart",
+    )?;
+    send_upload(subject, declared, &origin.route, reuse, &kept).await?;
+    let hash = sha256_hex(&bytes);
+    let media_marker = marker(
+        "image",
+        "image/png",
+        bytes.len() as u64,
+        &hash,
+        "not_requested",
+    );
+    let page = read(&origin.route, &ReadRequest::range(0)).await?;
+    check(
+        page.messages.iter().any(|message| {
+            let mut text = Vec::new();
+            strings(&message.message, &mut text);
+            text.iter().any(|text| text.contains(&prompt))
+                && text.iter().any(|text| text.contains(&media_marker))
+        }),
+        "the new send did not store the retained media with its prompt",
+    )?;
+    let file = ok(
+        &origin.route,
+        ops::SESSION_MEDIA_READ,
+        json!({"sha256":hash,"offset":0,"length":bytes.len()}),
+    )
+    .await?;
+    let returned = STANDARD
+        .decode(
+            file["data"]
+                .as_str()
+                .ok_or("the new send's media read has no data")?,
+        )
+        .map_err(|e| e.to_string())?;
+    check(
+        returned == bytes,
+        "the new send delivered different media bytes",
+    )?;
+    Ok(Ending::Passed)
 }
 
 pub(crate) async fn media_only_send<S: LlmRunnerSubject>(
