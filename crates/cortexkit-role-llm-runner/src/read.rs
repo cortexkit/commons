@@ -2199,6 +2199,13 @@ pub struct HeadMeta {
     /// not the frozen plan's original selection. Absent means unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<HeadModel>,
+    /// While a following run still uses a different selection from `model`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::head_selection::read_optional"
+    )]
+    pub model_change: Option<crate::head_selection::ModelChange>,
     /// The refusal recovery round in force when the runner answers this read.
     /// Absence means there is no round only with the `head_fallback` group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2491,6 +2498,7 @@ impl HeadMeta {
             updated_at: None,
             input: None,
             model: None,
+            model_change: None,
             fallback: None,
             service_tier: None,
             usage: None,
@@ -2506,6 +2514,11 @@ impl HeadMeta {
 
     pub fn with_sealed_formats(mut self, formats: crate::sealed::Formats) -> Self {
         self.sealed_formats = Some(formats);
+        self
+    }
+
+    pub fn with_model_change(mut self, change: crate::head_selection::ModelChange) -> Self {
+        self.model_change = Some(change);
         self
     }
 

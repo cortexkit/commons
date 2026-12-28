@@ -892,6 +892,13 @@ pub struct RunStatus {
         skip_serializing_if = "Option::is_none"
     )]
     pub step: Option<RunStatusStep>,
+    /// While this run follows the session but still uses a different selection.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "crate::head_selection::read_optional"
+    )]
+    pub model_change: Option<crate::head_selection::ModelChange>,
 }
 
 fn deserialize_step<'de, D>(deserializer: D) -> Result<Option<RunStatusStep>, D::Error>
@@ -902,6 +909,10 @@ where
     Ok(value.and_then(|value| serde_json::from_value(value).ok()))
 }
 impl RunStatus {
+    pub fn with_model_change(mut self, change: crate::head_selection::ModelChange) -> Self {
+        self.model_change = Some(change);
+        self
+    }
     pub fn with_step(mut self, step: RunStatusStep) -> Self {
         self.step = Some(step);
         self
@@ -943,6 +954,7 @@ impl RunStatus {
             usage: None,
             directives: None,
             step: None,
+            model_change: None,
         }
     }
     /// An `active` run waiting at the context ceiling until `deadline_ms`.

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.106
+
+- Takes `cortexkit-role-llm-runner` 0.10.101.
+- **For runners:** the `mid_run_model` cases observe the router and model to check admission, fallback, supersession, and restart without inferring dispatch from the head.
+- **For callers:** the kit checks when the accepted selection takes effect, including a change of mind, a missing or stale basis for the cost estimate, and a send that selected its own model.
+- **For readers:** the kit checks the waiting and failed selection, the durable change events, and the model label on each assistant row.
+
 ## 0.19.105
 
 - Takes `cortexkit-role-llm-runner` 0.10.100.

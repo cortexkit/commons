@@ -1773,6 +1773,36 @@ pub trait LlmRunnerSubject: Harness {
         Ok(None)
     }
 
+    /// Make the session able to use the fixture selections through its real
+    /// admission and model paths. `None` skips the affected cases by name.
+    async fn mid_run_model_fixture(
+        &self,
+        _session: &str,
+    ) -> Result<Option<crate::MidRunModelFixture>, HarnessError> {
+        Ok(None)
+    }
+
+    /// Stage a provider or router boundary rather than returning a reply in
+    /// place of the runner's management interface. Return false when the
+    /// boundary is unsupported; the affected case is skipped.
+    async fn stage_mid_run_model(
+        &self,
+        _session: &str,
+        _model: &cortexkit_role_llm_runner::head_selection::PlanModel,
+        _stage: crate::MidRunModelStage,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Return the ordered router and model ingress journal, kept outside the
+    /// runner and across restart. Do not infer entries from the runner's state.
+    async fn mid_run_model_ingress(
+        &self,
+        _session: &str,
+    ) -> Result<Option<Vec<crate::MidRunModelIngress>>, HarnessError> {
+        Ok(None)
+    }
+
     /// Arrange a current route supporting fast but not ultrafast, with served
     /// unknown, and a scripted model that does not state a served tier. The
     /// fixed-tier scenario sends a steer (when declared) and a queued send

@@ -1,0 +1,123 @@
+{
+  "description": "Choosing when a new model takes effect (CONTRACT §9.3.4). A successful refresh does not promise that the model can take over.",
+  "choices": [
+    {
+      "name": "next step with the present basis",
+      "basis": "run-31-blue",
+      "request": {"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":2,"model_from":"next_step","model_basis":"run-31-blue"},
+      "reply": {"accepted_generation":2,"pending":{"generation":2,"policy":"immediately"},"run_in_progress":true,"applies_from_next_run":true,"model_from":"next_step"}
+    },
+    {
+      "name": "explicitly after the turn",
+      "basis": "run-31-blue",
+      "request": {"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":2,"model_from":"next_run"},
+      "reply": {"accepted_generation":2,"pending":{"generation":2,"policy":"immediately"},"run_in_progress":true,"applies_from_next_run":true,"model_from":"next_run"}
+    },
+    {
+      "name": "old basis",
+      "basis": "run-31-blue",
+      "request": {"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":2,"model_from":"next_step","model_basis":"run-30-blue"},
+      "reply": {"accepted_generation":2,"pending":{"generation":2,"policy":"immediately"},"run_in_progress":true,"applies_from_next_run":true,"model_from":"next_run"}
+    },
+    {
+      "name": "missing basis",
+      "basis": "run-31-blue",
+      "request": {"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":2,"model_from":"next_step"},
+      "reply": {"accepted_generation":2,"pending":{"generation":2,"policy":"immediately"},"run_in_progress":true,"applies_from_next_run":true,"model_from":"next_run"}
+    },
+    {
+      "name": "repeat after the basis changed",
+      "basis": "run-31-green",
+      "repeat_of": "next step with the present basis",
+      "request": {"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":2,"model_from":"next_step","model_basis":"run-31-blue"},
+      "reply": {"accepted_generation":2,"pending":{"generation":2,"policy":"immediately"},"run_in_progress":true,"applies_from_next_run":true,"model_from":"next_step"}
+    },
+    {
+      "name": "the run does not follow",
+      "request": {"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":2,"model_from":"next_step","model_basis":"run-31-blue"},
+      "reply": {"accepted_generation":2,"pending":{"generation":2,"policy":"immediately"},"run_in_progress":true,"applies_from_next_run":true,"model_from":"next_run"}
+    },
+    {
+      "name": "change of mind with the same plan",
+      "basis": "run-31-blue",
+      "latest_plan_model": {"provider":"sample","model":"green"},
+      "request": {"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":3,"model_from":"next_step","model_basis":"run-31-blue"},
+      "reply": {"accepted_generation":3,"pending":{"generation":3,"policy":"immediately"},"run_in_progress":true,"applies_from_next_run":true,"model_from":"next_step"}
+    },
+    {
+      "name": "another refresh keeps the waiting moment",
+      "previous": "next_step",
+      "latest_plan_model": {"provider":"sample","model":"green"},
+      "request": {"plan":{"model":{"provider":"sample","model":"green"},"fixture_revision":3},"policy":"immediately","generation":3},
+      "reply": {"accepted_generation":3,"pending":{"generation":3,"policy":"immediately"},"run_in_progress":true,"applies_from_next_run":true},
+      "effective": "next_step"
+    },
+    {
+      "name": "a different selection defaults to after the turn",
+      "previous": "next_step",
+      "latest_plan_model": {"provider":"sample","model":"green"},
+      "request": {"plan":{"model":{"provider":"sample","model":"orange"}},"policy":"immediately","generation":3},
+      "reply": {"accepted_generation":3,"pending":{"generation":3,"policy":"immediately"},"run_in_progress":true,"applies_from_next_run":true},
+      "effective": "next_run"
+    },
+    {
+      "name": "take back a waiting change by selecting the running model",
+      "latest_plan_model": {"provider":"sample","model":"green"},
+      "request": {"plan":{"model":{"provider":"sample","model":"blue","service_tier":"fast"}},"policy":"immediately","generation":3},
+      "reply": {"accepted_generation":3,"pending":{"generation":3,"policy":"immediately"},"run_in_progress":true,"applies_from_next_run":true},
+      "effective": "next_run"
+    }
+  ],
+  "refused": [
+    {"request":{"plan":{},"policy":"immediately","generation":2,"model_from":null},"decode_error":true,"refusal":{"code":"invalid_params","detail":{"field":"model_from"}}},
+    {"request":{"plan":{},"policy":"immediately","generation":2,"model_from":"right_now"},"decode_error":true,"refusal":{"code":"invalid_params","detail":{"field":"model_from"}}},
+    {"request":{"plan":{},"policy":"immediately","generation":2,"model_from":"next_run"},"refusal":{"code":"invalid_params","detail":{"field":"model_from"}}},
+    {"request":{"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":2,"model_basis":"run-31-blue"},"refusal":{"code":"invalid_params","detail":{"field":"model_basis"}}},
+    {"request":{"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":2,"model_from":"next_run","model_basis":"run-31-blue"},"refusal":{"code":"invalid_params","detail":{"field":"model_basis"}}},
+    {"request":{"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":2,"model_from":"next_step","model_basis":""},"decode_error":true,"refusal":{"code":"invalid_params","detail":{"field":"model_basis"}}},
+    {"request":{"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":2,"model_from":"next_step","model_basis":null},"decode_error":true,"refusal":{"code":"invalid_params","detail":{"field":"model_basis"}}},
+    {"request":{"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":2,"model_from":"next_step","model_basis":31},"decode_error":true,"refusal":{"code":"invalid_params","detail":{"field":"model_basis"}}},
+    {"request":{"plan":{"model":{"provider":"sample","model":"green"}},"policy":"immediately","generation":2,"model_from":"next_step"},"session_capability":false,"refusal":{"code":"invalid_params","detail":{"field":"model_from"}}}
+  ],
+  "head": {
+    "waiting":{"history_version":0,"incarnation":"history-11","model":{"provider":"sample","model":"green"},"model_change":{"running":{"provider":"sample","model":"blue","service_tier":"fast"},"from":"next_step","since_ms":1798420000123}},
+    "failed":{"history_version":0,"incarnation":"history-11","model":{"provider":"sample","model":"green"},"model_change":{"running":{"provider":"sample","model":"blue","service_tier":"fast"},"from":"next_run","since_ms":1798420000123,"failed":{"at_ms":1798420000456,"causes":[{"module":"sample","group":"account","code":"sign_in_required"}]}}},
+    "none":{"history_version":0,"incarnation":"history-11","model":{"provider":"sample","model":"green"}}
+  },
+  "status": {
+    "waiting":{"state":"active","model_change":{"running":{"provider":"sample","model":"blue","service_tier":"fast"},"from":"next_step","since_ms":1798420000123}},
+    "failed":{"state":"active","model_change":{"running":{"provider":"sample","model":"blue","service_tier":"fast"},"from":"next_run","since_ms":1798420000123,"failed":{"at_ms":1798420000456,"causes":[{"module":"sample","group":"account","code":"sign_in_required"}]}}},
+    "none":{"state":"active"}
+  },
+  "events": [
+    {"type":"model_changed","run_id":"run-31","model":{"provider":"sample","model":"green"}},
+    {"type":"model_change_failed","run_id":"run-31","model":{"provider":"sample","model":"green"},"causes":[{"module":"sample","group":"account","code":"sign_in_required"}]}
+  ],
+  "malformed_events": [
+    {"type":"model_changed","model":{"provider":"sample","model":"green"}},
+    {"type":"model_changed","run_id":"run-31","model":{}},
+    {"type":"model_change_failed","run_id":"run-31","model":{"provider":"sample","model":"green"}},
+    {"type":"model_change_failed","run_id":"run-31","model":{"provider":"sample","model":"green"},"causes":[]}
+  ],
+  "costs": {
+    "request":{"model":{"provider":"sample","model":"green","variant":"xhigh"}},
+    "running":{
+      "run_id":"run-31","basis":"run-31-blue",
+      "current":{"provider":"sample","model":"blue"},"model":{"provider":"sample","model":"green","variant":"high"},"ask":true,
+      "next_step":[
+        {"code":"reasoning_lost"},
+        {"code":"turn_reasoning_lost"},
+        {"code":"cache_lost","values":{"tokens_at_most":402}},
+        {"code":"too_long","values":{"tokens":402,"limit_tokens":350}},
+        {"code":"attachments_unreadable","values":{"pictures":3,"documents":2}},
+        {"code":"effort_replaced","values":{"from":"xhigh","to":"high"}},
+        {"code":"unavailable","values":{"causes":[{"module":"sample","group":"account","code":"sign_in_required"}]}}
+      ],
+      "next_run":[{"code":"effort_replaced","values":{"from":"xhigh","to":"high"}}]
+    },
+    "free":{"run_id":"run-31","basis":"run-31-blue","current":{"provider":"sample","model":"blue"},"model":{"provider":"sample","model":"green"},"ask":false,"next_step":[],"next_run":[]},
+    "unknown_fact":{"run_id":"run-31","basis":"run-31-blue","current":{"provider":"sample","model":"blue"},"model":{"provider":"sample","model":"green"},"ask":true,"next_step":[],"next_run":[]},
+    "idle":{"current":{"provider":"sample","model":"blue"},"model":{"provider":"sample","model":"green"},"ask":false,"next_step":[],"next_run":[{"code":"cache_lost","values":{"tokens_at_most":402}}]},
+    "malformed_requests":[{"model":null},{"model":{"provider":"sample","model":"green","unknown":true}},{"model":{"provider":"sample","model":"green"},"ask":true}]
+  }
+}

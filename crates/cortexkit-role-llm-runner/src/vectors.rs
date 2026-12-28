@@ -782,6 +782,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/turn-system-rendering.json"),
     ),
     (
+        "mid-run-model.json",
+        include_str!("../test-vectors/llm-runner-v1/mid-run-model.json"),
+    ),
+    (
         "turn-end-stamp.json",
         include_str!("../test-vectors/llm-runner-v1/turn-end-stamp.json"),
     ),

@@ -271,6 +271,9 @@ where
                 crate::head_selection::run(case, name).await
             }
         }),
+        name if name.starts_with("mid_run_model_") => {
+            Box::pin(async move { crate::mid_run_model::run(case, name).await })
+        }
         name if name.starts_with("retract_own_send_") => Box::pin(async move {
             {
                 crate::delivery_order::retract_own_send(case, name).await

@@ -86,6 +86,8 @@ pub mod event_types {
     pub const RICH_UI_CHANGED: &str = "rich_ui_changed";
     pub const REPLY_METHOD_CHANGED: &str = "reply_method_changed";
     pub const TURN_END_WORD_CHANGED: &str = "turn_end_word_changed";
+    pub const MODEL_CHANGED: &str = "model_changed";
+    pub const MODEL_CHANGE_FAILED: &str = "model_change_failed";
     pub const MESSAGE_STARTED: &str = "message_started";
     pub const MESSAGE_FINISHED: &str = "message_finished";
     pub const TOOL_STARTED: &str = "tool_started";
@@ -769,6 +771,8 @@ pub enum LiveEvent {
     RichUiChanged(RichUiChanged),
     ReplyMethodChanged(ReplyMethodChanged),
     TurnEndWordChanged(TurnEndWordChanged),
+    ModelChanged(ModelChanged),
+    ModelChangeFailed(ModelChangeFailed),
     MessageStarted(MessageEvent),
     MessageFinished(MessageEvent),
     ToolStarted(ToolStarted),
@@ -795,6 +799,12 @@ impl LiveEvent {
     /// decode for a known one, is an error naming the problem.
     pub fn decode_strict(value: &Value) -> Result<Self, String> {
         let event = Self::decode_unvalidated(value)?;
+        if let Self::ModelChangeFailed(failure) = &event {
+            failure
+                .causes
+                .check()
+                .map_err(|error| format!("model_change_failed: causes: {error}"))?;
+        }
         let (mid, live_id) = match &event {
             Self::MessageStarted(message) => (None, message.live_id.as_deref()),
             Self::MessageFinished(message) if message.live_id.is_some() => {
@@ -844,6 +854,8 @@ impl LiveEvent {
             t::RICH_UI_CHANGED => Self::RichUiChanged(typed(kind, value)?),
             t::REPLY_METHOD_CHANGED => Self::ReplyMethodChanged(typed(kind, value)?),
             t::TURN_END_WORD_CHANGED => Self::TurnEndWordChanged(typed(kind, value)?),
+            t::MODEL_CHANGED => Self::ModelChanged(typed(kind, value)?),
+            t::MODEL_CHANGE_FAILED => Self::ModelChangeFailed(typed(kind, value)?),
             t::MESSAGE_STARTED => Self::MessageStarted(typed(kind, value)?),
             t::MESSAGE_FINISHED => Self::MessageFinished(typed(kind, value)?),
             t::TOOL_STARTED => Self::ToolStarted(typed(kind, value)?),
@@ -872,6 +884,8 @@ impl LiveEvent {
             Self::RichUiChanged(_) => t::RICH_UI_CHANGED,
             Self::ReplyMethodChanged(_) => t::REPLY_METHOD_CHANGED,
             Self::TurnEndWordChanged(_) => t::TURN_END_WORD_CHANGED,
+            Self::ModelChanged(_) => t::MODEL_CHANGED,
+            Self::ModelChangeFailed(_) => t::MODEL_CHANGE_FAILED,
             Self::MessageStarted(_) => t::MESSAGE_STARTED,
             Self::MessageFinished(_) => t::MESSAGE_FINISHED,
             Self::ToolStarted(_) => t::TOOL_STARTED,
@@ -964,6 +978,51 @@ pub struct TurnEndWordChanged {
 impl TurnEndWordChanged {
     pub fn new(turn_end_word: crate::turn_end_stamp::TurnEndStamp) -> Self {
         Self { turn_end_word }
+    }
+}
+
+/// A run began using the accepted selection, with no way back to its old one.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct ModelChanged {
+    pub run_id: String,
+    #[serde(deserialize_with = "crate::head_selection::read_model")]
+    pub model: crate::head_selection::PlanModel,
+}
+
+impl ModelChanged {
+    pub fn new(run_id: impl Into<String>, model: crate::head_selection::PlanModel) -> Self {
+        Self {
+            run_id: run_id.into(),
+            model,
+        }
+    }
+}
+
+/// The new selection could not take over this run.
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[non_exhaustive]
+pub struct ModelChangeFailed {
+    pub run_id: String,
+    #[serde(deserialize_with = "crate::head_selection::read_model")]
+    pub model: crate::head_selection::PlanModel,
+    pub causes: cortexkit_causes::Causes,
+}
+
+// Causes compare by JSON values, which have reflexive equality.
+impl Eq for ModelChangeFailed {}
+
+impl ModelChangeFailed {
+    pub fn new(
+        run_id: impl Into<String>,
+        model: crate::head_selection::PlanModel,
+        causes: cortexkit_causes::Causes,
+    ) -> Self {
+        Self {
+            run_id: run_id.into(),
+            model,
+            causes,
+        }
     }
 }
 
