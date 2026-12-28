@@ -262,7 +262,20 @@ impl RunnerRoute for Route {
                     }
                     json!({"state":"pending","submission_id":id,"send_awaits":wait})
                 } else {
-                    json!({"state":"not_delivered","submission_id":id,"run_id":run,"reason":"start_refused"})
+                    match fault {
+                        "routing_names_its_refusal" => {
+                            json!({"state":"not_delivered","submission_id":id,"run_id":run,"reason":"routing_refused"})
+                        }
+                        "routing_names_no_run" => {
+                            json!({"state":"not_delivered","submission_id":id,"reason":"routing_refused"})
+                        }
+                        "start_names_no_run" => {
+                            json!({"state":"not_delivered","submission_id":id,"reason":"start_refused"})
+                        }
+                        _ => {
+                            json!({"state":"not_delivered","submission_id":id,"run_id":run,"reason":"start_refused"})
+                        }
+                    }
                 };
                 Ok(Reply::Response(reply))
             }
@@ -480,6 +493,7 @@ async fn pool_reset_accepts_each_way_a_runner_may_report_it() {
     for (name, fault) in [
         ("pool_reset_continuation_hold", "ends_at_hold"),
         ("pool_reset_queued_unsent", "head_keeps_the_earlier_run"),
+        ("pool_reset_queued_unsent", "routing_names_its_refusal"),
         ("pool_reset_survives_restart", "head_keeps_the_earlier_run"),
     ] {
         let subject = Fake {
@@ -502,6 +516,29 @@ async fn pool_reset_accepts_each_way_a_runner_may_report_it() {
     }
 }
 
+/// Nothing can be looked up then, and that isn't the runner's fault.
+#[tokio::test]
+async fn a_routing_refusal_without_a_run_leaves_the_queued_case_open() {
+    let name = "pool_reset_queued_unsent";
+    let subject = Fake {
+        fault: "routing_names_no_run",
+        ..Fake::default()
+    };
+    let root = tempfile::tempdir().unwrap();
+    let report = run_suite_with(
+        &subject,
+        root.path(),
+        SuiteOptions::new().only(move |case| case == name),
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { reason: why }) if why.contains("names no run")),
+        "{:?}",
+        report.outcome(name)
+    );
+}
+
 #[tokio::test]
 async fn pool_reset_faults_fail_under_their_case_name() {
     for (name, fault, message) in [
@@ -514,6 +551,11 @@ async fn pool_reset_faults_fail_under_their_case_name() {
             "pool_reset_queued_unsent",
             "changes",
             "run.result.error pool_reset",
+        ),
+        (
+            "pool_reset_queued_unsent",
+            "start_names_no_run",
+            "omitted its run_id",
         ),
         (
             "pool_reset_queued_unsent",
