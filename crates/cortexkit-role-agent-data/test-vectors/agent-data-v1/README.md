@@ -65,6 +65,14 @@ The ids and digests are synthetic.
 an empty one, the `describe` reply that asks for it, four requests that are
 refused as `invalid_request`, and the refusal of a cut that isn't complete.
 
+`prepare-receiver-reads.json` shows `prepare` with what the receiver can read, and
+what is refused. The first request allows a stream that begins after 0 (§7.12), the
+second doesn't.
+
+`transfer-start.json` holds two recorded streams of an invented chat, each with two
+whole snapshots, and the call at Engram's door that lets the cut begin at the
+second one (§7.12). The stream itself is Model Runner's own format.
+
 `SHA256SUMS` pins every file in this directory, this README included, in
 `sha256sum` format. Changing a vector changes the contract: bump the crate's
 version, regenerate `SHA256SUMS`, and say why in the commit.

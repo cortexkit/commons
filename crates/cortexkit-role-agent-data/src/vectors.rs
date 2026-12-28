@@ -72,6 +72,14 @@ pub const FILES: &[(&str, &str)] = &[
         "prepare-others.json",
         include_str!("../test-vectors/agent-data-v1/prepare-others.json"),
     ),
+    (
+        "prepare-receiver-reads.json",
+        include_str!("../test-vectors/agent-data-v1/prepare-receiver-reads.json"),
+    ),
+    (
+        "transfer-start.json",
+        include_str!("../test-vectors/agent-data-v1/transfer-start.json"),
+    ),
 ];
 
 /// `sha256sum` output over [`FILES`]: one `<hex>  <name>` line per file.

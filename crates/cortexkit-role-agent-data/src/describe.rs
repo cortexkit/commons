@@ -36,6 +36,10 @@ pub const CARRIED_IMPORT: &str = "carried_import";
 /// (CONTRACT.md §7.4).
 pub const PREPARE_OTHERS: &str = "prepare_others";
 
+/// The feature of a participant whose `prepare` takes `receiver_reads`
+/// (CONTRACT.md §7.4).
+pub const PREPARE_RECEIVER_READS: &str = "prepare_receiver_reads";
+
 /// The `describe` reply: `{ref_kinds, stores, external, optional?, archive?, detail?, formats?, features?}`.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
