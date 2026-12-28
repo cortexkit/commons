@@ -3,6 +3,8 @@ use cortexkit_role_routing::account_continue::{
     ContinueAnswer, ContinueOffer, ContinueRequest, ExhaustedAccount,
 };
 
+mod billing;
+
 impl<S: RoutingSubject> Suite<'_, S> {
     pub(super) async fn continue_check(&self, name: &str) -> Result<Ending, String> {
         let consumer = self.route_as(CONSUMER).await?;
@@ -20,31 +22,42 @@ impl<S: RoutingSubject> Suite<'_, S> {
             )));
         }
         let signed_out = name.starts_with("continue_signed_out");
-        let signed_out_undeclared = name == "continue_signed_out_undeclared_refuses_window";
-        if signed_out
-            && describe.serves(capabilities::ACCOUNT_CONTINUE_SIGNED_OUT) == signed_out_undeclared
-        {
-            return Ok(Ending::NotApplicable(format!(
-                "role.describe {} account_continue_signed_out",
-                if signed_out_undeclared {
-                    "declares"
-                } else {
-                    "does not declare"
-                }
-            )));
+        let billing = name.starts_with("continue_billing");
+        let (window, extra_capability) = if signed_out {
+            (
+                "signed_out",
+                Some(capabilities::ACCOUNT_CONTINUE_SIGNED_OUT),
+            )
+        } else if billing {
+            (
+                "billing_exhausted",
+                Some(capabilities::ACCOUNT_CONTINUE_BILLING),
+            )
+        } else {
+            ("five_hour", None)
+        };
+        let window_undeclared = name.ends_with("_undeclared_refuses_window");
+        if let Some(capability) = extra_capability {
+            if describe.serves(capability) == window_undeclared {
+                return Ok(Ending::NotApplicable(format!(
+                    "role.describe {} {capability}",
+                    if window_undeclared {
+                        "declares"
+                    } else {
+                        "does not declare"
+                    }
+                )));
+            }
         }
         let mut request = ContinueRequest::new(
             "continue-run",
             "continue-admission",
             "continue-conversation",
             "previous-decision",
-            ExhaustedAccount::new("credential-1", "account-1", "five_hour", now_ms()),
+            ExhaustedAccount::new("credential-1", "account-1", window, now_ms()),
             "continue-selection",
         );
-        if signed_out {
-            request.exhausted.limit_window = "signed_out".into();
-        }
-        if undeclared || signed_out_undeclared {
+        if undeclared || window_undeclared {
             let runner = self.route_as(fixture::RUNNER_ONE).await?;
             let refusal = refused(
                 &runner,
@@ -54,7 +67,7 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 "undeclared continuation capability",
             )
             .await?;
-            let field = if signed_out_undeclared {
+            let field = if window_undeclared {
                 "exhausted.limit_window"
             } else {
                 "mode"
@@ -66,6 +79,11 @@ impl<S: RoutingSubject> Suite<'_, S> {
             }
             return Ok(Ending::Passed);
         }
+        if billing {
+            return self
+                .continue_billing_check(name, &consumer, &describe, request)
+                .await;
+        }
 
         if matches!(
             name,
@@ -76,66 +94,21 @@ impl<S: RoutingSubject> Suite<'_, S> {
             return self.continue_account_decision_check(name).await;
         }
 
-        let mut catalog = fixture::continue_catalog();
-        // Admit before adding spares, without a caller pin that would forbid failover.
-        catalog
-            .accounts
-            .retain(|account| account.account_id == "account-1");
-        self.subject.configure_catalog(&catalog).await?;
         let credentials = fixture::continue_credentials();
-        let selected = select(
-            &consumer,
-            &with(base(), "pin", json!(fixture::HOLD_FIRST)),
-            "continuation selection",
-        )
-        .await?;
-        let runner = self.route_as(&selected.runner.module).await?;
-        let mut admission =
-            Self::account_for("continue-admission", "continue-conversation", "model-c");
-        admission["decision_id"] = json!(selected.decision_id);
-        let admitted: AccountForAnswer = answer(
-            &runner,
-            ops::ROUTE_ACCOUNT_FOR,
-            &admission,
-            "original admission",
-        )
-        .await?;
-        let original = credentials
-            .iter()
-            .find(|c| {
-                c.account.credential_id == admitted.account.credential_id
-                    && c.account.account_id == admitted.account.account_id
-            })
-            .ok_or("original admission is not a seeded credential/account pair")?;
-        if original.account.provider != fixture::SUBSCRIPTION_PROVIDER
-            || original.account.method != "oauth"
-            || !original.models.iter().any(|m| m == "model-c")
-        {
-            return Err("original admission is not compatible with the previous decision".into());
-        }
-        let _: AccountObserveAnswer = answer(
-            &runner,
-            ops::ROUTE_ACCOUNT_OBSERVE,
-            &json!({
-                "event_id":"continue-started", "kind":"admission_started",
-                "admission_id":request.admission_id, "run_id":request.run_id,
-                "served_account_id":admitted.account.account_id,
-                "credential_id":admitted.account.credential_id, "observed_at_ms":now_ms()
-            }),
-            "started run",
-        )
-        .await?;
-        request.previous_decision_id = selected.decision_id;
-        request.exhausted = ExhaustedAccount::new(
-            &admitted.account.credential_id,
-            &admitted.account.account_id,
-            "five_hour",
-            now_ms(),
-        )
-        .with_resets_at_ms(now_ms() + 300_000);
-        if signed_out {
-            request.exhausted.limit_window = "signed_out".into();
-            request.exhausted.resets_at_ms = None;
+        let original = &credentials[0];
+        let model = &original.models[0];
+        let runner = self
+            .prepare_continuation(
+                &consumer,
+                fixture::continue_catalog(),
+                original,
+                &[],
+                &mut request,
+            )
+            .await?
+            .ok_or("adapter could not open the continuation route")?;
+        if !signed_out {
+            request.exhausted.resets_at_ms = Some(now_ms() + 300_000);
         }
         if name == "continue_credit_window_refused" {
             request.exhausted.limit_window = "credit".into();
@@ -201,20 +174,14 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 ))
             }
         };
-        let offered = credentials
-            .iter()
-            .find(|c| {
-                c.account.credential_id == offer.credential_id
-                    && c.account.account_id == offer.account
-            })
-            .ok_or("offer is not a seeded credential/account pair")?;
+        let offered = offer_credential(offer, &credentials)?;
         if signed_out {
             if offer.account == request.exhausted.account {
                 return Err("offer names the signed-out account".into());
             }
             if offered.account.provider != original.account.provider
                 || offered.account.method != original.account.method
-                || !offered.models.contains(&selected.route.model)
+                || !offered.models.contains(model)
                 || offer.account == "account-6"
             {
                 return Err("signed-out offer changes provider, auth method or model, or names a held account".into());
@@ -272,22 +239,14 @@ impl<S: RoutingSubject> Suite<'_, S> {
             {
                 return Err("offer changes auth method".into())
             }
-            "continue_offer_preserves_model"
-                if !offered.models.iter().any(|m| m == &selected.route.model) =>
-            {
+            "continue_offer_preserves_model" if !offered.models.contains(model) => {
                 return Err("offer changes model eligibility".into())
             }
             "continue_offer_excludes_known_hold" if offer.account == "account-6" => {
                 return Err("offer names an account under a known hold".into())
             }
             "continue_same_id_returns_identical_offer" => {
-                let retry: Value =
-                    answer(&runner, ops::ROUTE_ACCOUNT_FOR, &params, "same-id retry").await?;
-                if first_value != retry {
-                    return Err(format!(
-                        "same-id retry changed offer: {first:?} -> {retry:?}"
-                    ));
-                }
+                same_id_replays(&runner, &params, &first_value, "offer").await?;
             }
             "continue_changed_question_refused_by_selection_id" => {
                 let mut changed_questions = Vec::new();
@@ -362,6 +321,72 @@ impl<S: RoutingSubject> Suite<'_, S> {
             return Err("offer must name a new decision and a future validity deadline".into());
         }
         Ok(Ending::Passed)
+    }
+
+    async fn prepare_continuation(
+        &self,
+        consumer: &S::Route,
+        mut catalog: crate::subject::Catalog,
+        original: &crate::ContinueCredential,
+        consumer_words: &[&str],
+        request: &mut ContinueRequest,
+    ) -> Result<Option<S::Route>, String> {
+        // Admit before adding spares, without a caller pin that would forbid failover.
+        let account = &original.account;
+        catalog
+            .accounts
+            .retain(|a| a.account_id == account.account_id);
+        self.subject.configure_catalog(&catalog).await?;
+        let model = &original.models[0];
+        let selected = select(
+            consumer,
+            &with(
+                base(),
+                "pin",
+                json!(format!("{}/{model}", account.provider)),
+            ),
+            "continuation selection",
+        )
+        .await?;
+        if selected.route.provider != account.provider || selected.route.model != *model {
+            return Err("continuation selection did not choose the seeded route".into());
+        }
+        let runner = if consumer_words.is_empty() {
+            self.route_as(&selected.runner.module).await?
+        } else {
+            let stamp = RouteStamp::unscoped(&selected.runner.module);
+            let Some(runner) = self
+                .subject
+                .route_with_consumer_capabilities(&stamp, consumer_words)
+                .await?
+            else {
+                return Ok(None);
+            };
+            runner
+        };
+        let mut admission =
+            Self::account_for(&request.admission_id, &request.conversation_key, model);
+        admission["provider"] = json!(account.provider);
+        admission["decision_id"] = json!(selected.decision_id);
+        let admitted: AccountForAnswer = answer(
+            &runner,
+            ops::ROUTE_ACCOUNT_FOR,
+            &admission,
+            "original admission",
+        )
+        .await?;
+        if admitted.account.account_id != account.account_id
+            || admitted.account.credential_id != account.credential_id
+            || admitted.account.provider != account.provider
+            || admitted.account.method != account.method
+        {
+            return Err("original admission is not compatible with the previous decision and seeded credential".into());
+        }
+        request.previous_decision_id = selected.decision_id;
+        request.exhausted.credential_id = admitted.account.credential_id;
+        request.exhausted.account = admitted.account.account_id;
+        observe_continue_started(&runner, request, "continue-started").await?;
+        Ok(Some(runner))
     }
 
     /// The exhausted account is the only one. Only a reading taken after the
@@ -575,6 +600,53 @@ impl<S: RoutingSubject> Suite<'_, S> {
         }
         Ok(Ending::Passed)
     }
+}
+
+async fn observe_continue_started<R: RoutingRoute>(
+    runner: &R,
+    request: &ContinueRequest,
+    event_id: &str,
+) -> Check {
+    let _: AccountObserveAnswer = answer(
+        runner,
+        ops::ROUTE_ACCOUNT_OBSERVE,
+        &json!({
+            "event_id":event_id, "kind":"admission_started",
+            "admission_id":request.admission_id, "run_id":request.run_id,
+            "served_account_id":request.exhausted.account,
+            "credential_id":request.exhausted.credential_id, "observed_at_ms":now_ms()
+        }),
+        "started run on the continuation account",
+    )
+    .await?;
+    Ok(())
+}
+
+fn offer_credential<'a>(
+    offer: &ContinueOffer,
+    credentials: &'a [crate::ContinueCredential],
+) -> Result<&'a crate::ContinueCredential, String> {
+    credentials
+        .iter()
+        .find(|c| {
+            c.account.credential_id == offer.credential_id && c.account.account_id == offer.account
+        })
+        .ok_or_else(|| format!("offer is not a seeded credential/account pair: {offer:?}"))
+}
+
+async fn same_id_replays<R: RoutingRoute>(
+    runner: &R,
+    params: &Value,
+    first: &Value,
+    what: &str,
+) -> Check {
+    let retry: Value = answer(runner, ops::ROUTE_ACCOUNT_FOR, params, "same-id retry").await?;
+    if *first != retry {
+        return Err(format!(
+            "same-id retry changed {what}: {first:?} -> {retry:?}"
+        ));
+    }
+    Ok(())
 }
 
 fn account_decision_offer(

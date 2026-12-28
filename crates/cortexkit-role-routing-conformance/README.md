@@ -558,6 +558,12 @@ the fixtures supply, so fixture hooks must not deliver a reading later.
 | `continue_account_decision_chain` | After recording the first switch, continue again from its offered decision under the original admission, retaining provider, model and auth method |
 | `continue_signed_out` | With `account_continue_signed_out`, offer a same-provider/auth/model spare, never the signed-out account; fresh admissions exclude its credential; without a spare, hold or refuse |
 | `continue_signed_out_undeclared_refuses_window` | With only `account_continue`, refuse `signed_out` as `invalid_request` naming `exhausted.limit_window` |
+| `continue_billing_undeclared_refuses_window` | Without `account_continue_billing`, refuse `billing_exhausted` as `invalid_request` naming `exhausted.limit_window`, even with sign-in continuation |
+| `continue_billing` | Offer a compatible unheld API key with a new decision and future expiry, and replay the identical offer |
+| `continue_billing_chain` | Continue from the offered decision to a third key, or give no offer if both available keys ran empty |
+| `continue_billing_never_returns` | Never offer the first key back to the same run after credit is restored |
+| `continue_billing_without_another_key` | When only a subscription sign-in is left, hold without `until_ms` or refuse |
+| `continue_billing_asks_for_the_new_key` | Ask the budget owner about the offered credential and withhold the offer on denial or no answer |
 | `continue_offer_excludes_exhausted_account` | Never offer the exhausted account while no later reading shows a reset |
 | `continue_offer_after_usage_reset` | With no other account, never offer the exhausted one on a reading that is older than the refusal or more than half used; on a later reading at most half used, an offer of it is accepted and not required |
 | `continue_offer_preserves_provider` | The credential's provider is unchanged |
@@ -572,6 +578,14 @@ the fixtures supply, so fixture hooks must not deliver a reading later.
 Quota continuation checks are not applicable without `account_continue`; the
 undeclared-mode check runs only without it. The signed-out checks additionally
 gate on `account_continue_signed_out` being present or absent, respectively.
+The billing checks likewise gate on `account_continue_billing`. The credential
+fixture must support pay-per-use `apikey` credentials as well as subscription
+sign-ins. `restore_continue_billing_credit(credential_id)` adds credit back
+without resetting the run's refusal history; the restored-credit check is not
+applicable without this hook. The spending check needs a budget fixture that
+can observe credential IDs (`spending_unsettled_checks`), deny extensions
+(`configure_spend_check_denial`), and leave them unanswered
+(`configure_spend_check_outage`), with a runner route that accepts spending waits.
 Account-decision resolution adds no capability or wire member. Older routers
 may refuse `unknown_decision`; the runner keeps the run paused on its original
 account until its quota reset or, for `signed_out`, a person renews sign-in,

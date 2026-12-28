@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.32
+
+- Check that `account_continue_billing` moves a run off an empty API key without
+  changing its route or offering previously refused keys to the same run. Add
+  API-key fixture coverage, including optional credit restoration and a budget
+  fixture that can deny or leave a spending check unanswered for the next key.
+
 ## 0.12.31
 
 - Follows routing 0.10.26.

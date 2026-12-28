@@ -252,29 +252,66 @@ pub fn hold_catalog() -> Catalog {
 /// Continuation credentials include a compatible spare and tempting but
 /// incompatible alternatives. Account 6 is compatible but held by the checks.
 pub fn continue_credentials() -> Vec<crate::ContinueCredential> {
-    use crate::ContinueCredential;
-    [
+    continuation_credentials([
         (1, SUBSCRIPTION_PROVIDER, "oauth", "model-c"),
         (2, SUBSCRIPTION_PROVIDER, "oauth", "model-c"),
         (3, SECOND_SUBSCRIPTION_PROVIDER, "oauth", "model-c"),
         (4, SUBSCRIPTION_PROVIDER, "apikey", "model-c"),
         (5, SUBSCRIPTION_PROVIDER, "oauth", "model-d"),
         (6, SUBSCRIPTION_PROVIDER, "oauth", "model-c"),
-    ]
-    .into_iter()
-    .map(|(n, provider, method, model)| {
-        ContinueCredential::new(
-            CatalogAccount {
-                provider: provider.into(),
-                serves: vec![provider.into()],
-                account_id: format!("account-{n}"),
-                credential_id: format!("credential-{n}"),
-                method: method.into(),
-            },
-            vec![model.into()],
-        )
-    })
-    .collect()
+    ])
+}
+
+fn continuation_credentials<'a>(
+    entries: impl IntoIterator<Item = (u32, &'a str, &'a str, &'a str)>,
+) -> Vec<crate::ContinueCredential> {
+    entries
+        .into_iter()
+        .map(|(n, provider, method, model)| {
+            crate::ContinueCredential::new(
+                CatalogAccount {
+                    provider: provider.into(),
+                    serves: vec![provider.into()],
+                    account_id: format!("account-{n}"),
+                    credential_id: format!("credential-{n}"),
+                    method: method.into(),
+                },
+                vec![model.into()],
+            )
+        })
+        .collect()
+}
+
+pub(crate) fn billing_continue_credentials() -> Vec<crate::ContinueCredential> {
+    continuation_credentials([
+        (1, PRICED_PROVIDER, "apikey", "model-a"),
+        (2, PRICED_PROVIDER, "apikey", "model-a"),
+        (7, PRICED_PROVIDER, "apikey", "model-a"),
+        (4, PRICED_PROVIDER, "oauth", "model-a"),
+        (3, SECOND_SUBSCRIPTION_PROVIDER, "apikey", "model-a"),
+        (5, PRICED_PROVIDER, "apikey", "model-b"),
+        (6, PRICED_PROVIDER, "apikey", "model-a"),
+    ])
+}
+
+pub(crate) fn billing_continue_catalog(credentials: &[crate::ContinueCredential]) -> Catalog {
+    let mut catalog = catalog();
+    catalog.models.push(model(
+        SECOND_SUBSCRIPTION_PROVIDER,
+        "model-a",
+        200_000,
+        64_000,
+        true,
+    ));
+    catalog.accounts = credentials.iter().map(|c| c.account.clone()).collect();
+    catalog.runners = runners(
+        &catalog
+            .models
+            .iter()
+            .map(CatalogModel::route_key)
+            .collect::<Vec<_>>(),
+    );
+    catalog
 }
 
 /// Catalog accompanying [`continue_credentials`].

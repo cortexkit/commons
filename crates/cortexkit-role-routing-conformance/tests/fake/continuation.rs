@@ -26,6 +26,9 @@ impl FakeRoute {
         if self.defects.continue_signed_out_undeclared {
             describe = describe.with_capability("account_continue_signed_out");
         }
+        if self.fault("continue_billing_undeclared_refuses_window") {
+            describe = describe.with_capability("account_continue_billing");
+        }
         if self.fault("continue_credit_window_refused")
             && params["exhausted"]["limit_window"] == "credit"
         {
@@ -37,6 +40,13 @@ impl FakeRoute {
         let request =
             parse_continue_request_with_consumers(params, &describe, &self.spend_consumer_words())?;
         let signed_out = request.exhausted.limit_window == "signed_out";
+        let billing = request.exhausted.limit_window == "billing_exhausted";
+        if billing && !self.billing_control {
+            return to_value(ContinueAnswer::Hold(ContinueHold::new(
+                "account_pool_exhausted",
+                json!({}),
+            )));
+        }
         if signed_out && !self.signed_out_control && self.defects.continue_signed_out_undeclared {
             return to_value(ContinueAnswer::Hold(ContinueHold::new(
                 "account_pool_exhausted",
@@ -57,7 +67,10 @@ impl FakeRoute {
                     "the selection id was used with a different question",
                 ));
             }
-            if !self.defects.continue_retry {
+            let replace_offer = billing
+                && matches!(first_answer, ContinueAnswer::Offer(_))
+                && self.fault("continue_billing");
+            if !(replace_offer || !billing && self.defects.continue_retry) {
                 return to_value(first_answer);
             }
         }
@@ -76,8 +89,9 @@ impl FakeRoute {
         };
         let same_admission = match state.account_decisions.get(&request.previous_decision_id) {
             Some(owner) => {
-                !self.defects.continue_select_decisions_only
+                (billing || !self.defects.continue_select_decisions_only)
                     && !(self.defects.continue_offered_decision_unknown
+                        && !billing
                         && state
                             .decision_predecessors
                             .contains_key(&request.previous_decision_id))
@@ -99,6 +113,7 @@ impl FakeRoute {
         let hold_cap = previous.hold_cap;
         let method = admitted.account.method.clone();
         let reopened = !signed_out
+            && !billing
             && state
                 .usage_readings
                 .get(&request.exhausted.account)
@@ -112,7 +127,17 @@ impl FakeRoute {
                             || trusts_old && reset
                             || trusts_near_limit && later)
                 });
-        if reopened {
+        let run = (self.principal().to_owned(), request.run_id.clone());
+        if billing {
+            state
+                .billing_empty
+                .insert(request.exhausted.credential_id.clone());
+            state
+                .billing_refusals
+                .entry(run.clone())
+                .or_default()
+                .insert(request.exhausted.credential_id.clone());
+        } else if reopened {
             state.blocks.remove(&request.exhausted.account);
         } else if signed_out {
             state
@@ -124,7 +149,9 @@ impl FakeRoute {
                 request.exhausted.resets_at_ms,
             );
         }
-        let forced = if signed_out {
+        let forced = if billing {
+            None
+        } else if signed_out {
             self.defects
                 .continue_signed_out_offer
                 .then_some(request.exhausted.account.as_str())
@@ -149,6 +176,11 @@ impl FakeRoute {
                     && c.account.provider == route.provider
                     && c.account.method == method
                     && c.models.contains(&route.model)
+                    && (!billing
+                        || (!state.billing_empty.contains(&c.account.credential_id)
+                            && (self.fault("continue_billing_never_returns")
+                                || !state.billing_refusals[&run]
+                                    .contains(&c.account.credential_id))))
                     && !state
                         .signed_out_credentials
                         .contains(&c.account.credential_id)
@@ -169,13 +201,50 @@ impl FakeRoute {
                     .account
                     .clone()
             });
+        if billing
+            && self.fault("continue_billing_chain")
+            && account.is_some()
+            && state
+                .decision_predecessors
+                .contains_key(&request.previous_decision_id)
+        {
+            account = state
+                .continue_credentials
+                .iter()
+                .find(|c| c.account.credential_id == admitted.account.credential_id)
+                .map(|c| c.account.clone());
+        }
         if signed_out && self.defects.continue_signed_out_no_spare && account.is_none() {
             account = state
                 .continue_credentials
                 .first()
                 .map(|c| c.account.clone());
         }
+        let mut billing_hold = None;
+        if let Some(selected) = account.as_ref().filter(|_| billing) {
+            let credential = if self.fault("continue_billing_asks_for_the_new_key") {
+                &request.exhausted.credential_id
+            } else {
+                &selected.credential_id
+            };
+            state
+                .unsettled_checks
+                .push(cortexkit_role_routing_conformance::SpendingQuestion::new(
+                    credential, false,
+                ));
+            if self.spend_check_unavailable(state, &route.provider) {
+                return Err(Self::spend_check_refusal());
+            }
+            if state.spend_check_denied {
+                let until = now_ms() + 300_000;
+                billing_hold = Some(ContinueHold::new("spend_limit_reached", json!({
+                    "limit": {"scope":"sign_in", "id":credential, "period":"day",
+                        "limit_nanos":1000, "spent_nanos":1000, "resets_at_ms":until, "reason":"limit_reached"}
+                })).with_until_ms(until));
+            }
+        }
         if account.is_some()
+            && !billing
             && request.choice.is_none()
             && self.spend_check_unavailable(state, &route.provider)
         {
@@ -194,7 +263,8 @@ impl FakeRoute {
             return Err(Self::spend_check_refusal());
         }
         if let Some(selected) = account.as_ref().filter(|_| {
-            route.provider == cortexkit_role_routing_conformance::fixture::PRICED_PROVIDER
+            !billing
+                && route.provider == cortexkit_role_routing_conformance::fixture::PRICED_PROVIDER
         }) {
             if let Err(refusal) = self.check_unsettled(
                 state,
@@ -217,7 +287,9 @@ impl FakeRoute {
                 return Err(refusal);
             }
         }
-        let answer = if let Some(account) = account {
+        let answer = if let Some(hold) = billing_hold {
+            ContinueAnswer::Hold(hold)
+        } else if let Some(account) = account {
             let decision_id = state.next("continue-decision");
             state
                 .account_decisions
@@ -242,7 +314,8 @@ impl FakeRoute {
             ))
         } else {
             // With a reading but no proof of a reset, this router is using a saved one.
-            let mut hold = if self.uses_saved_resets
+            let mut hold = if !billing
+                && self.uses_saved_resets
                 && state
                     .usage_readings
                     .contains_key(&request.exhausted.account)
@@ -251,7 +324,14 @@ impl FakeRoute {
             } else {
                 ContinueHold::new("account_pool_exhausted", json!({}))
             };
-            if self.defects.continue_unknown_now {
+            if (!billing && self.defects.continue_unknown_now)
+                || (billing
+                    && self.fault("continue_billing_without_another_key")
+                    && state
+                        .continue_credentials
+                        .iter()
+                        .any(|c| c.account.method == "oauth"))
+            {
                 hold.until_ms = Some(now_ms());
             }
             ContinueAnswer::Hold(hold)
