@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.33
+
+- Uses contract 0.10.27. The cases are unchanged.
+
 ## 0.12.32
 
 - Check that `account_continue_billing` moves a run off an empty API key without

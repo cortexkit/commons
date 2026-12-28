@@ -75,6 +75,7 @@ pub mod select_engine;
 pub mod select_media;
 pub mod select_search;
 pub mod service_tier;
+pub mod sign_in;
 pub mod spellings;
 #[cfg(any(test, feature = "test-vectors"))]
 pub mod vectors;
