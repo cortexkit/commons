@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.8
+
+- The contract allows a program that can't read its store beside the running module to refuse
+  `restore --here` with `in_use`, if the module lists the live query.
+- The contract says that the `undo` of `restored.json` names the folder with what was here before. It can lie inside of the
+  undo folder of the step.
+- The contract says when a module can't take `copy`, and that `ck` refuses a module without a known good version.
+
 ## 0.1.7
 
 - `Handoff::check_source` compares the folder with the confirmed plan: whether both are about

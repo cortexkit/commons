@@ -78,8 +78,9 @@ nobody can guess what it asks for.
   hexadecimal, without a prefix.
 - `computer` is where the data comes from. Never take over its `machine_id`.
 - With `copy`, `ck` puts the same document into the data folder as `restored.json`, with `restored_at_ms` added, before the module's
-  first start. What was in the data folder before stands in the folder `undo` under the same relative path; the module may read
-  it there at that start and changes nothing in it. **When the module has taken the data over, it deletes `restored.json`; that's how `ck`
+  first start. What was in the data folder before stands in the folder that **this document** names as `undo`, under the same relative path; the module may read
+  it there at that start and changes nothing in it. `ck` may name a folder inside of the undo folder of the step, so a module takes the path from `restored.json` and
+  compares it with none. The folder is always there; it's empty if nothing was here. **When the module has taken the data over, it deletes `restored.json`; that's how `ck`
   knows.** If it can't use the data, it leaves the file, writes `restored-refused.json` with `{"code": "update_required"}` beside it, and
   `ck` puts the old state back. The module writes each of these files under another name first and renames it, because `ck` reads them while the
   module runs. A module that has done neither after five minutes of running counts as failed. One that needs longer writes `restored-progress.json` with
@@ -149,7 +150,8 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
   be deleted. It refuses if the arguments say something else.
 - **Without `--run` it's a restore by hand.** If it would delete something for good, the program refuses with `would_delete` and names it in
   `here_now`, unless it's called with `--replace`: "the person has confirmed what `--check` named". `ck` never passes `--replace` in a run.
-- `--here` answers `nothing` with `here_now`, or `refused`. It reads the module's data without changing it, whether the module runs or not. `ck` asks it before the
+- `--here` answers `nothing` with `here_now`, or `refused`. It reads the module's data without changing it, whether the module runs or not; a module that lists
+  the live query (section 5) may refuse with `in_use` while it runs, if its program can't read the store safely then. `ck` asks it before the
   person's yes unless the running module answers itself (section 5), and again with `--run` once all modules are stopped and before anything is changed. A program with
   something that another module doesn't have yet, such as a usage record, refuses with `undelivered`.
 - `--check` may take the module's lock and may make an empty data folder. It changes nothing else.
@@ -293,6 +295,10 @@ module's own: then there is no plan at all, and the person sees why. It may stan
 - If the module doesn't list it, or is stopped, `ck` calls `restore --here --json` of its program (`command` and `running`). So that call has to work
   beside the running module.
 - `ck` calls no program of a `copy` module. If such a module deletes something for good at its next start, it has to list the query.
+  Nobody asks it again once all modules are stopped, and a stopped one counts as empty. So a module that has to stop a restore because of what it
+  holds here, such as a record that another module doesn't have yet, takes `command`.
+- `ck` knows the first version of each module that follows this contract, and refuses a backup with data of an older one, of one that declares no
+  restore, and of one for which no such version is public yet. A module that brings nothing back declares `"how": "nothing"`.
 
 **What the question says about the backup and the computers.** The plan comes from `ck`, and any program of the same user can write one. So the
 service takes no date and no name for its question from the plan. It hears them from the two modules that know, on a connection of the module itself:
