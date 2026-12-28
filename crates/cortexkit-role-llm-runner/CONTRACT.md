@@ -815,8 +815,12 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
 - [pinned] A runner whose published versions put its harness's own words into
   `role` (`toolResult`, or `user` for a pure tool result) sends the four
   neutral words only on a route whose `consumer_capabilities` name
-  `session-neutral-roles/v1` (`SESSION_NEUTRAL_ROLES_CAPABILITY`), and its old
-  words on every other route. A consumer names the capability once it reads the
+  `session-neutral-roles/v1` (`SESSION_NEUTRAL_ROLES_CAPABILITY`). On every other
+  route it sends exactly what its published version sent there. This is only
+  about the `role` in the envelope of a read entry, in every method that serves
+  one: `session.read`, raw entries of `session.history` and reads by tag. The
+  role inside `message`, display facts, compaction views, exports and moves
+  don't change with it. A consumer names the capability once it reads the
   neutral words. A person can update one module without the other, so the order
   in which they are published protects nobody. A runner that always sent the
   neutral words ignores the capability.
