@@ -1365,7 +1365,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-tool-provider"
-version = "0.15.45"
+version = "0.15.46"
 dependencies = [
  "cortexkit-bus-naming",
  "cortexkit-role-tool-display",
@@ -1379,7 +1379,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-tool-provider-conformance"
-version = "0.15.50"
+version = "0.15.51"
 dependencies = [
  "async-trait",
  "cortexkit-role-harness",
