@@ -162,6 +162,10 @@ pub const FILES: &[(&str, &str)] = &[
         "account-spend-limit.json",
         include_str!("../test-vectors/routing-v1/account-spend-limit.json"),
     ),
+    (
+        "attempt-sign-in.json",
+        include_str!("../test-vectors/routing-v1/attempt-sign-in.json"),
+    ),
     ("consumer-declarations.json", CONSUMER_DECLARATIONS_JSON),
     ("consumer-descriptions.json", CONSUMER_DESCRIPTIONS_JSON),
     ("consumer-titles.json", CONSUMER_TITLES_JSON),
@@ -170,10 +174,6 @@ pub const FILES: &[(&str, &str)] = &[
     (
         "pool-reset.json",
         include_str!("../test-vectors/routing-v1/pool-reset.json"),
-    ),
-    (
-        "attempt-sign-in.json",
-        include_str!("../test-vectors/routing-v1/attempt-sign-in.json"),
     ),
     ("refusals.json", REFUSALS_JSON),
     ("reply-envelope.json", REPLY_ENVELOPE_JSON),

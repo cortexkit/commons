@@ -135,7 +135,7 @@ pub struct MediaSpend {
     pub output: String,
     /// Sent only to an owner that lists [`crate::MEDIA_OUTPUT_FACTS_CAPABILITY`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output_facts: Option<OutputFacts>,
+    pub output_facts: Option<Box<OutputFacts>>,
 }
 
 /// What `output` says, as numbers, so that a card can say it in the person's
@@ -192,7 +192,7 @@ fn is_mime(text: &str) -> bool {
 
 impl MediaSpend {
     pub fn with_output_facts(mut self, facts: OutputFacts) -> Self {
-        self.output_facts = Some(facts);
+        self.output_facts = Some(Box::new(facts));
         self
     }
 

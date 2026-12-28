@@ -694,7 +694,7 @@ fn budget_media_output_facts_only_choose_words() {
     ] {
         raw["media"]["output_facts"] = facts;
         let media = validate_verdict_request(&raw).unwrap().media.unwrap();
-        assert_eq!(media.output_facts, Some(OutputFacts::default()));
+        assert_eq!(media.output_facts.as_deref(), Some(&OutputFacts::default()));
     }
     raw["media"]["output_facts"] = json!({"count": "two", "duration_ms": 8_000});
     let facts = validate_verdict_request(&raw).unwrap().media.unwrap();
