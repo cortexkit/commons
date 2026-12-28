@@ -8,6 +8,9 @@
 - **For runners with `billing_owner`, and for modules that open billed side chats:** when the link to the payer has
   ended, the chat's owner can still read a result and a receipt and close the chat, over a route without a scope
   (§9.40). Text only.
+- **For runners that sent their harness's words in a read entry's `role`, and for readers of chats:** the neutral words
+  go only to a consumer that names `session-neutral-roles/v1` on its route (`SESSION_NEUTRAL_ROLES_CAPABILITY`), so
+  that updating one module alone hides no tool results.
 
 ## 0.10.105
 

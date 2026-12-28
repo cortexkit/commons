@@ -259,6 +259,11 @@ pub const REQUIRED_OPS: &[&str] = &[ops::ROLE_DESCRIBE, ops::SESSION_BASELINE];
 /// Read from the daemon catalog, not from a provider's crate version.
 pub const SYSTEM_TEXT_DEFAULT_PROVIDER_CAPABILITY: &str = "system-text-default/v1";
 
+/// A consumer names this in the `consumer_capabilities` of its routes to a runner once it reads
+/// the neutral words in a read entry's `role` (§5). A runner whose published versions sent its
+/// harness's own words keeps sending those to every other consumer.
+pub const SESSION_NEUTRAL_ROLES_CAPABILITY: &str = "session-neutral-roles/v1";
+
 /// Capability names: the module-level groups `role.describe` declares, and
 /// the session-level capabilities a session's admission reply or baseline
 /// declares.

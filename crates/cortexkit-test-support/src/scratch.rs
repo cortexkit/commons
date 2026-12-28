@@ -17,7 +17,12 @@ pub fn scratch_root() -> PathBuf {
             .map(|s| s.to_string())
             .unwrap_or_else(|| "unknown".into());
         let path = shared_scratch_root().join(format!("k{pid}-{start}"));
-        std::fs::create_dir_all(&path).expect("create process scratch root");
+        match create_private(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+                panic!("create process scratch root {}: {e}", path.display())
+            }
+            _ => {}
+        }
         real_directory(&path);
         path
     })
@@ -32,7 +37,7 @@ pub fn shared_scratch_root() -> PathBuf {
         #[cfg(target_os = "macos")]
         crate::binaries::prepare_private_root(&root).expect("create test scratch root");
         #[cfg(not(target_os = "macos"))]
-        std::fs::create_dir_all(&root).expect("create test scratch root");
+        own_shared_root(&root).expect("create test scratch root");
         real_directory(&root);
         sweep(&root);
         root
@@ -52,6 +57,46 @@ fn shared_scratch_root_path() -> PathBuf {
     {
         std::env::temp_dir().join("cortexkit-tests")
     }
+}
+
+/// Creates one directory that only its owner can use, whatever the umask. The daemon refuses a
+/// connection file below a folder that a group can write, and with the umask 0002 that Ubuntu and
+/// Fedora give an ordinary user, a plain `create_dir` makes such a folder.
+fn create_private(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new().mode(0o700).create(path)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir(path)
+    }
+}
+
+/// Creates the root of all scratch folders, or takes the group's and others' right to write from one
+/// that an earlier version of this crate left behind. The daemon looks at every folder above a
+/// connection file, so the root counts as much as the test's own folder.
+#[cfg(not(target_os = "macos"))]
+fn own_shared_root(root: &Path) -> std::io::Result<()> {
+    if let Some(parent) = root.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    match create_private(root) {
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        other => return other,
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let found = std::fs::symlink_metadata(root)?;
+        let ours = found.is_dir() && found.uid() == rustix::process::geteuid().as_raw();
+        if ours && found.mode() & 0o022 != 0 {
+            let mode = found.mode() & 0o7777 & !0o022;
+            std::fs::set_permissions(root, std::fs::Permissions::from_mode(mode))?;
+        }
+    }
+    Ok(())
 }
 
 fn real_directory(path: &Path) {
@@ -189,7 +234,7 @@ impl ScratchDir {
                 std::process::id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
-            match std::fs::create_dir(&path) {
+            match create_private(&path) {
                 Ok(()) => return Self { path, kept: false },
                 Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
                 Err(e) => panic!("create scratch directory {}: {e}", path.display()),
@@ -229,6 +274,50 @@ impl Drop for ScratchDir {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The umask belongs to the whole process, so the test runs itself again as a child with the
+    /// umask that made the folders writable for a group.
+    #[cfg(unix)]
+    #[test]
+    fn scratch_folders_stay_private_with_a_umask_that_lets_the_group_write() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        const CHILD: &str = "CORTEXKIT_SCRATCH_UMASK_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let scratch = ScratchDir::new("umask");
+            for folder in scratch.path().ancestors().take(3) {
+                let mode = std::fs::metadata(folder).unwrap().mode();
+                assert_eq!(mode & 0o022, 0, "{} is {mode:o}", folder.display());
+            }
+            return;
+        }
+        // One run finds no root, the other one that an earlier version left writable.
+        for left_over in [false, true] {
+            let temp = ScratchDir::new("umask-temp");
+            if left_over && cfg!(not(target_os = "macos")) {
+                let root = temp.join("cortexkit-tests");
+                std::fs::create_dir(&root).unwrap();
+                std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o775)).unwrap();
+            }
+            let output = std::process::Command::new("/bin/sh")
+                .args(["-c", "umask 0002; exec \"$0\" \"$@\""])
+                .arg(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "scratch::tests::scratch_folders_stay_private_with_a_umask_that_lets_the_group_write",
+                ])
+                .env(CHILD, "1")
+                .env("TMPDIR", temp.path())
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && said.contains("1 passed"),
+                "{said}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+
     fn old(path: &Path) {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);

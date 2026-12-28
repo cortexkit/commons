@@ -812,6 +812,14 @@ pruned_reasoning?, reasoning_pruned?}` (`ReadPage`).
   message it wrote itself, and an absent one means not known. A consumer
   never decodes `message` for any of these facts, so a reader of several
   runners needs none of their schemas for them.
+- [pinned] A runner whose published versions put its harness's own words into
+  `role` (`toolResult`, or `user` for a pure tool result) sends the four
+  neutral words only on a route whose `consumer_capabilities` name
+  `session-neutral-roles/v1` (`SESSION_NEUTRAL_ROLES_CAPABILITY`), and its old
+  words on every other route. A consumer names the capability once it reads the
+  neutral words. A person can update one module without the other, so the order
+  in which they are published protects nobody. A runner that always sent the
+  neutral words ignores the capability.
 - [pinned] The message body (`message`) is in the runner's own schema,
   opaque to the role and decoded as JSON. A neutral message schema is not in
   v1 (see "Not in v1").
