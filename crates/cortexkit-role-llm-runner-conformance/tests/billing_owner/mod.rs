@@ -130,3 +130,13 @@ async fn billing_owner_faults_fail_each_case_by_name() {
         assert_none_failed_but(&report, &[name]);
     }
 }
+
+/// The request and its report agree here, so only the comparison with the grant sees it.
+#[tokio::test]
+async fn billing_owner_in_flight_names_the_id_that_was_granted() {
+    let name = "billing_owner_in_flight";
+    let report = exercise(true, true, Some((name, "bills_under_an_ungranted_id"))).await;
+    let reason = failed(&report, name);
+    assert!(reason.contains("granted nothing under"), "{reason}");
+    assert_none_failed_but(&report, &[name]);
+}
