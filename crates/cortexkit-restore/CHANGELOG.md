@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.7
+
+- `Handoff::check_source` compares the folder with the confirmed plan: whether both are about
+  this computer, and else whether both name the same one. Every module does this in every phase.
+- The contract says where the question of the service has its facts from: `restore.backup_seen`
+  of Backup and Restore and `restore.computers_seen` of Connected Devices (section 5).
+- The contract keeps two things of `lost` apart: `machine_id` says where the backup comes from,
+  `account_device` says which entry leaves the account. A backup without a machine id has no `lost`.
+
 ## 0.1.6
 
 - The contract says what happens to a Fonso that moved between computers before the loss, lives on a

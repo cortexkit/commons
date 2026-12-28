@@ -64,7 +64,7 @@ nobody can guess what it asks for.
 - `run` is the backup's id, the same on every computer. Backup and Restore writes 32 lowercase hexadecimal characters, or 26 of an older form. A reader
   takes 1 to 64 letters, digits, `-` and `_`, so that a later form needs no new version of every module. `restore_run` is the id of this restore; the module sends it to the service (section 5). Nothing is compared with `run`:
   that this is the confirmed backup is proven by `document_sha256` of the step.
-- `undo` is an empty private folder that `ck` made, on the disk of the module's data. What the program replaces goes there and
+- `undo` is an empty private folder that the service made, on the disk of the module's data. What the program replaces goes there and
   nowhere else.
 - `entries[].path` is a folder inside the handoff and is read, never built from `id`. `to` is the place, relative to the module's data
   folder, where the installed version of the module keeps this entry: for a database the file itself.
@@ -294,6 +294,38 @@ module's own: then there is no plan at all, and the person sees why. It may stan
   beside the running module.
 - `ck` calls no program of a `copy` module. If such a module deletes something for good at its next start, it has to list the query.
 
+**What the question says about the backup and the computers.** The plan comes from `ck`, and any program of the same user can write one. So the
+service takes no date and no name for its question from the plan. It hears them from the two modules that know, on a connection of the module itself:
+
+```json
+{"op": "restore.backup_seen", "account_id": "…", "device": "…", "manifest_id": "…", "commit_hash": "…",
+ "made_at_ms": 1798286400000, "fingerprint": "<32 hex>", "machine_id": "…"}
+{"op": "restore.computers_seen", "account_id": "…",
+ "computers": [{"account_device": "<64 hex>", "fingerprint": "<32 hex>", "name": "Study"},
+               {"account_device": "<64 hex>", "fingerprint": "<32 hex>", "name": "Kitchen", "this_computer": true}]}
+```
+
+- **Backup and Restore** sends the first one before it answers `ck` about a backup, for exactly the backup that the answer is about, never for "the
+  newest one". `device` is the backup's own device. `fingerprint` is the one that the computer's key in the account had when this backup was made. Backup and Restore
+  asks Connected Devices for it at each backup and keeps it encrypted with exactly that backup. It is absent when it couldn't be asked then, and is never filled in
+  later: a computer can get a new key, and an old backup would then name the wrong one. `machine_id` says where the backup comes from. It stands in the same encrypted record of exactly
+  this backup, and is absent when it doesn't. The service keeps the last 64.
+- **Connected Devices** sends the second one after each registration, as soon as it has a list that the account service signed, and whenever the list changes: this
+  computer and all others of the account that serve, with today's names. A `name` can be missing. `this_computer: true` stands at the one entry whose key this
+  computer holds now, and at no other.
+  Signed out, or without an account, it sends `"computers": []` without `account_id`, and the service forgets the list before.
+- **The service compares the plan with them.** Its `backup` has to be one that was seen, with the same five values, and `lost.machine_id` the one that was
+  told for it; if none was told, the plan has no `lost`. Otherwise `restore.begin` is refused with
+  `plan_not_confirmed`, and `ck` makes a new plan. Right after a computer has joined, the list takes some seconds, so `ck` tries again for up to 30 seconds before it says so.
+- **Which computer the backup is from:** the one entry with the backup's `fingerprint`. If the backup has none, or no entry or several have it, nobody knows it. Nothing else
+  counts: neither the backup's device, nor a machine id, nor a name. A computer that was removed and joined again keeps its key, so it's still found.
+- **The question names a computer only if it is known in this way.** Otherwise it says "a backup of 27 December" and no name.
+- **Only this entry is removed from the account, and never the one with `this_computer`.** A plan whose `lost.account_device` is another one is refused with `plan_not_confirmed`. If nobody knows the computer, or it is this one with the key
+  that it still has, nothing is removed. The person can remove an entry under Computers.
+- **`joined` is compared, too.** It is true if the account has one more computer besides this one and the one that leaves.
+- Both calls answer `{"op": "…"}` and never ask the person anything. A service from before them answers that it doesn't know the operation, and only that means "not needed
+  here". Any other error of a service that knows them is a failed report: Backup and Restore then refuses `ck`'s question, too.
+
 ## 6. The plan
 
 **[pinned]** `cortexkit.restore-plan/v1`, canonical JSON (RFC 8785); `plan_sha256` is the digest of exactly these bytes.
@@ -319,9 +351,14 @@ module's own: then there is no plan at all, and the person sees why. It may stan
 ```
 
 - `modules` stand in the order in which they are brought back.
-- `lost` is the entry that leaves the account. It's there with `this_computer: true` as well: a computer that lost its data folder stands in the
-  account a second time. `account_device` is that entry's public key, 64 lowercase hexadecimal characters; it's absent when nobody knows it, and then
-  nothing is removed. `name` is the name that the account has for this entry now, not the one in the backup.
+- `lost` says two separate things. **Where the backup comes from:** `machine_id`, as the backup itself has it. A module compares it with its own data, for example the vault with the source of its copy.
+  **What leaves the account:** `account_device`, the public key of that entry, 64 lowercase hexadecimal characters. It's there only when the backup's fingerprint names exactly one entry (section 5); without it nothing is removed, and the
+  restore goes on. `name` is the name that the account has for this entry now, empty without `account_device`. A computer that lost its data folder stands in the account a second time, so `lost` can be there with `this_computer: true` as well.
+- **A backup without a machine id has no `lost`, and `this_computer` is false.** Nobody guesses the id from this computer, another one or a name. Nothing is removed from the account then. A module brings back the same as from another computer
+  that is known, for example "Always allow" and "Don't allow" of a Fonso, except for what hangs on that computer itself: its identity, its pairings, and what was permitted to one computer.
+- **Where the copy comes from has to agree, with `this_computer: false`:** the handoff's `computer.machine_id` and the plan's `lost.machine_id` are the same, or both are absent. Anything else is refused as `folder_unreadable`. With `this_computer: true` the
+  handoff names this computer, and the plan has `lost` only if the account has a second entry for it, so only `this_computer` itself is compared. `Handoff::check_source` does all of this. A module
+  calls it in every phase that has the folder and the plan, the first start too.
 - `backup` names exactly one signed backup of one computer of the account. `commit_hash` is the digest in the backup's signed header (BLAKE3 with a
   domain, 64 lowercase hexadecimal characters). `modules[].entries` may be empty: nothing is downloaded for
   that module.
