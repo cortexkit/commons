@@ -312,6 +312,7 @@ pub(super) fn before_step(
 }
 
 pub(super) fn model_called(world: &World, session: &str, run: &str, step: usize) {
+    let defect = fault(world, session);
     let mut fixtures = world.billing_scopes.lock().unwrap();
     let Some(fixture) = fixtures.get_mut(session) else {
         return;
@@ -326,6 +327,9 @@ pub(super) fn model_called(world: &World, session: &str, run: &str, step: usize)
     );
     request.agent_id.clone_from(&question.agent_id);
     request.project_id.clone_from(&question.project_id);
+    if defect == Some("bills_under_an_ungranted_id") {
+        request.budget_request_id.push_str("-other");
+    }
     fixture.activity.provider_requests.push(request);
 }
 

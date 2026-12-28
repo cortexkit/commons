@@ -73,6 +73,7 @@ impl BillingBudgetQuestion {
 pub struct BillingProviderRequest {
     pub request_id: String,
     pub run_id: String,
+    /// The `request_id` of the budget question whose grant paid for this request.
     pub budget_request_id: String,
     pub agent_id: Option<String>,
     pub project_id: Option<String>,
@@ -627,6 +628,17 @@ async fn model_boundary<S: LlmRunnerSubject<Route: RunnerRoute>>(
                 && request.project_id.as_deref() == Some(PROJECT)
         })
         .ok_or("the held request did not reach the provider under the first payer and IDs")?;
+    // The report could repeat a wrong ID faithfully, so the ID is compared with the grant.
+    if !before.questions.iter().any(|question| {
+        question.request_id == original.budget_request_id
+            && question.run_id.as_deref() == Some(run.as_str())
+            && question.granted_hold_id.is_some()
+    }) {
+        return Err(format!(
+            "the budget peer granted nothing under {:?}, the ID that the provider request names",
+            original.budget_request_id
+        ));
+    }
     let queued_id = case.mint.next("queued-send");
     if queued && send(case, &mut session, &queued_id).await?.send_state() != SendState::Pending {
         return Err("the second send was not queued behind an in-flight request".into());

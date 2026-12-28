@@ -2261,7 +2261,9 @@ pub trait LlmRunnerSubject: Harness {
 
     /// Observe requests and releases that reached the actual scripted peers,
     /// including entries since the runner restarted, not the runner's own
-    /// records. Return None if those boundaries cannot be observed.
+    /// records. The scripted budget owner declares `budget-run-approval/v1`, so a
+    /// release names the ended run in `ended_run_id`; a runner leaves that member
+    /// out for an owner without it. Return None if those boundaries cannot be observed.
     async fn billing_owner_activity(
         &self,
         _session: &str,

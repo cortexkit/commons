@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.111
+
+- `billing_owner`: the request that was on its way has to name the ID under which the budget owner granted it. Until now the cases compared only the request with its report. The scripted budget owner declares `budget-run-approval/v1`; the hook's description says so.
+
 ## 0.19.110
 
 - Checks `billing_owner` ([runner contract §9.40](../cortexkit-role-llm-runner/CONTRACT.md#940-billing_owner-a-side-chats-costs-stay-with-the-fonso-it-works-for)): continuing under the same payer, ending paid work after a payer change, preserving in-flight attribution, and waiting for the payer's scope without falling back to a stored account. Pins `cortexkit-role-llm-runner` 0.10.104.
