@@ -341,6 +341,9 @@ where
                         &mint,
                     )
                     .await
+                } else if spec.name == crate::follows_folder::BARRIER_RESTART {
+                    crate::follows_folder::restart(subject, &mut driver, work_dir, &declared, &mint)
+                        .await
                 } else if spec.name == "session_retention_pending_durable" {
                     crate::session_retention::crash(
                         subject,
@@ -697,6 +700,13 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
         missing.extend(spec.requires_any);
     }
     if !missing.is_empty() {
+        if spec.name.starts_with("follows_folder_") && declared.contains(&Capability::FollowsFolder)
+        {
+            // An unsupported probe of a declared group is a coverage gap, not
+            // an inapplicable contract. For example, an idle-start probe needs
+            // delivery_order, but the corresponding direct probe does not.
+            return Some(CaseOutcome::Skipped { missing });
+        }
         if spec.name == "media_only_send"
             || spec.name.starts_with("media_refs_")
             || spec.name.starts_with("tool_media_refs_")

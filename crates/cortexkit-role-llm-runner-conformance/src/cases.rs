@@ -885,14 +885,33 @@ where
         label: &str,
         script: Script,
     ) -> Result<Session<S::Route>, String> {
+        let name = self.script_session(label, script).await?;
+        self.open_stamped(name, &self.subject.owner_stamp()).await
+    }
+
+    /// Install a script before the adapter stamps the scope for a new session.
+    pub(crate) async fn script_session(
+        &self,
+        label: &str,
+        script: Script,
+    ) -> Result<String, String> {
         let name = self.mint.next(label);
         self.subject
             .install_script(&name, script)
             .await
             .map_err(|e| format!("installing the script of {name}: {e}"))?;
+        Ok(name)
+    }
+
+    /// Open an owner route at an epoch arranged by the adapter.
+    pub(crate) async fn open_stamped(
+        &self,
+        name: String,
+        stamp: &cortexkit_role_harness::RouteStamp,
+    ) -> Result<Session<S::Route>, String> {
         let route = self
             .subject
-            .session_route(self.handle.inner(), &name, &self.subject.owner_stamp())
+            .session_route(self.handle.inner(), &name, stamp)
             .await
             .map_err(|e| format!("opening the route of {name}: {e}"))?;
         Ok(Session {
