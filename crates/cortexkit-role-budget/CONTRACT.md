@@ -637,6 +637,11 @@ MediaSpend = {
   model:    string,             // 1-256 Unicode scalar values
   output:   string              // what is made, for the card: "one 8-second video";
                                 // 1-200 Unicode scalar values, one line
+  output_facts?: OutputFacts    // the same in numbers, for a card in another language
+}
+OutputFacts = {                 // each member only when it is known
+  count?, duration_ms?, characters?, width?, height?: integer, 0 to 2^53 - 1
+  format?: string               // a MIME type, at most 100 characters
 }
 MediaKind = "image" | "video" | "speech" | "transcription" | "music"
 ```
@@ -646,6 +651,13 @@ refuses `malformed` with `detail.field` `media`. A `kind: "media"` request
 without `media` is the stack's own use, as before. `MediaKind` and `use` are
 open on read: the owner refuses a value it doesn't know as `malformed`, and
 other readers keep it as an unknown value.
+
+**[pinned]** `output_facts` (from 0.1.28) goes only to an owner that lists
+`media-output-facts/v1`, because an older one refuses a member it doesn't know. They only
+choose the words of a card: no amount, limit or rule depends on them, and `output` stays
+required and counts where they are missing. A reader ignores a member it doesn't know and
+leaves out one that it can't read. A repeated request that differs only in `output_facts` is
+the same request, and the first ones stay on the card.
 
 **[pinned]** `max_cost_nanos`, when present, is at least `est_cost_nanos`.
 The owner checks every limit and sizes the hold with `max_cost_nanos` when it

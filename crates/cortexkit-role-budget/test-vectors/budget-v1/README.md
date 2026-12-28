@@ -16,6 +16,7 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `verdict-extension-request.json` | `budget.verdict` extending a hold under a new request id |
 | `verdict-extension-request-unpriced.json` | The same for a step whose price is unknown; needs `budget-unpriced-extend/v1` |
 | `verdict-media-request.json` | A video request with `media.use: "alfonso"`, an estimate and a maximum cost |
+| `verdict-media-request-output-facts.json` | The same request with `output_facts`, for an owner that lists `media-output-facts/v1` |
 | `verdict-stack-media-request.json` | A stack speech request that ordinary limits still cover |
 | `verdict-allow-with-hold.json` | Permission with a hold id and expiry |
 | `verdict-allow.json` | Permission with no recorded hold and no `limits` word |

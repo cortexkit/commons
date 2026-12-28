@@ -133,9 +133,69 @@ pub struct MediaSpend {
     pub provider: String,
     pub model: String,
     pub output: String,
+    /// Sent only to an owner that lists [`crate::MEDIA_OUTPUT_FACTS_CAPABILITY`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_facts: Option<OutputFacts>,
+}
+
+/// What `output` says, as numbers, so that a card can say it in the person's
+/// language. They only choose words: a fact that can't be read is left out, and
+/// never makes a request malformed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[non_exhaustive]
+pub struct OutputFacts {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub characters: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<u64>,
+    /// A MIME type, such as `video/mp4`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for OutputFacts {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let facts = serde_json::Value::deserialize(deserializer)?;
+        let number = |name: &str| facts[name].as_u64().filter(|n| *n <= crate::MAX_NANOS);
+        Ok(Self {
+            count: number("count"),
+            duration_ms: number("duration_ms"),
+            characters: number("characters"),
+            width: number("width"),
+            height: number("height"),
+            format: facts["format"]
+                .as_str()
+                .filter(|text| is_mime(text))
+                .map(str::to_owned),
+        })
+    }
+}
+
+fn is_mime(text: &str) -> bool {
+    let part = |part: &str| {
+        !part.is_empty()
+            && part
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || b"!#$&^_.+-".contains(&byte))
+    };
+    text.len() <= 100
+        && text
+            .split_once('/')
+            .is_some_and(|(kind, sub)| part(kind) && part(sub))
 }
 
 impl MediaSpend {
+    pub fn with_output_facts(mut self, facts: OutputFacts) -> Self {
+        self.output_facts = Some(facts);
+        self
+    }
+
     pub fn new(
         kind: MediaKind,
         media_use: MediaUse,
@@ -149,6 +209,7 @@ impl MediaSpend {
             provider: provider.into(),
             model: model.into(),
             output: output.into(),
+            output_facts: None,
         }
     }
 }

@@ -10,6 +10,7 @@ mod request;
 
 pub use media::{
     Covers, EstCovers, MediaKind, MediaPeriod, MediaRule, MediaScope, MediaSpend, MediaUse, Mode,
+    OutputFacts,
 };
 pub use outage::{
     spend_check_action, spending_unsettled_action, spending_unsettled_deadline_ms,
@@ -33,6 +34,8 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 pub const CONTRACT: &str = "budget/v1";
 /// Listed by owners that evaluate the media facts and rules in `budget/v1`.
 pub const BUDGET_MEDIA_CAPABILITY: &str = "budget-media/v1";
+/// Listed by owners that read [`MediaSpend::output_facts`].
+pub const MEDIA_OUTPUT_FACTS_CAPABILITY: &str = "media-output-facts/v1";
 /// Listed by owners that serve `budget.withdraw`; a spender holds single
 /// requests on a card only while the owner lists it.
 pub const BUDGET_CARD_WAIT_CAPABILITY: &str = "budget-card-wait/v1";
