@@ -35,6 +35,7 @@ FINGERPRINT = "A" * 40
 FOLDERS = ("DocumentsFolder", "DesktopFolder", "DownloadsFolder", "FileProviderDomain")
 VOLUMES = ("RemovableVolumes", "NetworkVolumes")
 ON_MAC = sys.platform == "darwin"
+INTEL = 0x01000007
 
 
 def mach_o(command=0x32, platform=1, minos=(13, 4, 0), cpu=0x0100000C, kind=2):
@@ -316,15 +317,16 @@ class AppTests(Case):
             (mach_o(minos=(15, 0, 0)), "15.0"),
             (mach_o(minos=(15, 4, 1)), "15.4.1"),
             (mach_o(command=0x24, minos=(26, 0, 0)), "26.0"),
+            (mach_o(cpu=INTEL, minos=(15, 4, 1)), "15.4.1"),
         ]:
             with self.subTest(expected=expected):
                 self.program.write_bytes(content)
                 self.assertEqual(module_app.minimum_macos(self.program), expected)
         for name, content in {
-            "x86": mach_o(cpu=0x01000007), "library": mach_o(kind=6), "for iPhones": mach_o(platform=2),
+            "32-bit": mach_o(cpu=7), "both": b"\xca\xfe\xba\xbe" + mach_o(), "library": mach_o(kind=6), "for iPhones": mach_o(platform=2),
             "cut": mach_o()[:50], "empty": b"", "script": b"#!/bin/sh\necho a program needs more than this\n",
         }.items():
-            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "isn't an arm64 macOS program"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "isn't a macOS program for one processor"):
                 self.program.write_bytes(content)
                 module_app.minimum_macos(self.program)
 
@@ -562,6 +564,28 @@ class SigningTests(Case):
         self.zip.write_bytes(archive.read_bytes())
         self.step(*self.check("--team-id", TEAM))
 
+    def test_the_zip_is_named_after_the_programs_processor(self):
+        self.program.write_bytes(mach_o(cpu=INTEL))
+        self.step(*self.build())
+        intel = f"{PROGRAM}-darwin-x64.zip"
+        self.assertEqual({path.name for path in self.out.iterdir()}, {APP, intel, f"{intel}.sha256"})
+        content = (self.out / intel).read_bytes()
+        checked = ("--team-id", TEAM, "--notarized", "false")
+        for name, reason in [
+            (intel, None),
+            (ARCHIVE, f"{ARCHIVE} holds a program for x64"),
+            # A name of somebody's own says nothing about the processor.
+            ("downloaded.zip", None),
+        ]:
+            with self.subTest(name=name):
+                self.zip = self.root / "finished" / name
+                self.zip.write_bytes(content)
+                if reason:
+                    self.refused(reason, *self.check(*checked))
+                    self.refused(reason, *self.check("--contents-only"))
+                else:
+                    self.step(*self.check(*checked))
+
     def test_a_refused_notarization_leaves_nothing(self):
         self.mac.notary = "Invalid"
         self.failed("Apple didn't accept the app (Invalid): the program isn't signed", *self.credentials)
@@ -656,7 +680,7 @@ class SigningTests(Case):
         self.notices.write_text("\n")
         self.failed("is empty")
         self.program.write_bytes(b"#!/bin/sh\n")
-        self.failed("isn't an arm64 macOS program")
+        self.failed("isn't a macOS program for one processor")
         self.program = self.root / "ck-other"
         self.failed("program is ck-fusiform, not ck-other")
 

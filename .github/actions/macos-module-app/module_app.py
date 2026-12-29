@@ -131,23 +131,32 @@ def find_module(module_id):
 # CortexKit supports no older macOS. Compilers often write an older one into a
 # program than it was ever tried on.
 OLDEST_SUPPORTED = (15, 0)
+# The processors that CortexKit has packages for: how a program's file names them, and
+# how the names of our ZIPs do.
+PROCESSORS = {0x0100000C: "arm64", 0x01000007: "x64"}
 
 
 def minimum_macos(program):
     """The oldest macOS for the app: the one that the program names, or CortexKit's own limit."""
-    needs = max(minos(program), OLDEST_SUPPORTED)
+    _, named = read_program(program)
+    needs = max(named, OLDEST_SUPPORTED)
     major, minor, *patch = needs
     return f"{major}.{minor}" + (f".{patch[0]}" if patch and patch[0] else "")
 
 
-def minos(program):
-    """The oldest macOS that the program says it runs on, as numbers."""
+def processor(program):
+    """The program's processor, as in the name of its ZIP."""
+    return read_program(program)[0]
+
+
+def read_program(program):
+    """The program's processor, and the oldest macOS that it says it runs on, as numbers."""
     with open(program, "rb") as file:
         header = file.read(32)
         if len(header) == 32:
             magic, cpu, _, kind, count, size = struct.unpack("<6I", header[:24])
-            # 64-bit Mach-O, arm64, executable.
-            if (magic, cpu, kind) == (0xFEEDFACF, 0x0100000C, 2):
+            # 64-bit Mach-O for one processor, executable.
+            if (magic, kind) == (0xFEEDFACF, 2) and cpu in PROCESSORS:
                 commands = file.read(size)
                 offset = 0
                 for _ in range(count):
@@ -157,11 +166,12 @@ def minos(program):
                     # LC_BUILD_VERSION for macOS, or the older LC_VERSION_MIN_MACOSX.
                     version = second if (command, first) == (0x32, 1) else first if command == 0x24 else None
                     if version is not None:
-                        return version >> 16, version >> 8 & 0xFF, version & 0xFF
+                        return PROCESSORS[cpu], (version >> 16, version >> 8 & 0xFF, version & 0xFF)
                     if length < 8:
                         break
                     offset += length
-    raise ValueError(f"{Path(program).name} isn't an arm64 macOS program that names its oldest macOS")
+    raise ValueError(f"{Path(program).name} isn't a macOS program for one processor, Apple silicon or Intel, "
+                     "that names its oldest macOS")
 
 
 def info_plist(module, version, minimum):
@@ -404,6 +414,10 @@ def check_archive(module, archive, signer, entitlements, *, notarized, version=N
     with tempfile.TemporaryDirectory(prefix="module-app-", dir="/tmp" if sys.platform == "darwin" else None) as scratch:
         app = unpack(module, archive, Path(scratch))
         found = check_contents(module, app, version, notices)
+        built_for = processor(app / "Contents" / "MacOS" / module.program)
+        named = re.search(rf"-darwin-({'|'.join(PROCESSORS.values())})\.zip$", archive.name)
+        if named and named[1] != built_for:
+            raise ValueError(f"{archive.name} holds a program for {built_for}")
         if signer:
             check_signature(module, app, signer, entitlements)
             if notarized:
@@ -514,7 +528,7 @@ def build(args):
             raise ValueError("Apple notarizes only an app that is signed with a Developer ID")
         with open(args.api_key_path, "rb"):
             pass
-    archive_name = f"{asset}-darwin-arm64.zip"
+    archive_name = f"{asset}-darwin-{processor(args.program)}.zip"
     for name in (module.app, archive_name, f"{archive_name}.sha256"):
         refuse_existing(args.output / name)
     need_mac()
