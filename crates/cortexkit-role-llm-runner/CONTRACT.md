@@ -10196,7 +10196,7 @@ group the runner notices it at the end of the turn, tells the model once, and le
   `host_code: "answer_check"`), the run's id, and no sender. Readers don't show it as the person's or the model's words. It keeps its place and its bytes in
   every later request, as every stored message does.
 - [pinned] **It is one run.** Between the model's end and the extra step there is no `run_finished`, no `idle_start` delivery, no change of `run.status` to an
-  ended state, and no start of a queued run. `step_started` and `step_finished` are sent as for every step. The last assistant row of the run stays what `run.result`
+  ended state, and no start of a queued run. A runner that declares `step_events` reports the extra step like every other. The last assistant row of the run stays what `run.result`
   answers with, so after a reminder it's the reply to the reminder, also when that is only the closing word (§9.27).
 - [pinned] **After it the run goes on as usual.** Its calls run, further steps follow, and the model's next end is the run's end, whether or not
   the tool was called.
