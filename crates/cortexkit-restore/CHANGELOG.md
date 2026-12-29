@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.16
+
+- Contract: the rule on removed rights is about rights that another module holds or was told about. A permission that only the module itself holds comes back at an undo. Text only.
+
 ## 0.1.15
 
 - Contract: a removed right stays removed. A place refuses while its removal still waits for another module; an undo keeps the right removed, sends an unconfirmed removal again and asks for no new right before that. Text only.

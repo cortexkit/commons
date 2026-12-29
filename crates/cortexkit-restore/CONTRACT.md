@@ -165,6 +165,7 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
   too, and that it's kept for 30 days. So no program refuses an undo because of newer data, and there's no flag for it. A program needs nothing
   from the new files, which the module may have converted. It opens them only to carry over what must never be lost, such as usage records.
 - **A removed right stays removed.** A module may still have to tell another one that a right is gone, for example that the vault takes back a key's grant.
+  This is about rights that another module holds or was told about. A permission that only this module holds comes back with the older store: that is what the person takes back, and `ck` says so before their yes.
   - At a place it refuses with `undelivered` as long as such a removal waits: nothing has changed yet, and the person can start the other module first.
   - At an undo it doesn't refuse, because the person may be taking the run back exactly because the other module doesn't work. It writes into the store that
     comes back, in the same step, every removal since the place: the right counts as removed in this module, whatever the older store says, until the person gives it anew.
