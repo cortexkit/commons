@@ -519,6 +519,7 @@ format stays between the catalog and the runner.
 | `billing_owner` | A side chat that is billed to its Fonso keeps that owner for good; a run or a send under another one ends. Adds no operation | §9.40 |
 | `decision_accounts_only` | A run with `route_decision_id` pays only with an account that routing granted under that decision. Adds no operation | §9.3.3 |
 | `other_key_at_limit` | A step that one key's own spending limit refuses goes on with another key of the same provider, without a card. Adds no operation; needs routing's `account_for_other_key` at run time | §9.41 |
+| `card_withdrawal` | A question about spending that an ended run leaves open is withdrawn, also after a restart. Adds no operation | §6.2 |
 | `send_status` | `session.send_status` | §9.8 |
 | `call_input_receipt` | `session.call_input_receipt` | §9.30 |
 | `send_promote` | `session.promote`; only where `steer` is declared | §9.24 |
@@ -3264,6 +3265,20 @@ run.
 - [pinned] A paused run is cancellable: `run.cancel` MUST accept its
   cancellation with `ack`. It is already at a boundary, so `step_boundary`
   ends it `cancelled` with no further step, just like `now`.
+- [pinned] **A card that the ended run leaves open.** `ack` and the terminal state say
+  only that the run is over; they never say that its question about spending is gone from the person's
+  devices, and `run.cancel` doesn't wait for that. The session's owner may start the next run at
+  once, also on another model; for a moment the person may then see both cards. A yes to the old one
+  starts no step of the ended run and never pays for another, because it stands for that one `request_id`.
+- [pinned] `card_withdrawal` is an opt-in describe group (added in 0.10.114). Without it a card may stay
+  open until somebody answers it or it expires. A runner that declares it writes down before the terminal event that
+  the card is still to be withdrawn, and does it afterwards, repeating it over restarts until it has a
+  readable answer: `budget.withdraw` for a question that it asked itself, `route.account_release` for one
+  that routing asked for it. A `budget.release` alone isn't enough, because a first question has no hold
+  yet. `withdrawn: false` is a readable answer, also when a yes came first: the yes places no hold by
+  itself, and the runner asks no new `budget.verdict` for the ended run, because that could file a second
+  card. If a verdict was under way at the end and comes back with a hold, the runner gives it back with
+  `budget.release`. The same holds for every other end of a paused run, such as `delivery: "interrupt"` or the end of the session.
 - [pinned] While a `step_boundary` cancellation waits, a second
   `step_boundary` is idempotent and answers `ack`; a second cancellation
   with `now` escalates to immediate cancellation and answers `ack`.
@@ -10221,7 +10236,10 @@ own limit", which also says what a key's own limit and a wider one are). It paus
   caller, then the `send_id`, then the plan. So its exact repeat gets its receipt, also when the
   session has taken another plan since. A repeat whose plan names another model is refused
   `send_id_reuse`, with `detail.field` `"plan.model"` (or `"plan"`, or a path in the model). Another
-  difference between the two plans, such as other tools, stays `plan_drift`.
+  difference between the two plans, such as other tools, is refused `plan_drift`, or `send_id_reuse`
+  with `detail.field: "plan"` by a runner that compares the whole plan with the one its receipt names.
+  Both are final for the caller, and neither writes anything. (From 0.10.114; the second answer is what
+  the order above gives, the first is what runners do that compare the plan with the session's.)
 - [pinned] A runner declaring `plans` fetches the plan's items itself, with
   the composition, under one deadline, and admits the session only when every
   required item arrived, the staleness check passed and no tool names

@@ -56,6 +56,7 @@ struct State {
     account_refusal: Option<String>,
     pool_reset_refusal: Option<Value>,
     pool_reset_hold: Option<Value>,
+    withdrawal_card_limit: Option<Value>,
     placement_check: Option<PlacementCheck>,
     placement_final_replies: usize,
 }
@@ -137,6 +138,10 @@ impl RecordingRoutingPeer {
         self.state.lock().unwrap().pool_reset_hold = Some(hold);
     }
 
+    pub(crate) fn set_withdrawal_card_limit(&self, limit: Value) {
+        self.state.lock().unwrap().withdrawal_card_limit = Some(limit);
+    }
+
     /// Record a real request and return its JSON RESPONSE body (`{result: ...}`).
     /// `runner` comes from the authenticated route, never a body member.
     /// Supports `route.account_for` admit/renew and `route.account_observe`.
@@ -172,6 +177,11 @@ impl RecordingRoutingPeer {
             consumer_capabilities: consumer_capabilities.map(<[String]>::to_vec),
         });
         match method {
+            "role.describe" if state.withdrawal_card_limit.is_some() => Ok(json!({"result": {
+                "role":"routing", "version":1, "consumers":[], "requirement_fields":[],
+                "detail_supported":true, "capabilities":["account_release", "account_for_card"],
+                "ops":["role.describe","route.select","route.report","route.account_for","route.account_observe","route.account_release"]
+            }})),
             "role.describe" if state.pool_reset_hold.is_some() => Ok(json!({"result": {
                 "role":"routing", "version":1, "consumers":[], "requirement_fields":[],
                 "detail_supported":false, "capabilities":["account_continue"],
@@ -179,6 +189,12 @@ impl RecordingRoutingPeer {
             }})),
             "route.account_for" => {
                 self.account_for(&mut state, runner, consumer_capabilities, body)
+            }
+            "route.account_release" if state.withdrawal_card_limit.is_some() => {
+                let admission_id = required_string(&body, "admission_id")?;
+                Ok(json!({"result":{"release":{
+                    "admission_id":admission_id, "state":null, "released":true, "lease_ended":false
+                }}}))
             }
             "route.account_observe" => {
                 let event = required_string(&body, "event_id")?;
@@ -249,6 +265,15 @@ impl RecordingRoutingPeer {
         }
         if let Some(code) = &state.account_refusal {
             return Ok(json!({"error":{"code":code,"message":"scripted routing refusal"}}));
+        }
+        if let Some(limit) = &state.withdrawal_card_limit {
+            let mut detail = json!({"limit":limit});
+            if body["card"] != "never" {
+                detail["card_id"] = json!("routed-open-card");
+            }
+            return Ok(json!({"error":{
+                "code":"spend_limit_reached", "message":"scripted spending limit", "detail":detail
+            }}));
         }
         if let Some(detail) = &state.pool_reset_refusal {
             return Ok(

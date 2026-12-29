@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11
+
+- **For speech engines:** with a phrase limit, an engine keeps fewer names than its limit when its prompt has no room for all of them, and reports it in `bias_applied`. It no longer has to fail the recording. Text only.
+
 ## 0.3.10
 
 - **For media providers:** use the transient `spending_unsettled` refusal or failure with retry advice when earlier spending could not be checked in time.

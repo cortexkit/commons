@@ -340,7 +340,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   ranked by array order, weight 0–1 a hint. Keep the longest leading run whose
   total cost fits the limit; an over-limit first term drops all terms. Then keep
   prompt whole if it fits the remainder. Phrase costs are one per term and
-  prompt is never forwarded. Whenever bias was accepted report bias_applied
+  prompt is never forwarded. An engine with a phrase limit may keep fewer
+  terms than its `max` when its own prompt can't hold them; the kept terms are
+  still the longest leading run that fits, and it transcribes with them
+  instead of failing. Whenever bias was accepted report bias_applied
   `{terms_used, terms_dropped, prompt_used}` even if nothing survives.
   trim_bias(term_costs, prompt_cost, max) implements this first pass.
 - [pinned] `media.bias.token_recount`: Token costs use the engine's tokenizer.

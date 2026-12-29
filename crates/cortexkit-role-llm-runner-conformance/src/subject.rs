@@ -114,6 +114,8 @@ pub enum Capability {
     RunStatus,
     /// Cancel active or paused runs under the session owner's scope.
     RunCancel,
+    /// Withdraws open spending cards after their runs end (runner contract §6.2).
+    CardWithdrawal,
     /// Withdraw a submission before it starts.
     Retract,
     /// The `dispatch_attribution` group: per-call fields on a page.
@@ -385,6 +387,7 @@ impl Capability {
         Self::RunOps,
         Self::RunStatus,
         Self::RunCancel,
+        Self::CardWithdrawal,
         Self::Retract,
         Self::DispatchAttribution,
         Self::Streaming,
@@ -505,6 +508,7 @@ impl Capability {
             Self::RunOps => groups::RUN_OPS,
             Self::RunStatus => groups::RUN_STATUS,
             Self::RunCancel => groups::RUN_CANCEL,
+            Self::CardWithdrawal => groups::CARD_WITHDRAWAL,
             Self::Retract => groups::RETRACT,
             Self::DispatchAttribution => groups::DISPATCH_ATTRIBUTION,
             Self::Streaming => groups::STREAMING,
@@ -2246,6 +2250,22 @@ pub trait LlmRunnerSubject: Harness {
         _session: &str,
         _point: SpendLimitPoint,
         _limit: &Value,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Install the scripted `budget/v1` owner for this session, before its
+    /// first send. Advertise `budget-card-wait/v1` and `budget-unpriced/v1`,
+    /// direct actual runner-owned spending requests to the peer, and forward
+    /// its raw replies unchanged. Keep it installed across a runner restart.
+    /// The peer may hold an individual response while other requests proceed;
+    /// keep the runner's ordinary approval rechecks enabled. Do not synthesize
+    /// management replies or place a hold outside the peer.
+    /// `false` (the default) means the fixture is unavailable.
+    async fn install_card_withdrawal_budget_peer(
+        &self,
+        _session: &str,
+        _peer: crate::CardWithdrawalBudgetPeer,
     ) -> Result<bool, HarnessError> {
         Ok(false)
     }

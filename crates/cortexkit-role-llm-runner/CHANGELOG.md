@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.114
+
+- New describe group `card_withdrawal` (`capabilities::CARD_WITHDRAWAL`, section 6.2): a runner that declares it withdraws the question about spending that a cancelled run leaves open, and goes on trying after a restart. Without it the card may stay until it's answered or expires. For every runner, a cancel doesn't wait for the card.
+- Contract: under one `send_id`, another difference between two plans than the model may be refused `plan_drift` or `send_id_reuse` with `plan` (section 10.1).
+
 ## 0.10.113
 
 - Contract: a message that goes to the present chat after `unknown_send` may carry an ID that the caller derives the same way every time (section 9.8). The exact repeat of the send that made a session gets its receipt also after a refresh of the plan (section 10.1). No change to the types.

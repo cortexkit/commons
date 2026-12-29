@@ -194,6 +194,15 @@ where
                     crate::mid_run_model::restart(subject, work_dir, &declared, &mint).await
                 } else if spec.name == "session_hold_restart" {
                     crate::session_hold::restart(subject, work_dir, &declared, &mint).await
+                } else if spec.name == crate::card_withdrawal::RESTART {
+                    crate::card_withdrawal::restart(
+                        subject,
+                        &mut driver,
+                        work_dir,
+                        &declared,
+                        &mint,
+                    )
+                    .await
                 } else if spec.name == "pool_reset_survives_restart" {
                     crate::pool_reset::restart(subject, work_dir, &mint).await
                 } else if spec.name == "input_token_cap_restart_between_episodes" {
@@ -735,6 +744,7 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("spend_check_wait_")
             || spec.name.starts_with("spending_unsettled_")
             || spec.name.starts_with("spending_key_")
+            || spec.name.starts_with("card_withdrawal_")
             || spec.name.starts_with("follows_folder_")
             || spec.name.starts_with("billing_owner_")
             || spec.name.starts_with("reply_method_")

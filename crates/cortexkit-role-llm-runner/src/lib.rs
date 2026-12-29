@@ -406,6 +406,9 @@ pub mod capabilities {
     pub const OTHER_KEY_AT_LIMIT: &str = "other_key_at_limit";
     /// Work under a caller's decision uses only an account granted for that run.
     pub const DECISION_ACCOUNTS_ONLY: &str = "decision_accounts_only";
+    /// A question about spending that an ended run leaves open is withdrawn after
+    /// the run's end, also over a restart (CONTRACT §6.2). No op of its own.
+    pub const CARD_WITHDRAWAL: &str = "card_withdrawal";
     /// Structured causes beside the runner's existing codes and states.
     pub const CAUSES: &str = "causes";
     /// Opaque session storage/backup/cost labels with listed backup classes.
@@ -769,6 +772,7 @@ pub mod capabilities {
         (CLIENT_MESSAGE_ID, &[ops::SESSION_SEND]),
         (ON_SPEND_LIMIT, &[ops::SESSION_SEND]),
         (OTHER_KEY_AT_LIMIT, &[]),
+        (CARD_WITHDRAWAL, &[]),
         (DECISION_ACCOUNTS_ONLY, &[]),
         (CAUSES, &[ops::SESSION_SEND, ops::SESSION_HEAD]),
         (SESSION_CLASS, &[ops::SESSION_SEND]),
