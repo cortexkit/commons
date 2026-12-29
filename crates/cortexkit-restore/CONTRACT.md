@@ -164,6 +164,16 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
   if `taken-back/` is already there, that part of this undo is done. `ck` says before the person's yes that what was done here since is taken back,
   too, and that it's kept for 30 days. So no program refuses an undo because of newer data, and there's no flag for it. A program needs nothing
   from the new files, which the module may have converted. It opens them only to carry over what must never be lost, such as usage records.
+- **A removed right stays removed.** A module may still have to tell another one that a right is gone, for example that the vault takes back a key's grant.
+  - At a place it refuses with `undelivered` as long as such a removal waits: nothing has changed yet, and the person can start the other module first.
+  - At an undo it doesn't refuse, because the person may be taking the run back exactly because the other module doesn't work. It writes into the store that
+    comes back, in the same step, every removal since the place: the right counts as removed in this module, whatever the older store says, until the person gives it anew.
+  - Those that still wait, and those of which nobody knows whether they arrived, are sent again. A removal may name more than one right, such as everything that one installation was
+    given. So the module asks for no new right of that kind before the old removal is confirmed; then a late one can't take a newer right away. An id that a removal names is never used
+    for something else (see "No old id for something new").
+  - A confirmed one is sent again only if the other module's undo brought back an older state in which the right still stands. The Credential Vault stays as it is in a restore, so
+    nothing confirmed is sent to it again.
+  - If the leaving store can't be read, the rule for that below holds.
 - **What was sent once isn't sent again after a swap.** A place and an undo both exchange a store for one that is older in part, and the
   modules around it may still repeat a request that the other store had accepted (a runner's `send_id`, for example). So whoever makes the exchange, the stopped
   program or the module at its next registered start, first reads the store that leaves. A module knows its keyed requests again in one of three ways:

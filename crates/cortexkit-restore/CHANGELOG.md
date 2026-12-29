@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.15
+
+- Contract: a removed right stays removed. A place refuses while its removal still waits for another module; an undo keeps the right removed, sends an unconfirmed removal again and asks for no new right before that. Text only.
+
 ## 0.1.14
 
 - Contract: after an undo, a task counts as due when one of its regular times lies between the restore and the undo, also when its saved due time is older. It moves to its next regular time after the undo. No change to the types.
