@@ -3,6 +3,7 @@
 ## 0.19.122
 
 - `card_withdrawal_next_run` also takes the second model from the owner's plan (`session.refresh` with the first model of `head_selection_models`), for runners whose host can't switch the model itself.
+- `card_withdrawal_routing` also runs for a runner that asks routing for its accounts but doesn't declare `routed_accounts`: it needs only an adapter with a scripted routing peer (`routing_peer_error_replies`). The method is then `api_key`.
 
 ## 0.19.121
 

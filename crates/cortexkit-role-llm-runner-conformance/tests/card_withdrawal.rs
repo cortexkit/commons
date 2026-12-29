@@ -287,8 +287,7 @@ impl RunnerRoute for Route {
                 )
                 .with_capabilities(groups)
                 .with_session_capabilities_from(groups::source::ADMISSION)
-                .with_max_bytes(200, 200)
-                .with_routed_accounts(vec!["api_key".into()]))
+                .with_max_bytes(200, 200))
             }
             ops::SESSION_SEND => self.send(params).await,
             ops::RUN_CANCEL => {

@@ -322,16 +322,16 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         ));
     }
     if name == ROUTING {
-        let Some(method) = describe
-            .routed_accounts
-            .as_ref()
-            .and_then(|methods| methods.first())
-        else {
-            return Ok(unavailable("a routed spending admission"));
-        };
         if !case.subject.routing_peer_error_replies() {
             return Ok(unavailable("scripted routing ERROR replies"));
         }
+        // A runner can ask routing for its accounts without offering callers a sign-in
+        // method, so the adapter's peer decides, not `routed_accounts`.
+        let method = describe
+            .routed_accounts
+            .as_ref()
+            .and_then(|methods| methods.first())
+            .map_or("api_key", String::as_str);
         return routing(case, method).await;
     }
     if name == LATE_YES {
