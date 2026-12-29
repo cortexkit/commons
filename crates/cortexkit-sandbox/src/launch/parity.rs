@@ -145,6 +145,7 @@ fn sandbox_v2_seatbelt_profile_appends_exact_rules() {
         loopback_tcp_connect_allow: vec![4200],
         read_only_files: vec!["/fixture/data/public-marker".into()],
         deny_app_launch: true,
+        allow_ps: true,
         // Seatbelt keeps root as an owner, so the golden has no rule for this.
         user_owned_files: vec!["/fixture/data/root-owned".into()],
         // Seatbelt ignores these two, so the golden has no rule for them.
@@ -165,6 +166,20 @@ fn sandbox_v2_seatbelt_profile_appends_exact_rules() {
             legacy.strip_suffix("(deny network*)\n").unwrap(),
             include_str!("golden/seatbelt-v2-rules.golden")
         ),
+    );
+    // Nothing leaves the sandbox unless `allow_ps` says so, and then only this one program.
+    let without = SandboxOptionalRules {
+        allow_ps: false,
+        ..rules.clone()
+    };
+    assert!(!seatbelt::render(&profile, Some(&without), &[])
+        .unwrap()
+        .contains("no-sandbox"));
+    assert_eq!(
+        include_str!("golden/seatbelt-v2-rules.golden")
+            .matches("no-sandbox")
+            .count(),
+        1
     );
     assert_eq!(
         seatbelt::render(&profile, Some(&SandboxOptionalRules::default()), &[]).unwrap(),

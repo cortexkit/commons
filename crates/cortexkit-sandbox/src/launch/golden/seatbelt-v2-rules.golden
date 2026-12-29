@@ -4,6 +4,7 @@
 (deny network-outbound (remote tcp "localhost:4100"))
 (deny network*)
 (allow network-outbound (remote tcp "localhost:4200"))
+(allow process-exec (literal "/bin/ps") (with no-sandbox))
 (deny file-write-unlink (literal "/"))
 (deny file-write-unlink (literal "/fixture"))
 (deny file-write-unlink (literal "/fixture/data"))

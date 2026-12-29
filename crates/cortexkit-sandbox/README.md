@@ -197,6 +197,13 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
   through macOS and from sending Apple events. What macOS starts on request
   doesn't inherit the target's sandbox, so set it unless the target needs
   `open`.
+- `allow_ps` lets `/bin/ps` run without the sandbox on macOS. It's a setuid
+  program, and macOS starts none of those inside a sandbox, so scripts that look
+  for a process fail without it. `ps` starts nothing and writes only to its own
+  streams, but it shows the arguments of every process and the environment of
+  the user's own. A sandboxed program can read both without `ps`, too, so keep
+  secrets out of them. No other program gets this exception. Off by default;
+  Linux ignores it.
 - On Linux, `deny_app_launch` stops the target from asking the user's session
   services to start a program, which wouldn't inherit the sandbox either. It
   needs `linux_mounts` and working bubblewrap:
