@@ -180,6 +180,10 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
   others that left. The `sentence` of the answer says that it isn't known what was sent in the meantime, and a list that is kept notes that it's
   incomplete. What the module finds in no receipt and in no list it treats as new, as ever: after a restore and after its undo all work
   is at rest, so only a request that another module repeats by itself can be done twice. A place without that confirmation exchanges nothing.
+- **No old id for something new.** Ids that other modules store must never name a second thing, also not after a swap: a tool call's `call_key`, a run, a card,
+  a request to the Spending Tracker. A counter in the older store starts again at a number that the store which left has used since. So a module whose
+  ids come from a counter mints something unique at each exchange and puts it into every id that it makes from then on, or takes random ids. It never tries to go on
+  from the highest number, because a store that can't be read doesn't tell it.
 - **An undo may finish at the next start in the same way.** `--undo` then checks the open step (section 4), moves the old files out of the undo folder into a
   place of the module's own, writes a receipt that names the run and both stores, and answers `undone` with `pending_start` (section 4). What the module has now stays where it is until that start makes the exchange; before it, the module admits no work. The start goes by the receipt and doesn't ask for the run again, which may be
   over. Called again before that, `--undo` changes nothing and answers `undone`. As long as the exchange is open, `--here` refuses, so no other restore begins, and the

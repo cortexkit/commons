@@ -3,6 +3,7 @@
 ## 0.1.10
 
 - The contract allows the receipts of keyed requests to go along into the store that takes the place, instead of a list beside it.
+- The contract says that no id from before an exchange may name something new after it, for modules whose ids come from a counter.
 - A store that can't be read stops neither a place with a confirmed row `unreadable` nor an undo. 0.1.9 forbade both by mistake.
 
 ## 0.1.9
