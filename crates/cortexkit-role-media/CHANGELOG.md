@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.12
+
+- **For media providers:** a provider may admit fewer local callers to live transcription and stream audio, and refuses the others as `not_admitted`. Text only.
+
 ## 0.3.11
 
 - **For speech engines:** with a phrase limit, an engine keeps fewer names than its limit when its prompt has no room for all of them, and reports it in `bias_applied`. It no longer has to fail the recording. Text only.

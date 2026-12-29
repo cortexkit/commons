@@ -10,6 +10,8 @@ pub(super) struct Extras {
     pub speech_check: bool,
     pub packs: BTreeMap<(String, String), Value>,
     pub front_unavailable: BTreeMap<String, String>,
+    /// Streams reach this provider as `reserved:<caller>`.
+    pub reserved_stream_callers: bool,
     pub openai_live_model: Option<String>,
     pub openai_live_companion_model: Option<&'static str>,
     vendor_calls: BTreeMap<(String, String), VendorCall>,
@@ -396,6 +398,11 @@ impl State {
                 next: u64::MAX,
             });
         }
+        let p = if stream && self.extra.reserved_stream_callers {
+            &format!("reserved:{p}")
+        } else {
+            p
+        };
         let key = if stream {
             format!(
                 "stream:{}",

@@ -651,7 +651,10 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   frames for a fifth id answer stream_closed immediately.
 - [pinned] `media.stream.local`: media.stream_transcribe and media.stream_audio
   are mutate management operations, callable only on the computer by local
-  callers.
+  callers. A provider may admit fewer of them, for example only the desktop app
+  and registered modules. It refuses every other caller as `not_admitted` before
+  it opens a stream, asks for an account or files a budget question. Repeating
+  the call from the same caller doesn't help.
 - [pinned] `media.stream.events`: Partials `{type: "partial", segment, text}`
   replace earlier partials for the segment; finals `{type: "final", segment,
   text, words}` append once in order, segment begins zero and advances by one.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.12
+
+- `MediaSubject::stream_principal` lets an adapter name the principals behind the kit's two stream callers, for a provider that admits only some callers to streams. Adapters without it keep `alice` and `bob`.
+- Media contract 0.3.12.
+
 ## 0.3.11
 
 - Media contract 0.3.11.

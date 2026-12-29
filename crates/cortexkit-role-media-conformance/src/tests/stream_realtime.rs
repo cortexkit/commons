@@ -57,6 +57,18 @@ async fn media_kit_stream_realtime_stream_audio_invalid_data_closes_stream() {
 }
 
 #[tokio::test]
+async fn stream_keys_use_the_principals_that_the_adapter_names() {
+    let case = "stream_realtime_admission_lifecycle";
+    let subject = |named| Fake::new(None, true, true).with_reserved_stream_callers(named);
+    assert_eq!(run_case(&subject(true), case).await, Outcome::Passed);
+    let unnamed = run_case(&subject(false), case).await;
+    assert!(
+        matches!(unnamed, Outcome::Failed(ref reason) if reason.contains("not scoped by principal")),
+        "{unnamed:?}"
+    );
+}
+
+#[tokio::test]
 async fn media_kit_stream_realtime_speech_check_capability() {
     let case = "stream_empty_result_needs_speech_check";
     assert_eq!(
