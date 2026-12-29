@@ -141,7 +141,7 @@ jobs:
           test -d "$APP"
           test "$ARCHIVE" = macos-app/ck-fusiform-darwin-${{ matrix.processor }}.zip
           test "$CHECKSUM" = "$ARCHIVE.sha256"
-          (cd macos-app && shasum -a 256 -c ck-fusiform-darwin-arm64.zip.sha256)
+          (cd macos-app && shasum -a 256 -c "ck-fusiform-darwin-${{ matrix.processor }}.zip.sha256")
           test "$NOTARIZED" = false
 
   # Cross-platform matrix is deliberate: cortexkit-paths carries cfg(windows)
