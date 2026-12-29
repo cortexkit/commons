@@ -35,8 +35,11 @@ pub struct CarrierBook {
     fleet_id: Option<String>,
     /// The last known membership of that fleet. The guard's state remembers it over a restart.
     membership: Option<String>,
-    /// The id of the last question for everything again. Gone when the fleet changes and when
-    /// the watch ends, because an answer to it could then lack a removal.
+    hold: Option<String>,
+    /// Once the carrier has told us the fleet, losing the watch does not pause permissions again.
+    read_first_book: bool,
+    /// The id of the last question for everything again. Gone when a new pause may be needed,
+    /// because an answer to it could then lack a removal.
     question: Option<String>,
     /// `None` before the first message, after an unreadable one, and once the watch has ended.
     keys: Option<Keys>,
@@ -59,9 +62,7 @@ impl CarrierBook {
     pub fn new(last_fleet: Option<String>) -> Self {
         Self {
             fleet_id: last_fleet.filter(|id| !id.is_empty()),
-            membership: None,
-            question: None,
-            keys: None,
+            ..Self::default()
         }
     }
 
@@ -71,7 +72,7 @@ impl CarrierBook {
     /// When something [changed](Taken::changed), call [`crate::Guard::recheck`] at once.
     ///
     /// After an error the keys are gone until the next message that can be read. The last known
-    /// fleet stays.
+    /// fleet and hold stay.
     pub fn take(&mut self, message: &[u8]) -> Result<Taken, BookError> {
         // Taken out first, so that no error leaves the old keys in place.
         let old_keys = self.keys.take();
@@ -96,21 +97,35 @@ impl CarrierBook {
                 })
             }
         };
+        let names_fleet = book.contains_key("fleet_id");
+        let hold = match book.get("hold") {
+            None | Some(Value::Null) if !names_fleet => self.hold.clone(),
+            None | Some(Value::Null) => None,
+            Some(Value::String(id)) if (1..=64).contains(&id.len()) => Some(id.clone()),
+            Some(_) => return Err(BookError::MemberInvalid { member: "hold" }),
+        };
         let (keys, unread) = Keys::read(&book)?;
 
         let taken = Taken {
             fleet_changed: fleet_id != self.fleet_id,
             membership_changed: membership != self.membership,
+            hold_changed: hold != self.hold,
+            first_book: names_fleet && !self.read_first_book,
             keys_changed: old_keys.as_ref() != Some(&keys),
             unread,
         };
         // The first membership that is heard of ends nothing.
-        if taken.fleet_changed || (taken.membership_changed && self.membership.is_some()) {
+        if taken.fleet_changed
+            || taken.hold_changed
+            || (taken.membership_changed && self.membership.is_some())
+        {
             self.question = None;
         }
         self.fleet_id = fleet_id;
         self.membership = membership;
+        self.hold = hold;
         self.keys = Some(keys);
+        self.read_first_book |= names_fleet;
         Ok(taken)
     }
 
@@ -125,13 +140,16 @@ impl CarrierBook {
     }
 
     /// The `request` to send with `callosum.fleet_resync` when [`crate::Guard::paused`] says
-    /// that a catch-up is needed. `None` when this computer belongs to no fleet.
+    /// that a catch-up is needed, or to acknowledge a hold. `None` if there's neither a fleet
+    /// nor a hold.
     ///
     /// It's the same one when the module has to ask again, so a late answer to the first time
-    /// still counts. It's another one after a change of fleet, after [`Self::lost`] and after a
-    /// start of the module.
+    /// still counts. It's another one after a change of fleet, known membership or hold, after
+    /// [`Self::lost`] and after a start of the module.
     pub fn question(&mut self, random: &mut dyn FnMut(&mut [u8])) -> Option<&str> {
-        self.fleet_id.as_ref()?;
+        if self.fleet_id.is_none() && self.hold.is_none() {
+            return None;
+        }
         let id = self
             .question
             .get_or_insert_with(|| crate::prepare::random_id(random));
@@ -139,13 +157,14 @@ impl CarrierBook {
     }
 
     /// Whether a `fleet.records_caught_up` with this `request` answers [`Self::question`]. Pass
-    /// it on to [`crate::Guard::records_caught_up`] only then.
+    /// it on to [`crate::Guard::records_caught_up`] only then. A message never answers the
+    /// question while a hold stands.
     ///
     /// A message without a `request` answers nobody's question. A carrier that doesn't provide
     /// `fleet-resync-request/v1` never sends one, so this can't tell anything about it.
     #[must_use]
     pub fn answered(&self, request: Option<&str>) -> bool {
-        self.question.is_some() && self.question.as_deref() == request
+        self.hold.is_none() && self.question.is_some() && self.question.as_deref() == request
     }
 
     /// The last known fleet of this computer, or `None` when it belongs to none. Store it with
@@ -153,6 +172,20 @@ impl CarrierBook {
     #[must_use]
     pub fn fleet_id(&self) -> Option<&str> {
         self.fleet_id.as_deref()
+    }
+
+    /// The last known hold, if there is one. It stays after [`Self::lost`] and when a book
+    /// says neither which fleet this computer belongs to nor which hold stands.
+    #[must_use]
+    pub fn hold(&self) -> Option<&str> {
+        self.hold.as_deref()
+    }
+
+    /// Whether this run still needs a readable book that answers which fleet this computer
+    /// belongs to, or that it belongs to none, before permissions can count.
+    #[must_use]
+    pub fn awaits_first_book(&self) -> bool {
+        !self.read_first_book
     }
 
     /// The surroundings of the next step. `machine_id` is this computer: 32 lowercase hex
@@ -170,6 +203,8 @@ impl CarrierBook {
         let keys = usable.then_some(self as &dyn KeyBook);
         Env {
             membership: self.membership.as_deref(),
+            hold: self.hold(),
+            awaits_first_book: self.awaits_first_book(),
             ..Env::new(self.fleet_id(), machine_id, keys, now_ms)
         }
     }
@@ -207,18 +242,25 @@ pub struct Taken {
     /// back, or the carrier has named the membership for the first time since the module's start.
     /// [`crate::Guard::recheck`] tells the two apart. There's nothing to store.
     pub membership_changed: bool,
+    /// The hold came, ended or changed to another one. Recheck before acknowledging a hold.
+    pub hold_changed: bool,
     /// The keys differ from those before the message, or there were none before it.
     pub keys_changed: bool,
     /// The rows that were left out, in the order of the message. Say in the module's health that
     /// these devices or computers can't be checked and that it needs a newer version.
     pub unread: Vec<Unread>,
+    first_book: bool,
 }
 
 impl Taken {
     /// Whether the module has to call [`crate::Guard::recheck`] now.
     #[must_use]
     pub const fn changed(&self) -> bool {
-        self.fleet_changed || self.membership_changed || self.keys_changed
+        self.fleet_changed
+            || self.membership_changed
+            || self.hold_changed
+            || self.keys_changed
+            || self.first_book
     }
 }
 

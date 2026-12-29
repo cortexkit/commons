@@ -1,0 +1,1200 @@
+{
+  "schema": "fleet-guard-hold-vectors/v1",
+  "issuer": "toolshed",
+  "machine_id": "0000000000000000000000000000000a",
+  "fleet_id": "fleet-one",
+  "now_ms": 1800000000000,
+  "keys": {
+    "devices": [
+      {
+        "fingerprint": "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac",
+        "public_key_b64url": "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM",
+        "registered_at_ms": 1
+      }
+    ],
+    "computers": [
+      {
+        "box_id": "0000000000000000000000000000000a",
+        "public_keys_b64url": [
+          "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+        ]
+      }
+    ]
+  },
+  "rules": {
+    "installed": [
+      "@example/hammer",
+      "@example/saw"
+    ],
+    "actions": {
+      "folder.open": {
+        "definition_digest": "0ba290258aa0d565a9d5ad8c5d8bcdca0d1044366f1307ee0fb6bc1158b48902",
+        "label": "Open the folder"
+      },
+      "tool.look": {
+        "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+        "label": "Look at the tool"
+      },
+      "tool.use": {
+        "definition_digest": "c188d96399c89245d9e129671a51ffa384e91fdb7827533dc9f6dfd45985e102",
+        "label": "Use the tool"
+      }
+    }
+  },
+  "cases": [
+    {
+      "name": "a proven permission waits for the fleet answer of the first book, but a deny counts",
+      "caught_up": false,
+      "steps": [
+        {
+          "call": "opened",
+          "expected": {
+            "answers": [],
+            "denies": [],
+            "mark": "c121d3ba5db191d1e907811f256e934fa52d6cf6e796020199a6bcc735f84296",
+            "rows": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "key_book": {
+              "box_id": "0000000000000000000000000000000a",
+              "computers": [
+                {
+                  "box_id": "0000000000000000000000000000000a",
+                  "public_keys_b64url": [
+                    "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+                  ]
+                }
+              ],
+              "devices": [
+                {
+                  "fingerprint": "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac",
+                  "public_key_b64url": "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM",
+                  "registered_at_ms": 1
+                }
+              ],
+              "fleet_id": "fleet-one"
+            }
+          },
+          "expected": {
+            "answers": [],
+            "book": {
+              "awaits_first_book": false,
+              "hold": null,
+              "hold_changed": false
+            },
+            "denies": [],
+            "mark": "c121d3ba5db191d1e907811f256e934fa52d6cf6e796020199a6bcc735f84296",
+            "rows": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "caught_up": {
+              "fleet_id": "fleet-one"
+            }
+          },
+          "expected": {
+            "answers": [],
+            "denies": [],
+            "mark": "c121d3ba5db191d1e907811f256e934fa52d6cf6e796020199a6bcc735f84296",
+            "rows": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"bc8853e73a40b4e6f53ac3f8618fc5a305c5c6731a52949b80ba8272f6f1de68\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEYCIQC2oZMFMvFMszPftacrxJKExYW4-W_dkt-CLRozswIk6QIhAPjtCZvGwIrz5fIGGOw6dYZWMRyB6xa6sVM4PPfph9UF\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifV0sImhvbGRlciI6eyJhZ2VudF9pZCI6ImFnZW50X2V4YW1wbGUiLCJraW5kIjoiYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL2hhbW1lciIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "denies": [],
+            "mark": "c121d3ba5db191d1e907811f256e934fa52d6cf6e796020199a6bcc735f84296",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000009\",\"issued_at_ms\":1799999999009,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"9c98fc13673bd5c288503baf89af24911eaee7f4a68d9d0c12d41ac4406bd8bc\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEYCIQCHObQneLJU9kHww4v0rJ9bmk1eNNvYv2WlO7XY3y_5DAIhANKGWB9rmVqACvYb2Xni-2lhu0SM-WzPR3nWHsWlSifb\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwOSIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImhvbGRlciI6eyJraW5kIjoiZXZlcnlfYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL3NhdyIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "5e1d697f4b1795abe7d7bc20669c0c41b2a7de0f0c1289249aeaa5fab225ebaa",
+                "record_id": "00000000000000000000000000000009",
+                "state": "applied"
+              }
+            ],
+            "denies": [
+              {
+                "digest": "5e1d697f4b1795abe7d7bc20669c0c41b2a7de0f0c1289249aeaa5fab225ebaa",
+                "id": "00000000000000000000000000000009",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000009",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/saw",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "mark": "4e0509e489bd2b3f5accc964e66ba76a37ca9d706ad20abebe0cbecc86795188",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": "opened",
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "5e1d697f4b1795abe7d7bc20669c0c41b2a7de0f0c1289249aeaa5fab225ebaa",
+                "record_id": "00000000000000000000000000000009",
+                "state": "applied"
+              }
+            ],
+            "denies": [
+              {
+                "digest": "5e1d697f4b1795abe7d7bc20669c0c41b2a7de0f0c1289249aeaa5fab225ebaa",
+                "id": "00000000000000000000000000000009",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000009",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/saw",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "mark": "4e0509e489bd2b3f5accc964e66ba76a37ca9d706ad20abebe0cbecc86795188",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "key_book": {
+              "box_id": "0000000000000000000000000000000a",
+              "computers": [
+                {
+                  "box_id": "0000000000000000000000000000000a",
+                  "public_keys_b64url": [
+                    "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+                  ]
+                }
+              ],
+              "devices": [
+                {
+                  "fingerprint": "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac",
+                  "public_key_b64url": "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM",
+                  "registered_at_ms": 1
+                }
+              ]
+            }
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "5e1d697f4b1795abe7d7bc20669c0c41b2a7de0f0c1289249aeaa5fab225ebaa",
+                "record_id": "00000000000000000000000000000009",
+                "state": "applied"
+              }
+            ],
+            "book": {
+              "awaits_first_book": true,
+              "hold": null,
+              "hold_changed": false
+            },
+            "denies": [
+              {
+                "digest": "5e1d697f4b1795abe7d7bc20669c0c41b2a7de0f0c1289249aeaa5fab225ebaa",
+                "id": "00000000000000000000000000000009",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000009",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/saw",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "mark": "4e0509e489bd2b3f5accc964e66ba76a37ca9d706ad20abebe0cbecc86795188",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "key_book": {
+              "box_id": "0000000000000000000000000000000a",
+              "computers": [
+                {
+                  "box_id": "0000000000000000000000000000000a",
+                  "public_keys_b64url": [
+                    "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+                  ]
+                }
+              ],
+              "devices": [
+                {
+                  "fingerprint": "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac",
+                  "public_key_b64url": "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM",
+                  "registered_at_ms": 1
+                }
+              ],
+              "fleet_id": "fleet-one"
+            }
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "5e1d697f4b1795abe7d7bc20669c0c41b2a7de0f0c1289249aeaa5fab225ebaa",
+                "record_id": "00000000000000000000000000000009",
+                "state": "applied"
+              }
+            ],
+            "book": {
+              "awaits_first_book": false,
+              "hold": null,
+              "hold_changed": false
+            },
+            "denies": [
+              {
+                "digest": "5e1d697f4b1795abe7d7bc20669c0c41b2a7de0f0c1289249aeaa5fab225ebaa",
+                "id": "00000000000000000000000000000009",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000009",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/saw",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "mark": "4e0509e489bd2b3f5accc964e66ba76a37ca9d706ad20abebe0cbecc86795188",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "a hold on the first book persists and needs another catch-up after it ends",
+      "caught_up": false,
+      "steps": [
+        {
+          "call": "opened",
+          "expected": {
+            "answers": [],
+            "denies": [],
+            "mark": "c121d3ba5db191d1e907811f256e934fa52d6cf6e796020199a6bcc735f84296",
+            "rows": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "key_book": {
+              "box_id": "0000000000000000000000000000000a",
+              "computers": [
+                {
+                  "box_id": "0000000000000000000000000000000a",
+                  "public_keys_b64url": [
+                    "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+                  ]
+                }
+              ],
+              "devices": [
+                {
+                  "fingerprint": "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac",
+                  "public_key_b64url": "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM",
+                  "registered_at_ms": 1
+                }
+              ],
+              "fleet_id": "fleet-one"
+            }
+          },
+          "expected": {
+            "answers": [],
+            "book": {
+              "awaits_first_book": false,
+              "hold": null,
+              "hold_changed": false
+            },
+            "denies": [],
+            "mark": "c121d3ba5db191d1e907811f256e934fa52d6cf6e796020199a6bcc735f84296",
+            "rows": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "caught_up": {
+              "fleet_id": "fleet-one"
+            }
+          },
+          "expected": {
+            "answers": [],
+            "denies": [],
+            "mark": "c121d3ba5db191d1e907811f256e934fa52d6cf6e796020199a6bcc735f84296",
+            "rows": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"bc8853e73a40b4e6f53ac3f8618fc5a305c5c6731a52949b80ba8272f6f1de68\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEYCIQC2oZMFMvFMszPftacrxJKExYW4-W_dkt-CLRozswIk6QIhAPjtCZvGwIrz5fIGGOw6dYZWMRyB6xa6sVM4PPfph9UF\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifV0sImhvbGRlciI6eyJhZ2VudF9pZCI6ImFnZW50X2V4YW1wbGUiLCJraW5kIjoiYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL2hhbW1lciIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "denies": [],
+            "mark": "c121d3ba5db191d1e907811f256e934fa52d6cf6e796020199a6bcc735f84296",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": "opened",
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "denies": [],
+            "mark": "c121d3ba5db191d1e907811f256e934fa52d6cf6e796020199a6bcc735f84296",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "key_book": {
+              "box_id": "0000000000000000000000000000000a",
+              "computers": [
+                {
+                  "box_id": "0000000000000000000000000000000a",
+                  "public_keys_b64url": [
+                    "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+                  ]
+                }
+              ],
+              "devices": [
+                {
+                  "fingerprint": "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac",
+                  "public_key_b64url": "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM",
+                  "registered_at_ms": 1
+                }
+              ],
+              "fleet_id": "fleet-one",
+              "hold": "recovery-one"
+            }
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "book": {
+              "awaits_first_book": false,
+              "hold": "recovery-one",
+              "hold_changed": true
+            },
+            "denies": [],
+            "mark": "9b515291df55a98c475017cc8f9fc53de23051e4a5134c2b4a130bc570db0f92",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "caught_up": {
+              "fleet_id": "fleet-one"
+            }
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "denies": [],
+            "mark": "9b515291df55a98c475017cc8f9fc53de23051e4a5134c2b4a130bc570db0f92",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "key_book": {
+              "box_id": "0000000000000000000000000000000a",
+              "computers": [
+                {
+                  "box_id": "0000000000000000000000000000000a",
+                  "public_keys_b64url": [
+                    "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+                  ]
+                }
+              ],
+              "devices": [
+                {
+                  "fingerprint": "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac",
+                  "public_key_b64url": "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM",
+                  "registered_at_ms": 1
+                }
+              ],
+              "fleet_id": "fleet-one"
+            }
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "book": {
+              "awaits_first_book": false,
+              "hold": null,
+              "hold_changed": true
+            },
+            "denies": [],
+            "mark": "9b515291df55a98c475017cc8f9fc53de23051e4a5134c2b4a130bc570db0f92",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "caught_up": {
+              "fleet_id": "fleet-one"
+            }
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "denies": [],
+            "mark": "9b515291df55a98c475017cc8f9fc53de23051e4a5134c2b4a130bc570db0f92",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": false,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        }
+      ]
+    },
+    {
+      "name": "the inventory pages share a snapshot until a container arrives",
+      "caught_up": false,
+      "steps": [
+        {
+          "call": "opened",
+          "expected": {
+            "answers": [],
+            "denies": [],
+            "mark": "c121d3ba5db191d1e907811f256e934fa52d6cf6e796020199a6bcc735f84296",
+            "rows": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "key_book": {
+              "box_id": "0000000000000000000000000000000a",
+              "computers": [
+                {
+                  "box_id": "0000000000000000000000000000000a",
+                  "public_keys_b64url": [
+                    "_RckOFqgx1tk-3jNYC-h2ZH96_drE8WO1wLqyDXp9hg"
+                  ]
+                }
+              ],
+              "devices": [
+                {
+                  "fingerprint": "c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac",
+                  "public_key_b64url": "BB4YUy_UdUwC8wQdnHXOszuD_9gax85P6ILMscmLxYlupGwxHE4v9A3ZajZT5uRURdMt_khuztdcepDGoYiBwKM",
+                  "registered_at_ms": 1
+                }
+              ],
+              "fleet_id": "fleet-one",
+              "hold": "recovery-one"
+            }
+          },
+          "expected": {
+            "answers": [],
+            "book": {
+              "awaits_first_book": false,
+              "hold": "recovery-one",
+              "hold_changed": true
+            },
+            "denies": [],
+            "mark": "c121d3ba5db191d1e907811f256e934fa52d6cf6e796020199a6bcc735f84296",
+            "rows": []
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000001\",\"issued_at_ms\":1799999999001,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"bc8853e73a40b4e6f53ac3f8618fc5a305c5c6731a52949b80ba8272f6f1de68\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEYCIQC2oZMFMvFMszPftacrxJKExYW4-W_dkt-CLRozswIk6QIhAPjtCZvGwIrz5fIGGOw6dYZWMRyB6xa6sVM4PPfph9UF\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDEiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifV0sImhvbGRlciI6eyJhZ2VudF9pZCI6ImFnZW50X2V4YW1wbGUiLCJraW5kIjoiYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL2hhbW1lciIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              }
+            ],
+            "denies": [],
+            "mark": "c121d3ba5db191d1e907811f256e934fa52d6cf6e796020199a6bcc735f84296",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":\"fleet\",\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000009\",\"issued_at_ms\":1799999999009,\"issuer\":\"toolshed\",\"kind\":\"fleet-deny/v1\",\"payload_digest\":\"9c98fc13673bd5c288503baf89af24911eaee7f4a68d9d0c12d41ac4406bd8bc\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEYCIQCHObQneLJU9kHww4v0rJ9bmk1eNNvYv2WlO7XY3y_5DAIhANKGWB9rmVqACvYb2Xni-2lhu0SM-WzPR3nWHsWlSifb\",\"payload\":\"eyJjb21wdXRlcnMiOiJmbGVldCIsImRlbnlfaWQiOiIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwOSIsImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImRlbnktcGF5bG9hZC92MSIsInJvd3MiOlt7ImhvbGRlciI6eyJraW5kIjoiZXZlcnlfYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL3NhdyIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "5e1d697f4b1795abe7d7bc20669c0c41b2a7de0f0c1289249aeaa5fab225ebaa",
+                "record_id": "00000000000000000000000000000009",
+                "state": "applied"
+              }
+            ],
+            "denies": [
+              {
+                "digest": "5e1d697f4b1795abe7d7bc20669c0c41b2a7de0f0c1289249aeaa5fab225ebaa",
+                "id": "00000000000000000000000000000009",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000009",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/saw",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "mark": "4e0509e489bd2b3f5accc964e66ba76a37ca9d706ad20abebe0cbecc86795188",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "inventory": {
+              "after_previous_page": false,
+              "containers": 1,
+              "bytes": 65536
+            }
+          },
+          "expected": {
+            "containers_b64url": [
+              "eyJyZWNvcmQiOnsiY29tcHV0ZXJzIjoiZmxlZXQiLCJmbGVldF9pZCI6ImZsZWV0LW9uZSIsImlkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDkiLCJpc3N1ZWRfYXRfbXMiOjE3OTk5OTk5OTkwMDksImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImZsZWV0LWRlbnkvdjEiLCJwYXlsb2FkX2RpZ2VzdCI6IjljOThmYzEzNjczYmQ1YzI4ODUwM2JhZjg5YWYyNDkxMWVhZWU3ZjRhNjhkOWQwYzEyZDQxYWM0NDA2YmQ4YmMifSwic2lnbmVyIjp7ImtleSI6ImRldmljZSIsImZpbmdlcnByaW50IjoiYzhmMTkzZTY3OGU3NjJmOWM0YjI4ZmM5ZTExYTZlNDNkNWNkNzkyZDJlMWUzNzZlNTZiODBhNzZmMjI3NDRhYyJ9LCJzaWduYXR1cmUiOiJNRVlDSVFDSE9iUW5lTEpVOWtId3c0djBySjlibWsxZU5Odll2MldsTzdYWTN5XzVEQUloQU5LR1dCOXJtVnFBQ3ZZYjJYbmktMmxodTBTTS1XelBSM25XSHNXbFNpZmIiLCJwYXlsb2FkIjoiZXlKamIyMXdkWFJsY25NaU9pSm1iR1ZsZENJc0ltUmxibmxmYVdRaU9pSXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3T1NJc0ltbHpjM1ZsY2lJNkluUnZiMnh6YUdWa0lpd2lhMmx1WkNJNkltUmxibmt0Y0dGNWJHOWhaQzkyTVNJc0luSnZkM01pT2x0N0ltaHZiR1JsY2lJNmV5SnJhVzVrSWpvaVpYWmxjbmxmWVdkbGJuUWlmU3dpYzNWaWFtVmpkQ0k2ZXlKcFpDSTZJa0JsZUdGdGNHeGxMM05oZHlJc0ltdHBibVFpT2lKd1lXTnJZV2RsSW4xOVhYMCJ9"
+            ],
+            "next_cursor": "inventory.1",
+            "snapshot": "2a59b5a340bade7247435338258ee08c4fa6f36871c5a7bb4a1132dfed40b6a3",
+            "to_sign": 0
+          }
+        },
+        {
+          "call": {
+            "inventory": {
+              "after_previous_page": true,
+              "containers": 1,
+              "bytes": 65536
+            }
+          },
+          "expected": {
+            "containers_b64url": [
+              "eyJyZWNvcmQiOnsiY29tcHV0ZXJzIjpbIjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDBhIiwiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGIiXSwiZGVsaXZlcl91bnRpbF9tcyI6MTgwMDA4NjQwMDAwMCwiZmxlZXRfaWQiOiJmbGVldC1vbmUiLCJpZCI6IjAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAxIiwiaXNzdWVkX2F0X21zIjoxNzk5OTk5OTk5MDAxLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJmbGVldC1ncmFudC92MSIsInBheWxvYWRfZGlnZXN0IjoiYmM4ODUzZTczYTQwYjRlNmY1M2FjM2Y4NjE4ZmM1YTMwNWM1YzY3MzFhNTI5NDliODBiYTgyNzJmNmYxZGU2OCJ9LCJzaWduZXIiOnsia2V5IjoiZGV2aWNlIiwiZmluZ2VycHJpbnQiOiJjOGYxOTNlNjc4ZTc2MmY5YzRiMjhmYzllMTFhNmU0M2Q1Y2Q3OTJkMmUxZTM3NmU1NmI4MGE3NmYyMjc0NGFjIn0sInNpZ25hdHVyZSI6Ik1FWUNJUUMyb1pNRk12Rk1zelBmdGFjcnhKS0V4WVc0LVdfZGt0LUNMUm96c3dJazZRSWhBUGp0Q1p2R3dJcno1ZklHR093NmRZWldNUnlCNnhhNnNWTTRQUGZwaDlVRiIsInBheWxvYWQiOiJleUpqYjIxd2RYUmxjbk1pT2xzaU1EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNR0VpTENJd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdZaUpkTENKa1pXTnBjMmx2YmlJNkluVnpaU0lzSW1WNGNHbHlaWE5mWVhSZmJYTWlPbTUxYkd3c0ltZHlZVzUwWDJsa0lqb2lNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURFaUxDSnBjM04xWlhJaU9pSjBiMjlzYzJobFpDSXNJbXRwYm1RaU9pSm5jbUZ1ZEMxd1lYbHNiMkZrTDNZeElpd2ljbVZ3YkdGalpYTWlPbHRkTENKeWIzZHpJanBiZXlKaFkzUnBiMjV6SWpwYmV5SmtaV1pwYm1sMGFXOXVYMlJwWjJWemRDSTZJall4WWpOa1lXUXpaVFF6T1dFM05ESTBOV1kyT1dOall6WXhNMkptT1dVM1lXWXhZamszTWpBeE5ETTJNakprTURGbE1tTXlZMk16TUdKaE5EUXdNallpTENKbFptWmxZM1FpT2lKeVpXRmtJaXdpYVdRaU9pSjBiMjlzTG14dmIyc2lMQ0pzWVdKbGJDSTZJa3h2YjJzZ1lYUWdkR2hsSUhSdmIyd2lmVjBzSW1odmJHUmxjaUk2ZXlKaFoyVnVkRjlwWkNJNkltRm5aVzUwWDJWNFlXMXdiR1VpTENKcmFXNWtJam9pWVdkbGJuUWlmU3dpYzNWaWFtVmpkQ0k2ZXlKcFpDSTZJa0JsZUdGdGNHeGxMMmhoYlcxbGNpSXNJbXRwYm1RaU9pSndZV05yWVdkbEluMTlYWDAifQ"
+            ],
+            "snapshot": "2a59b5a340bade7247435338258ee08c4fa6f36871c5a7bb4a1132dfed40b6a3",
+            "to_sign": 0
+          }
+        },
+        {
+          "call": {
+            "inventory": {
+              "after_previous_page": false,
+              "containers": 1,
+              "bytes": 65536
+            }
+          },
+          "expected": {
+            "containers_b64url": [
+              "eyJyZWNvcmQiOnsiY29tcHV0ZXJzIjoiZmxlZXQiLCJmbGVldF9pZCI6ImZsZWV0LW9uZSIsImlkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDkiLCJpc3N1ZWRfYXRfbXMiOjE3OTk5OTk5OTkwMDksImlzc3VlciI6InRvb2xzaGVkIiwia2luZCI6ImZsZWV0LWRlbnkvdjEiLCJwYXlsb2FkX2RpZ2VzdCI6IjljOThmYzEzNjczYmQ1YzI4ODUwM2JhZjg5YWYyNDkxMWVhZWU3ZjRhNjhkOWQwYzEyZDQxYWM0NDA2YmQ4YmMifSwic2lnbmVyIjp7ImtleSI6ImRldmljZSIsImZpbmdlcnByaW50IjoiYzhmMTkzZTY3OGU3NjJmOWM0YjI4ZmM5ZTExYTZlNDNkNWNkNzkyZDJlMWUzNzZlNTZiODBhNzZmMjI3NDRhYyJ9LCJzaWduYXR1cmUiOiJNRVlDSVFDSE9iUW5lTEpVOWtId3c0djBySjlibWsxZU5Odll2MldsTzdYWTN5XzVEQUloQU5LR1dCOXJtVnFBQ3ZZYjJYbmktMmxodTBTTS1XelBSM25XSHNXbFNpZmIiLCJwYXlsb2FkIjoiZXlKamIyMXdkWFJsY25NaU9pSm1iR1ZsZENJc0ltUmxibmxmYVdRaU9pSXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3TURBd01EQXdNREF3T1NJc0ltbHpjM1ZsY2lJNkluUnZiMnh6YUdWa0lpd2lhMmx1WkNJNkltUmxibmt0Y0dGNWJHOWhaQzkyTVNJc0luSnZkM01pT2x0N0ltaHZiR1JsY2lJNmV5SnJhVzVrSWpvaVpYWmxjbmxmWVdkbGJuUWlmU3dpYzNWaWFtVmpkQ0k2ZXlKcFpDSTZJa0JsZUdGdGNHeGxMM05oZHlJc0ltdHBibVFpT2lKd1lXTnJZV2RsSW4xOVhYMCJ9"
+            ],
+            "next_cursor": "inventory.1",
+            "snapshot": "2a59b5a340bade7247435338258ee08c4fa6f36871c5a7bb4a1132dfed40b6a3",
+            "to_sign": 0
+          }
+        },
+        {
+          "call": {
+            "deliver": "{\"record\":{\"computers\":[\"0000000000000000000000000000000a\",\"0000000000000000000000000000000b\"],\"deliver_until_ms\":1800086400000,\"fleet_id\":\"fleet-one\",\"id\":\"00000000000000000000000000000002\",\"issued_at_ms\":1799999999002,\"issuer\":\"toolshed\",\"kind\":\"fleet-grant/v1\",\"payload_digest\":\"0bc6b9284f0e332c45c6deb1df5d9f7799d5d4cf007dc4066ba105ca2ab496cb\"},\"signer\":{\"key\":\"device\",\"fingerprint\":\"c8f193e678e762f9c4b28fc9e11a6e43d5cd792d2e1e376e56b80a76f22744ac\"},\"signature\":\"MEUCIBV9OjF4kkJgrr85uEJO8wuJBPMzK3OTRmgttqebnhHBAiEAsjj8le6KcNdb2vDHrMnA-qoY93Lc-0S6LtjXHlKBSCA\",\"payload\":\"eyJjb21wdXRlcnMiOlsiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMGEiLCIwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwYiJdLCJkZWNpc2lvbiI6InVzZSIsImV4cGlyZXNfYXRfbXMiOm51bGwsImdyYW50X2lkIjoiMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDIiLCJpc3N1ZXIiOiJ0b29sc2hlZCIsImtpbmQiOiJncmFudC1wYXlsb2FkL3YxIiwicmVwbGFjZXMiOltdLCJyb3dzIjpbeyJhY3Rpb25zIjpbeyJkZWZpbml0aW9uX2RpZ2VzdCI6IjYxYjNkYWQzZTQzOWE3NDI0NWY2OWNjYzYxM2JmOWU3YWYxYjk3MjAxNDM2MjJkMDFlMmMyY2MzMGJhNDQwMjYiLCJlZmZlY3QiOiJyZWFkIiwiaWQiOiJ0b29sLmxvb2siLCJsYWJlbCI6Ikxvb2sgYXQgdGhlIHRvb2wifV0sImhvbGRlciI6eyJhZ2VudF9pZCI6ImFnZW50X2V4YW1wbGUiLCJraW5kIjoiYWdlbnQifSwic3ViamVjdCI6eyJpZCI6IkBleGFtcGxlL2hhbW1lciIsImtpbmQiOiJwYWNrYWdlIn19XX0\"}"
+          },
+          "expected": {
+            "answers": [
+              {
+                "record_digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                "record_id": "00000000000000000000000000000001",
+                "state": "applied"
+              },
+              {
+                "record_digest": "1d489f9af4703c2b38053d0456e26a204992afd0ac0c3a71ef08f5b05bc4565e",
+                "record_id": "00000000000000000000000000000002",
+                "state": "applied"
+              },
+              {
+                "record_digest": "5e1d697f4b1795abe7d7bc20669c0c41b2a7de0f0c1289249aeaa5fab225ebaa",
+                "record_id": "00000000000000000000000000000009",
+                "state": "applied"
+              }
+            ],
+            "denies": [
+              {
+                "digest": "5e1d697f4b1795abe7d7bc20669c0c41b2a7de0f0c1289249aeaa5fab225ebaa",
+                "id": "00000000000000000000000000000009",
+                "payload": {
+                  "computers": "fleet",
+                  "deny_id": "00000000000000000000000000000009",
+                  "issuer": "toolshed",
+                  "kind": "deny-payload/v1",
+                  "rows": [
+                    {
+                      "holder": {
+                        "kind": "every_agent"
+                      },
+                      "subject": {
+                        "id": "@example/saw",
+                        "kind": "package"
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "mark": "4e0509e489bd2b3f5accc964e66ba76a37ca9d706ad20abebe0cbecc86795188",
+            "rows": [
+              {
+                "actions": [
+                  {
+                    "definition_digest": "61b3dad3e439a74245f69ccc613bf9e7af1b9720143622d01e2c2cc30ba44026",
+                    "effect": "read",
+                    "id": "tool.look",
+                    "label": "Look at the tool"
+                  }
+                ],
+                "expires_at_ms": null,
+                "grants": [
+                  {
+                    "digest": "223ab000b184525dcc0e4f7ac43bb5d4b376d5d0b056d8e9aba1c996665be85b",
+                    "id": "00000000000000000000000000000001"
+                  },
+                  {
+                    "digest": "1d489f9af4703c2b38053d0456e26a204992afd0ac0c3a71ef08f5b05bc4565e",
+                    "id": "00000000000000000000000000000002"
+                  }
+                ],
+                "holder": {
+                  "agent_id": "agent_example",
+                  "kind": "agent"
+                },
+                "paused": true,
+                "row_key": "agent:agent_example|package:@example/hammer|*",
+                "subject": {
+                  "id": "@example/hammer",
+                  "kind": "package"
+                }
+              }
+            ]
+          },
+          "expected_waiting": []
+        },
+        {
+          "call": {
+            "inventory": {
+              "after_previous_page": true,
+              "containers": 1,
+              "bytes": 65536
+            }
+          },
+          "expected": {
+            "refused": {
+              "class": "retry",
+              "code": "snapshot_changed"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

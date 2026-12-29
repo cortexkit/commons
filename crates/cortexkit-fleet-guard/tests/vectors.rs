@@ -1,6 +1,7 @@
 //! Plays the published cases in `test-vectors`, which other languages can play, too:
 //! `fleet-guard-v1` with grants and removals, `fleet-guard-deny-v1` with denies and lifts, and
-//! `fleet-guard-tap-v1` with grants that a person gave with a tap.
+//! `fleet-guard-tap-v1` with grants that a person gave with a tap, and `fleet-guard-hold-v1`
+//! with the first book, a hold and its recovery inventory.
 //!
 //! After a change to the contract, write the files again with
 //! `FLEET_GUARD_WRITE_VECTORS=1 cargo test -p cortexkit-fleet-guard --test vectors`, read the
@@ -18,8 +19,8 @@ use cortexkit_fleet_guard::{
         RequestedResource, RequestedSubject, ResourceKind, SubjectKind,
     },
     cortexkit_fleet_records::{fingerprint, DeviceKey, KeyBook},
-    Answer, Class, Env, Forbid, Guard, InEffect, OwnKind, PageLimit, RecordToSign, Row, Rules,
-    Scope, State, Step, Tap, Waiting,
+    Answer, CarrierBook, Class, Env, Forbid, Guard, InEffect, InventoryPage, OwnKind, PageLimit,
+    RecordToSign, Refusal, Row, Rules, Scope, State, Step, Tap, Waiting,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -27,6 +28,7 @@ use serde_json::{json, Value};
 const GRANTS: &str = "fleet-guard-vectors/v1";
 const DENIES: &str = "fleet-guard-deny-vectors/v1";
 const TAPS: &str = "fleet-guard-tap-vectors/v1";
+const HOLDS: &str = "fleet-guard-hold-vectors/v1";
 
 #[derive(Serialize, Deserialize)]
 struct Vectors {
@@ -150,6 +152,13 @@ enum Call {
     /// The exact text of the container.
     Deliver(String),
     Recheck,
+    Opened,
+    KeyBook(Value),
+    Inventory {
+        after_previous_page: bool,
+        containers: usize,
+        bytes: usize,
+    },
     CaughtUp {
         fleet_id: Option<String>,
     },
@@ -756,6 +765,57 @@ fn requests() -> BTreeMap<String, Request> {
     .into()
 }
 
+fn hold_cases(keys: &Keys) -> Vec<Case> {
+    let mut book = serde_json::to_value(keys).unwrap();
+    book["box_id"] = json!(HERE);
+    let partial = book.clone();
+    book["fleet_id"] = json!(FLEET);
+    let mut hold = book.clone();
+    hold["hold"] = json!("recovery-one");
+    let catch_up = || {
+        play(Call::CaughtUp {
+            fleet_id: Some(FLEET.into()),
+        })
+    };
+    let inventory = |after_previous_page| {
+        play(Call::Inventory {
+            after_previous_page,
+            containers: 1,
+            bytes: 65_536,
+        })
+    };
+    let grant =
+        |number| deliver(GrantSpec::new(number, vec![tools(HAMMER, &["tool.look"])]).sign());
+    let no = || deliver(DenySpec::new(9, vec![no_tools(SAW, None)]).sign());
+    vec![
+        Case {
+            name: "a proven permission waits for the fleet answer of the first book, but a deny counts".into(),
+            caught_up: false,
+            steps: vec![
+                play(Call::Opened), play(Call::KeyBook(book.clone())), catch_up(), grant(1), no(),
+                play(Call::Opened), play(Call::KeyBook(partial)), play(Call::KeyBook(book.clone())),
+            ],
+        },
+        Case {
+            name: "a hold on the first book persists and needs another catch-up after it ends".into(),
+            caught_up: false,
+            steps: vec![
+                play(Call::Opened), play(Call::KeyBook(book.clone())), catch_up(), grant(1),
+                play(Call::Opened), play(Call::KeyBook(hold.clone())), catch_up(),
+                play(Call::KeyBook(book.clone())), catch_up(),
+            ],
+        },
+        Case {
+            name: "the inventory pages share a snapshot until a container arrives".into(),
+            caught_up: false,
+            steps: vec![
+                play(Call::Opened), play(Call::KeyBook(hold)), grant(1), no(),
+                inventory(false), inventory(true), inventory(false), grant(2), inventory(true),
+            ],
+        },
+    ]
+}
+
 fn build(schema: &str) -> Vectors {
     let denies = schema == DENIES;
     // The cases without denies need a device that signs and isn't in the key book.
@@ -772,7 +832,7 @@ fn build(schema: &str) -> Vectors {
             registered_at_ms: 1,
         }
     };
-    Vectors {
+    let mut vectors = Vectors {
         schema: schema.into(),
         issuer: ToolShed::ISSUER.into(),
         machine_id: HERE.into(),
@@ -797,9 +857,14 @@ fn build(schema: &str) -> Vectors {
         cases: match schema {
             DENIES => deny_cases(),
             TAPS => tap_cases(),
+            HOLDS => Vec::new(),
             _ => cases(),
         },
+    };
+    if schema == HOLDS {
+        vectors.cases = hold_cases(&vectors.keys);
     }
+    vectors
 }
 
 /// Reads rows in the form of a payload by putting them into one.
@@ -885,6 +950,18 @@ fn parts<T>(step: Step<T>) -> (Option<State>, Option<InEffect>, Vec<Answer>) {
     (step.state, step.in_effect, step.answers)
 }
 
+fn refused(refusal: Refusal) -> (Value, Option<Value>) {
+    let class = match refusal.class() {
+        Class::Final => "final",
+        Class::Retry => "retry",
+        _ => unreachable!(),
+    };
+    (
+        json!({"refused": {"code": refusal.code(), "class": class}}),
+        None,
+    )
+}
+
 /// What each step of a case gives, in the form of its `expected` and `expected_waiting`.
 fn run(vectors: &Vectors, case: &Case) -> Vec<(Value, Option<Value>)> {
     let mut book = Book::default();
@@ -915,6 +992,8 @@ fn run(vectors: &Vectors, case: &Case) -> Vec<(Value, Option<Value>)> {
     let mut tap = Tap::Unknown;
     let mut state = State::default();
     let fleet = vectors.fleet_id.as_str();
+    let mut carrier = CarrierBook::new(Some(fleet.into()));
+    let mut inventory: Option<InventoryPage> = None;
     if case.caught_up {
         let env = Env::new(Some(fleet), &vectors.machine_id, None, now_ms);
         let step = Guard::new(rules.clone())
@@ -946,13 +1025,47 @@ fn run(vectors: &Vectors, case: &Case) -> Vec<(Value, Option<Value>)> {
             };
             let guard = Guard::new(rules.clone());
             let keys = has_keys.then_some(&book as &dyn KeyBook);
-            let mut env = Env::new(Some(fleet), &vectors.machine_id, keys, now_ms);
+            let taken = match &play.call {
+                Call::Opened => {
+                    carrier = CarrierBook::new(carrier.fleet_id().map(str::to_owned));
+                    None
+                }
+                Call::KeyBook(message) => Some(carrier.take(&serde_json::to_vec(message).unwrap()).unwrap()),
+                _ => None,
+            };
+            let mut env = if vectors.schema == HOLDS {
+                carrier.env(&vectors.machine_id, now_ms)
+            } else {
+                Env::new(Some(fleet), &vectors.machine_id, keys, now_ms)
+            };
             env.tap = tap;
             let step = match &play.call {
                 Call::Deliver(container) => guard
                     .record_deliver(&state, container.as_bytes(), &env)
                     .map(parts),
-                Call::Recheck => Ok(parts(guard.recheck(&state, &env))),
+                Call::Recheck | Call::KeyBook(_) => Ok(parts(guard.recheck(&state, &env))),
+                Call::Opened => Ok(parts(guard.opened(&state, state.mark().as_ref(), &env, &mut |bytes| bytes.fill(7)))),
+                Call::Inventory { after_previous_page, containers, bytes } => {
+                    let (snapshot, cursor) = if *after_previous_page {
+                        let last = inventory.as_ref().unwrap();
+                        (Some(last.snapshot.as_str()), Some(last.next_cursor.as_deref().unwrap()))
+                    } else {
+                        (None, None)
+                    };
+                    let limit = PageLimit { containers: *containers, bytes: *bytes };
+                    return match guard.inventory(&state, snapshot, cursor, limit, &env) {
+                        Ok(page) => {
+                            let containers: Vec<_> = page.containers.iter().map(|bytes| URL_SAFE_NO_PAD.encode(bytes)).collect();
+                            let mut result = json!({"snapshot": page.snapshot, "containers_b64url": containers, "to_sign": page.to_sign});
+                            if let Some(cursor) = &page.next_cursor {
+                                result["next_cursor"] = json!(cursor);
+                            }
+                            inventory = Some(page);
+                            (result, None)
+                        }
+                        Err(error) => refused(error),
+                    };
+                }
                 Call::CaughtUp { fleet_id } => guard
                     .records_caught_up(&state, 1, fleet_id.as_deref(), &env)
                     .map(parts),
@@ -1003,17 +1116,20 @@ fn run(vectors: &Vectors, case: &Case) -> Vec<(Value, Option<Value>)> {
                     if vectors.schema == TAPS {
                         expected["held"] = held(&guard, &state, &env);
                     }
+                    if vectors.schema == HOLDS {
+                        expected["denies"] = json!(in_effect.denies);
+                        expected["mark"] = json!(state.mark().as_ref().map(|mark| mark.as_str()));
+                        if let Some(taken) = taken {
+                            expected["book"] = json!({
+                                "awaits_first_book": carrier.awaits_first_book(),
+                                "hold": carrier.hold(),
+                                "hold_changed": taken.hold_changed,
+                            });
+                        }
+                    }
                     (expected, Some(waiting))
                 }
-                Err(refusal) => {
-                    let class = match refusal.class() {
-                        Class::Final => "final",
-                        Class::Retry => "retry",
-                        _ => unreachable!(),
-                    };
-                    let refused = json!({"refused": {"code": refusal.code(), "class": class}});
-                    (refused, None)
-                }
+                Err(error) => refused(error),
             }
         })
         .collect()
@@ -1081,4 +1197,9 @@ fn the_published_cases_with_denies_give_the_published_results() {
 #[test]
 fn the_published_cases_with_taps_give_the_published_results() {
     play_all(TAPS, "fleet-guard-tap-v1");
+}
+
+#[test]
+fn the_published_cases_for_holds_give_the_published_results() {
+    play_all(HOLDS, "fleet-guard-hold-v1");
 }

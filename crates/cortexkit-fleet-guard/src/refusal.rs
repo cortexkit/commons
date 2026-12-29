@@ -6,8 +6,8 @@ use std::fmt;
 pub enum Class {
     /// The same bytes are refused again. Acknowledge the delivery; repeating it is useless.
     Final,
-    /// The cause lies outside the bytes and can go away. Report a temporary failure, so
-    /// that the record is delivered again.
+    /// The cause lies outside the bytes. A record can be delivered again, or an inventory
+    /// read restarted from the first page.
     Retry,
 }
 
@@ -34,6 +34,8 @@ pub enum Refusal {
     SignatureInvalid,
     StateFull,
     CursorInvalid,
+    /// The recovery inventory changed. Start again without the last snapshot or cursor.
+    SnapshotChanged,
     /// `field` is the path that the payload's own rules refuse, for example `rows[0].actions`.
     GrantInvalid {
         field: String,
@@ -64,6 +66,7 @@ impl Refusal {
             Self::SignatureInvalid => "signature_invalid",
             Self::StateFull => "state_full",
             Self::CursorInvalid => "cursor_invalid",
+            Self::SnapshotChanged => "snapshot_changed",
             Self::GrantInvalid { .. } => "grant_invalid",
             Self::VocabularyUnknown => "vocabulary_unknown",
             Self::RemovalInvalid => "removal_invalid",
@@ -76,7 +79,8 @@ impl Refusal {
             Self::NoCurrentFleet
             | Self::FleetMismatch
             | Self::RecordUnsettled
-            | Self::StateFull => Class::Retry,
+            | Self::StateFull
+            | Self::SnapshotChanged => Class::Retry,
             _ => Class::Final,
         }
     }

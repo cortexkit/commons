@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.3.10
+
+- Shared permission rows are paused after a start until the first readable key book that names the
+  fleet or says there is none. Modules using `CarrierBook::env` get this without changing their code.
+  Denies and local permissions still count. Wait up to five seconds before showing a prompt caused
+  only by this pause.
+- A hold in the key book saves a pause that lasts through a restart, a restored backup or a lost
+  watch. After the hold ends, only a new catch-up ends the pause. The state format is unchanged.
+- To declare `record-hold/v1`, save the pause before acknowledging the hold, acknowledge again
+  when the first book of a reopened watch names the hold, ask again after it ends, and serve
+  `fleet.recovery_inventory` only to Connected Devices with the matching hold and fleet. During
+  recovery, resend own removals and denies until their signed containers come back, even if the
+  carrier already took them over. See [The hold](CONTRACT.md#the-hold).
+
 ## 0.3.9
 
 - **A module that was stopped while its computer was removed and came back pauses at its start.**
