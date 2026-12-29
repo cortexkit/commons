@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+
+- The icon is CortexKit's new one: the coloured brain on night blue, drawn for each size.
+
 ## 0.1.1
 
 - The program also gets a manifest inside, the one Microsoft's linker writes on its own
