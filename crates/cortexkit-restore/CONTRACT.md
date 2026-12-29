@@ -192,7 +192,9 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
 - **No old id for something new.** Ids that other modules store must never name a second thing, also not after a swap: a tool call's `call_key`, a run, a card,
   a request to the Spending Tracker. A counter in the older store starts again at a number that the store which left has used since. So a module whose
   ids come from a counter mints something unique at each exchange and puts it into every id that it makes from then on, or takes random ids. It never tries to go on
-  from the highest number, because a store that can't be read doesn't tell it.
+  from the highest number in a store, because a store that can't be read doesn't tell it. A module that has to keep plain numbers, because other modules compare them,
+  keeps the highest one in a file that no exchange touches, and at each exchange goes on from the larger of the next number and the current Unix time in
+  milliseconds: on a new computer nobody knows how far the lost one had counted.
 - **After an undo the module goes on as after an ordinary restart**, with the work that it had before the restore: that is what the person took back.
   Two limits hold if it admitted any work on the restored data in between:
   - It does nothing that its receipts or its list name as accepted in that time. A runner starts no waiting send by itself (`llm-runner/v1` §9.8).
