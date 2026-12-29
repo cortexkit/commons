@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.13
+
+- **For modules with `copy`:** after an undo, `ck` leaves `undone.json` in the data folder when the module had run on the restored data. The next start moves everything that was due in between to its next regular time and deletes the file (`folder::Undone`).
+
 ## 0.1.12
 
 - **For modules that number things for others:** at an exchange, a plain counter goes on above every number used before, also on a new computer. Text only.
