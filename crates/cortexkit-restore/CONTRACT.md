@@ -200,8 +200,10 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
   - It does nothing that its receipts or its list name as accepted in that time. A runner starts no waiting send by itself (`llm-runner/v1` §9.8).
   - It catches up nothing that was due in that time, such as a timer: the restored one may have done it. The next one is the first after the undo.
   A module with `copy` can't know this by itself, because `ck` puts its data back. So `ck` puts `undone.json` into the data folder before the module starts again:
-  `{"v": 1, "restore_run": …, "restored_at_ms": …, "undone_at_ms": …}`. The module moves what was due between the two times to its next regular time, in one commit, and
-  then deletes the file (`Undone`). It does the same with everything that is due if it can't read the file. `ck` writes none if the module never ran on the restored
+  `{"v": 1, "restore_run": …, "restored_at_ms": …, "undone_at_ms": …}`. The module moves what was due between the two times to its next regular time after the undo, in one
+  commit, and
+  then deletes the file (`Undone`). It does the same with everything that is due if it can't read the file. A task with a regular time between the two counts as due then, also when its
+  saved due time lies before the restore: the restored data may have worked it. `ck` writes none if the module never ran on the restored
   data, waits for nobody to delete it, and takes an old one away at the next restore.
 - **An undo may finish at the next start in the same way.** `--undo` then checks the open step (section 4), moves the old files out of the undo folder into a
   place of the module's own, writes a receipt that names the run and both stores, and answers `undone` with `pending_start` (section 4). What the module has now stays where it is until that start makes the exchange; before it, the module admits no work. The start goes by the receipt and doesn't ask for the run again, which may be

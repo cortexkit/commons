@@ -105,6 +105,9 @@ where
 {
     let passed = |result: Check| result.map(|()| Ending::Passed);
     match name {
+        name if name.starts_with("card_withdrawal_") => {
+            Box::pin(async move { crate::card_withdrawal::run(case, name).await })
+        }
         name if name.starts_with("pool_reset_") => {
             Box::pin(async move { crate::pool_reset::run(case, name).await })
         }

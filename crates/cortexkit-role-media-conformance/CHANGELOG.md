@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11
+
+- Media contract 0.3.11.
+
 ## 0.3.10
 
 - **For media providers:** the rule map records that checks for `spending_unsettled` need a budget owner outside the kit.

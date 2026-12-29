@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.14
+
+- Contract: after an undo, a task counts as due when one of its regular times lies between the restore and the undo, also when its saved due time is older. It moves to its next regular time after the undo. No change to the types.
+
 ## 0.1.13
 
 - **For modules with `copy`:** after an undo, `ck` leaves `undone.json` in the data folder when the module had run on the restored data. The next start moves everything that was due in between to its next regular time and deletes the file (`folder::Undone`).

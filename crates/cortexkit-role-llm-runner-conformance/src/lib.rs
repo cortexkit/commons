@@ -33,6 +33,8 @@ mod call_input_receipt;
 mod call_outcomes;
 mod call_yield;
 mod cancel;
+mod card_withdrawal;
+pub use card_withdrawal::{CardWithdrawalBudgetPeer, CARD_WITHDRAWAL_CUT};
 mod cases;
 mod compaction_change;
 mod cost;

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.121
+
+- Runner contract 0.10.114.
+- Added seven `card_withdrawal` cases for paused runs: budget and routing
+  cleanup, unreadable replies, restart, late approval, another model's next
+  run, and interrupt. The budget peer and post-terminal crash cut are optional
+  adapter fixtures; missing fixtures are reported as not applicable.
+
 ## 0.19.120
 
 - The cases that repeat a first send keep the plan that the adapter gives, and set only its model. A runner that fetches the plan's composition refused the bare one.

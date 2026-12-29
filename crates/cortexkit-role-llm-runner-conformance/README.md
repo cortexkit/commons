@@ -495,6 +495,50 @@ the runner whether a card is filed or the run pauses. Its default returns
 `false`, which makes the three spending-limit cases `Inapplicable`; `false`
 from an override does the same.
 
+## Spending card withdrawal (`card_withdrawal`)
+
+Declare `Capability::CardWithdrawal` when the runner advertises
+`card_withdrawal` ([runner contract §6.2](../cortexkit-role-llm-runner/CONTRACT.md#62-run_cancel-runcancel)).
+Without the group, the seven cases report N/A.
+
+- `card_withdrawal_budget`: cancel acknowledges and ends the paused run even
+  while the owner has not answered withdrawal. `budget.withdraw` must name
+  the card's `request_id`; a release cannot take back this first, holdless card.
+- `card_withdrawal_routing`: cancel cleans up the admission that filed the card
+  via `route.account_release`.
+- `card_withdrawal_retry`: an unreadable reply is retried under the same ID;
+  a readable reply stops retries.
+- `card_withdrawal_restart`: the runner is cut after the terminal event is
+  published but before withdrawal is sent. Recovery on the same state root
+  withdraws the card without another cancel.
+- `card_withdrawal_late_yes`: `withdrawn: false` is a readable answer and
+  does not lead to another verdict. Separately, an already in-flight verdict
+  that arrives as `allow` after cancellation must have its hold released.
+  Neither result starts a model step or a tool in the ended run.
+- `card_withdrawal_next_run`: the owner can start another run on a different
+  model while the old withdrawal has no answer. Its spending question uses
+  a fresh ID.
+- `card_withdrawal_interrupt`: `delivery: "interrupt"` also ends the pause
+  and withdraws its card.
+
+Implement `install_card_withdrawal_budget_peer` to direct real runner-owned
+spending requests to `CardWithdrawalBudgetPeer::request`. Advertise
+`budget/v1`, `budget-card-wait/v1` and `budget-unpriced/v1` on the fake owner.
+Forward raw replies unchanged, including the deliberately unreadable one.
+The peer can hold one response while answering other requests; keep normal
+approval rechecks enabled so the kit can hold a verdict across cancel. Keep
+the peer installed across restart. The default returns `Ok(false)`, reporting
+the missing budget fixture rather than passing its cases.
+
+The routing case reuses `routed_account_fixture`, `install_routing_peer` and
+`routing_peer_error_replies`; preserve the authenticated caller and emit the
+scripted spending refusal as an ERROR. The late-answer case uses the existing
+model and tool counters, and the next-run case uses `switch_head_model` and
+`model_requests`. For the restart case, declare `CARD_WITHDRAWAL_CUT` through
+`Harness::declared_points` and implement it with `kill_at` and `restart`. Without
+that cut (or without a way to select the second model), the respective case
+reports N/A. No case orders the cancel reply against the withdrawal request.
+
 ## Waiting for an account (`wait_for_account`)
 
 Contract §9.35 lets an app add `wait_for_account: true` to `session.send` so
