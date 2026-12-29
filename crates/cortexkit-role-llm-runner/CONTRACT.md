@@ -10184,7 +10184,7 @@ group the runner notices it at the end of the turn, tells the model once, and le
      The plan in force at the model's end says who is a person, by the message's stored sender; a sender's predecessor or
      successor (§9.7) counts as the same sender.
   2. No call of `tool` answered it. A call answered it when it stands in a reply that the model wrote with the newest such
-     message in its request, and it ended with a result that isn't an error. A denied, refused, cancelled or failed call doesn't count, and
+     message in its request (the message itself, not a summary that compaction put in its place), and it ended with a result that isn't an error. A denied, refused, cancelled or failed call doesn't count, and
      neither does one with an unknown outcome or one from a reply that was already being written when the message came in.
   3. This run got no reminder yet.
 - [pinned] **When it never reminds:** a run with a structured output format; a run that ends by a hard stop, a step limit, a stop, an
