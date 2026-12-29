@@ -306,6 +306,34 @@ impl<S: RoutingSubject> Suite<'_, S> {
                     }
                 }
             }
+            "select_search_key_reports" => {
+                for (what, members) in [
+                    (
+                        "a refused key",
+                        json!({"outcome":"refused","refusal_class":"credential_refused"}),
+                    ),
+                    (
+                        "a used-up key",
+                        json!({
+                            "outcome":"failed",
+                            "runner_code":"quota_exhausted",
+                            "reset_at_ms":now_ms() + 3_600_000,
+                        }),
+                    ),
+                ] {
+                    let decision = selected(&route, &params).await?;
+                    let mut report = members;
+                    report["decision_id"] = decision["decision_id"].clone();
+                    let _: Value =
+                        answer(&route, ops::ROUTE_REPORT, &report, "search key report").await?;
+                    let next = selected(&route, &params)
+                        .await
+                        .map_err(|error| format!("{what} paused its search route: {error}"))?;
+                    if next["engine"] != decision["engine"] {
+                        return Err(format!("{what} moved the selection to another route"));
+                    }
+                }
+            }
             _ => unreachable!("registered search check"),
         }
         Ok(Ending::Passed)
@@ -385,7 +413,8 @@ mod tests {
         select_search_privacy,
         select_search_allowance,
         select_search_ranking,
-        select_search_reports
+        select_search_reports,
+        select_search_key_reports
     );
 
     #[tokio::test]

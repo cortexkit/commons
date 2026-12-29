@@ -470,6 +470,8 @@ On routes the runner opens, the provider keys session state by (`runner`, `harne
 | `variant` | string, optional | The reasoning variant or effort, when the runner sets one. |
 | `service_tier` | string, optional | The service tier (for example OpenAI's `priority`) when it is not the provider's default. |
 
+An absent `service_tier` and the provider's own default, named (`standard` today), are the same value. A runner compares two `ModelRef`s by that rule, so another spelling of the default is no `tier_change`.
+
 **W3.2 `AppliedView`:** names a view. `version` (integer) and `checksum` (string, W7). A version alone is not enough: a provider restored from an older backup could send different content under a version the runner already applied.
 
 **W3.3 `ProviderRules`**
@@ -1091,7 +1093,7 @@ Causes:
 | `chain_reset` | It is about to start a new request chain on a chained route (connection age or idle limit, a run starting without a kept connection). On a route whose model provider keeps a prefix cache apart from the connection, a new chain does not by itself lose the cached prefix. |
 | `model_change` | The next request uses a different model than the previous one, other than a one-step fallback (RD6). |
 | `effort_change` | The next request uses the same model with a different reasoning effort or thinking mode, and that change loses the cached prefix: a thinking-mode change always, an effort change unless the model keeps its cache across effort changes. `llm-runner/v1` §9.3.6 says when a runner sends it. |
-| `tier_change` | A different service tier. |
+| `tier_change` | The next request uses a different service tier, compared as W3.1 says. The runner rides before the first request at the new tier, also in the middle of a turn, and also on the way back to the default. |
 | `account_change` | A different account. |
 | `surface_change` | A different system prompt or tool definitions. |
 | `over_limit` | Before sending, an exact count exceeds the usable window, or the model provider has refused the request for length (W3.4). |

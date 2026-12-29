@@ -32,6 +32,7 @@ pub const CHECKS: &[CheckSpec] = &[
     check("select_search_allowance", "select_search: allowance routes must be eligible; other kinds refuse the member"),
     check("select_search_ranking", "select_search: allowance zero wins only among adequate routes; grade leads without a level"),
     check("select_search_reports", "select_search: attempt statuses and provider-named waits apply to search decisions"),
+    check("select_search_key_reports", "select_search: a report that one key is refused or used up doesn't pause the route"),
     check("account_head_turn_runner", "account_head_turn: an attested runner's head turn counts toward the cap and is never refused for full places; it may wait for a saved reset"),
     check("account_head_turn_non_runner", "account_head_turn: a non-runner's declaration does not bypass concurrency"),
     check("account_observe_success_clears", "account_observe_success: served retests end only their captured block"),

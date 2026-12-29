@@ -1173,7 +1173,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-compaction"
-version = "0.5.8"
+version = "0.5.9"
 dependencies = [
  "cortexkit-role-llm-runner 0.10.108",
  "serde",
@@ -1319,7 +1319,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-routing"
-version = "0.10.28"
+version = "0.10.29"
 dependencies = [
  "cortexkit-role-budget 0.1.29",
  "cortexkit-role-llm-runner 0.10.108",
@@ -1333,7 +1333,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-routing-conformance"
-version = "0.12.34"
+version = "0.12.35"
 dependencies = [
  "async-trait",
  "cortexkit-role-llm-runner 0.10.108",
