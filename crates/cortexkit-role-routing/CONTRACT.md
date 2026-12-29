@@ -455,6 +455,7 @@ Placement no longer reads these, but `route.account_for`, a runner's
     runner with `account_not_authorized`.
   - `head_choices`: `route.head_choices` (§11.5).
   - `consumer_models`: `route.consumer_models` (§11.6).
+  - `pinnable_models`: `route.pinnable_models` (§11.8).
   - `media_choices`: `route.media_choices` (§11.7).
   - `select_engine`: `route.select_engine` (§13).
   - `engine_reports`: `route.engine_report` (§14); requires `select_engine`.
@@ -3019,6 +3020,60 @@ the router only says what this computer can use.
   `check_media_choices(request, answer)` checks the consumer and kind echo,
   sorting and uniqueness; decoding enforces the billing set. Unknown answer
   members are tolerated.
+
+### 11.8 `route.pinnable_models` — group `pinnable_models`
+
+| Body | Members |
+|---|---|
+| Request (`PinnableModelsRequest`) | `{consumer, query?, limit?, cursor?}` |
+| Answer (`PinnableModelsAnswer`) | `{catalog_version, consumer, models: [{provider, model, display_name?, pinnable, variants, default_variant?, service_tiers, billing?, cause?}], next_cursor?}` |
+
+A caller that lets somebody name a model for one job looks here for the exact name, and
+learns beforehand why a model can't be used.
+
+- [pinned] The group stands alone: a router may declare it without any other optional
+  group, and callers send the operation only to routers that declare it. Admission is
+  exactly select's §1.1 rule, as in §11.6 (`unknown_consumer`, `consumer_not_owned`).
+- [pinned] The project comes from the scope's stamp alone, as on `route.select`. The
+  request has no member for it, and unknown members are refused as
+  `invalid_request {field}`.
+- [pinned] **The answer says what `route.select` would do now** if the same caller, under
+  the same scope, pinned this model with `pin_origin: "user"`, or with a plain `pin` where the
+  caller may not send that member, and named no effort and no service tier. `pinnable: true` means that it would be admitted. With `pinnable: false`
+  there is always a `cause`, and never otherwise: `{code, detail}`, the refusal that
+  select would answer, with the same members, `detail.causes` included when select gives
+  them. A caller shows it like that refusal and never reads a `message` for its meaning.
+- [pinned] It's a picture, not a promise. All rows of one answer come from one state of the
+  router. The caller still handles the refusal of the real select. The read changes
+  nothing: it takes no place in a limit, counts no use, holds no account, asks no
+  provider, and teaches the router nothing.
+- [pinned] `query` is text of at most 256 UTF-8 bytes. It is split into words at white
+  space and at the separators `/ - _ . :`; a model matches when every word is part of
+  `provider/model` or of `display_name`, with the separators taken out on both sides and
+  without regard to upper and lower case. A query that holds something else than white
+  space but no word is `invalid_request {field: "query"}`.
+- [pinned] Without a query, or with only white space, the answer lists the models that can
+  be pinned, and no others. With words it also lists matching models that can't, so that
+  the caller learns the reason. A model that the router doesn't know isn't listed.
+- [pinned] Models that can be pinned come first. Within both halves the order is the
+  router's (the better one for this consumer first, and then by `(provider, model)`), and
+  it is the same on every page. No pair comes twice, also not on another page.
+- [pinned] `variants` and `service_tiers` hold what a pin of this model may name for this
+  consumer, bytewise sorted and unique. A tier is listed only when every listed variant
+  can take it. `default_variant` is in `variants` and has §11.5's meaning. Select refuses
+  a pin with another effort or tier, although the model itself is `pinnable`. A blocked
+  model may have empty lists.
+- [pinned] `billing` has §11.5's closed set and absence rule. A model that can be pinned
+  carries it whenever the router knows it. `display_name` is absent when the router has none.
+- [pinned] `limit` is a whole number from 1 to 100, 25 when absent. `next_cursor` stands
+  only when more models follow. It is opaque, and belongs to its catalog version,
+  consumer, query and project: used with another one it is refused as
+  `invalid_request {field: "cursor"}`, and the caller starts again without it. `limit` may
+  change between pages.
+- [pinned] `check_pinnable_models(request, answer)` checks the echo of `consumer`, the
+  number of rows, the halves, uniqueness, the sorted lists, the default variant, that
+  `cause` stands exactly beside `pinnable: false`, and that a request without words gets no
+  blocked model. Unknown members of the answer are tolerated.
 
 ## 12. Vectors and conformance
 
