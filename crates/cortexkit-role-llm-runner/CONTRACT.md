@@ -7221,6 +7221,21 @@ re-send their bodies.
   runner too, because no `SendReply` could be true; the runner never delivers it, and
   a queued send that came back with an older copy doesn't start by itself. Such
   a send isn't `unknown_send`: that would tell the caller that it never arrived.
+- [pinned] A runner knows only the sends that it accepted itself. So a caller asks about a
+  message that it has begun to hand over, or repeats it, **only** at the runner and under the
+  `session_ref` that it was handed to, also when the chat has moved to another runner or
+  session since. Only `unknown_send` from that runner lets the caller give the message to the
+  present chat, under the same `send_id`. A chat that is missing there, a refused access and a
+  runner that doesn't answer don't: then the message may have arrived, and nobody repeats it by itself.
+- [pinned] For a head whose record from an older version doesn't name the Fonso, the list holds
+  the digest over the `session_ref`. A repeat under the original `session_ref` finds it, so a
+  send of a head is looked up by both. The list may hold every head's send under both names, so
+  that a reader who knows only the original `session_ref` gets the same answer.
+- [pinned] A caller whose own store came back from before a handover doesn't know that there was
+  one. It starts none of the messages that waited in that copy by itself; the person can.
+- [pinned] A Fonso's own chat is known only by a stamped scope that says it's one. An
+  `agent_id` alone doesn't, because a worker or a quick session carries it, too: such a send is
+  looked up by its `session_ref`.
 - [pinned] The chat itself may be gone after the exchange. A keyed send still
   passes the ordinary authorization first; then a hit in the list answers
   `outcome_unknown` before the runner makes anything, a chat included, and

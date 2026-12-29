@@ -166,8 +166,10 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
   from the new files, which the module may have converted. It opens them only to carry over what must never be lost, such as usage records.
 - **What was sent once isn't sent again after a swap.** A place and an undo both exchange a store for one that is older in part, and the
   modules around it may still repeat a request that the other store had accepted (a runner's `send_id`, for example). So whoever makes the exchange, the stopped
-  program or the module at its next registered start, first reads the store that leaves. It has two ways to know its keyed requests again:
-  - **Better: the receipts go along.** They are written into the store that takes the place, in the same step as the files. A repeat then gets the
+  program or the module at its next registered start, first reads the store that leaves. A module knows its keyed requests again in one of three ways:
+  - **Simplest: the receipts aren't exchanged.** They lie in a file of their own that is no entry of the backup, so a place and an undo leave them where they
+    are. That's the way for a module with `copy` and `replaces: entries`, for which `ck` makes the exchange. It fits receipts that say nothing on another computer.
+  - **If the store is exchanged as a whole: the receipts go along.** They are written into the store that takes the place, in the same step as the files. A repeat then gets the
     answer of the first time.
   - **Otherwise a list beside the store**, which no swap exchanges. It holds what is needed to know the requests again, never their content, is on disk before the first
     file moves and stays at least 30 days after the last swap. After a swap the module answers a repeated request from the store's own receipt if there is

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.37
+
+- Follows `cortexkit-role-routing` 0.10.31. The checks are unchanged.
+
 ## 0.12.36
 
 - Follows `cortexkit-role-routing` 0.10.30. The checks are unchanged.

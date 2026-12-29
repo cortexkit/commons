@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.110
+
+- **For callers:** a message is repeated only at the runner that it was handed to, also when the chat has moved to another one since (§9.8). Text only.
+- **For runners:** a Fonso's own chat is known by its stamped scope, never by an `agent_id` alone (§9.8). Text only.
+
 ## 0.10.109
 
 - **For runners and callers:** `outcome_unknown` is a terminal refusal of a send whose receipt left with an exchanged store (§9.8, `errors::SEND_OUTCOME_UNKNOWN`). A caller uses a `send_id` once in a Fonso's own chat, across all its sessions.
