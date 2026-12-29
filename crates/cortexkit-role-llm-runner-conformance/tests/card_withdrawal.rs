@@ -406,7 +406,6 @@ impl LlmRunnerSubject for Fake {
             Capability::Queue,
             Capability::Interrupt,
             Capability::TranscriptReads,
-            Capability::RoutedAccounts,
         ]);
         if self.group {
             declared.insert(Capability::CardWithdrawal);

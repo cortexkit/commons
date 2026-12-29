@@ -29,6 +29,19 @@ use crate::{
     RunnerRoute,
 };
 
+/// The requirement members that every router of `routing/v1` reads. A runner may refuse
+/// a describe answer without them, and then it asks this peer nothing.
+const REQUIREMENT_FIELDS: [&str; 8] = [
+    "iq",
+    "eq",
+    "context_window",
+    "max_output_tokens",
+    "tools",
+    "tool_capabilities",
+    "modalities",
+    "structured_output",
+];
+
 /// One actual routing request, including the authenticated calling runner.
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
@@ -178,12 +191,12 @@ impl RecordingRoutingPeer {
         });
         match method {
             "role.describe" if state.withdrawal_card_limit.is_some() => Ok(json!({"result": {
-                "role":"routing", "version":1, "consumers":[], "requirement_fields":[],
+                "role":"routing", "version":1, "consumers":[], "requirement_fields":REQUIREMENT_FIELDS,
                 "detail_supported":true, "capabilities":["account_release", "account_for_card"],
                 "ops":["role.describe","route.select","route.report","route.account_for","route.account_observe","route.account_release"]
             }})),
             "role.describe" if state.pool_reset_hold.is_some() => Ok(json!({"result": {
-                "role":"routing", "version":1, "consumers":[], "requirement_fields":[],
+                "role":"routing", "version":1, "consumers":[], "requirement_fields":REQUIREMENT_FIELDS,
                 "detail_supported":false, "capabilities":["account_continue"],
                 "ops":["role.describe","route.select","route.report","route.account_for","route.account_observe"]
             }})),
