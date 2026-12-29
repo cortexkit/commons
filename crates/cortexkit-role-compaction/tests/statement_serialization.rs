@@ -3,7 +3,7 @@ use cortexkit_role_compaction::{
     read::Cursor,
     ride::RideCause,
     rules::{EditCost, ProviderRules, SignedParts},
-    setup::{ForkedFrom, Limits, ModelRef, PageLimits, SetupRequest, WindowLimits},
+    setup::{ForkedFrom, Limits, ModelRef, PageLimits, SetupAnswer, SetupRequest, WindowLimits},
     tokens::SurfaceTokens,
     view::AppliedView,
     SignedFloor,
@@ -114,6 +114,24 @@ fn the_hosts_own_compaction_is_named_only_to_a_provider_that_declares_it() {
             declared
         );
     }
+}
+
+#[test]
+fn a_host_that_can_compact_says_so_and_an_answer_leaves_it_to_the_host() {
+    assert!(!SETUP_LEGACY.contains("host_can_compact"));
+    for flag in [true, false] {
+        let wire = serde_json::to_string(&setup().with_host_can_compact(flag)).unwrap();
+        let read: SetupRequest = serde_json::from_str(&wire).unwrap();
+        assert_eq!(read.host_can_compact, Some(flag));
+    }
+    for head in [true, false] {
+        let wire = format!(r#"{{"answer":"host_compacts","head":{head}}}"#);
+        let read: SetupAnswer = serde_json::from_str(&wire).unwrap();
+        assert_eq!(read, SetupAnswer::HostCompacts { head });
+        assert_eq!(serde_json::to_string(&read).unwrap(), wire);
+    }
+    // Without `head` a runner couldn't tell whether views will come.
+    assert!(serde_json::from_str::<SetupAnswer>(r#"{"answer":"host_compacts"}"#).is_err());
 }
 
 /// A fork's origin is named only to a provider that can copy from it, and

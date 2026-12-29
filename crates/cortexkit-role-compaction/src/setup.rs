@@ -132,6 +132,10 @@ pub struct SetupRequest {
     /// `compaction-forks/v1`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub forked_from: Option<ForkedFrom>,
+    /// Only `true` says that this session's host can compact by itself, so
+    /// that the provider may leave it to the host (S8).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_can_compact: Option<bool>,
     /// The runner's clock, in milliseconds since the Unix epoch.
     #[serde(deserialize_with = "crate::integer::required")]
     pub now: u64,
@@ -254,6 +258,12 @@ open_tagged! {
 pub enum SetupAnswer, "answer" {
     /// The provider manages the session from now on.
     Ready => "ready",
+    /// The person left compaction to the host (CONTRACT.md S8). With `head`
+    /// the provider still inserts messages at the start; without it, it sends
+    /// no view. Answer this only to a Setup with `host_can_compact: true`.
+    HostCompacts => "host_compacts" {
+        head: bool
+    },
 }
 }
 
@@ -289,6 +299,7 @@ impl SetupRequest {
             sealed_through: None,
             host_compacted_through: None,
             forked_from: None,
+            host_can_compact: None,
         }
     }
 
@@ -369,6 +380,11 @@ impl SetupRequest {
         self
     }
 
+    pub fn with_host_can_compact(mut self, host_can_compact: bool) -> Self {
+        self.host_can_compact = Some(host_can_compact);
+        self
+    }
+
     /// Name a fork's origin only when the provider declares its capability
     /// (M4). Without it the runner doesn't enroll the fork (M2).
     pub fn with_forked_from(mut self, origin: ForkedFrom, declared: bool) -> Self {
@@ -392,7 +408,7 @@ impl Serialize for SetupRequest {
                 required context_window, required output_reserve, required rules,
                 required detects, optional applied_view, optional newest,
                 optional sealed_through, optional host_compacted_through,
-                optional forked_from, required now])
+                optional forked_from, optional host_can_compact, required now])
     }
 }
 

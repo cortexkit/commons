@@ -43,6 +43,10 @@ from a runner whose host compacted by itself up to `message-b`: no view applies,
 and the provider owes one whose cut reaches at least that message (M3).
 `view-cut-before-host-compaction.json` refuses one that doesn't.
 
+`setup-host-can-compact-request.json` comes from a runner whose host can compact
+by itself, and `setup-answer-host-compacts.json` leaves it to the host while the
+provider still inserts its head (S8).
+
 `setup-forked-from-request.json` is the Setup of a fork that shares its first two
 entries with the session `example-origin` (M4).
 
