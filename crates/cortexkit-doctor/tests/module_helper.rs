@@ -199,6 +199,29 @@ fn module_helper_process_check_owns_stdout_after_callback_and_return() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn module_helper_process_says_why_a_document_was_not_written() {
+    for (args, exit) in [(vec!["check", "--json"], 1), (vec!["manifest"], 1)] {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", "module_helper_fixture_child", "--nocapture"])
+            .env(CHILD, "/dev/full")
+            .env("CK_DOCTOR_MODULE_HELPER_MODE", "println")
+            .env("CK_DOCTOR_MODULE_HELPER_ARGC", args.len().to_string());
+        for (i, arg) in args.iter().enumerate() {
+            command.env(format!("CK_DOCTOR_MODULE_HELPER_ARG_{i}"), arg);
+        }
+        let child = command.output().unwrap();
+        assert_eq!(child.status.code(), Some(exit), "{args:?}");
+        let said = String::from_utf8_lossy(&child.stderr);
+        assert!(
+            said.contains("the result couldn't be written: No space left on device"),
+            "{args:?}: {said}"
+        );
+    }
+}
+
 #[test]
 fn module_helper_process_help_at_each_level_ignores_invalid_manifest() {
     let exe = std::env::current_exe().unwrap();

@@ -142,14 +142,14 @@ pub fn run_with(
         return ExitCode::FAILURE;
     }
 
-    let written = match command {
-        Command::Manifest => stdout.write_all(manifest.as_bytes()).is_ok(),
+    let done = match command {
+        Command::Manifest => written(stdout.write_all(manifest.as_bytes())),
         Command::Check(mode) => {
             // This is the only place that looks at the variable. Everything
             // below takes its value as an argument, so tests can supply one.
             let reads = std::env::var_os(READS_VARIABLE);
             checked(|| check(mode), reads.as_deref())
-                .is_ok_and(|(_, bytes)| stdout.write_all(&bytes).is_ok())
+                .is_ok_and(|(_, bytes)| written(stdout.write_all(&bytes)))
         }
         Command::Fix(id, digest, mode) => {
             let request = FixRequest {
@@ -162,14 +162,25 @@ pub fn run_with(
             let output = request
                 .apply(&mut check, &mut preflight, fix, &hooks)
                 .unwrap_or_else(Stop::output);
-            json_line(&output).is_some_and(|bytes| stdout.write_all(&bytes).is_ok())
+            json_line(&output).is_some_and(|bytes| written(stdout.write_all(&bytes)))
         }
     };
-    if written {
+    if done {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
     }
+}
+
+/// Whether a document left this program. A failure is explained on stderr, for the person who
+/// redirected it to a full disk. A reader that is gone has nobody to tell.
+fn written(result: io::Result<()>) -> bool {
+    if let Err(error) = &result {
+        if error.kind() != io::ErrorKind::BrokenPipe {
+            cortexkit_cli_output::errln!("the result couldn't be written: {error}");
+        }
+    }
+    result.is_ok()
 }
 
 fn json_line(value: &impl Serialize) -> Option<Vec<u8>> {

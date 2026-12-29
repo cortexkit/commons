@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.41
+
+- For `cortexkit-role-routing` 0.10.34. The cases are the same.
+
 ## 0.12.40
 
 - `pinnable_models_select_agreement` accepts a countdown (`causes[].values.delay`, `retry_after_ms`, `retry_after_s`) that went on between the two calls, by at most the time that passed. Everything else has to be equal, as before.
