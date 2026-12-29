@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.113
+
+- Contract: a message that goes to the present chat after `unknown_send` may carry an ID that the caller derives the same way every time (section 9.8). The exact repeat of the send that made a session gets its receipt also after a refresh of the plan (section 10.1). No change to the types.
+
 ## 0.10.112
 
 - **For runners whose store can be restored:** a send of a head from before an exchange is looked up under its `session_ref` and under the Fonso of the chat, never only under the sender's stamp, and it's still found after one Fonso's chat was merged into another's (§9.8). Text only.

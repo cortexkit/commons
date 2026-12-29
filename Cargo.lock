@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-cli-output"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "cortexkit-compaction-view"
@@ -1097,7 +1097,7 @@ dependencies = [
 name = "cortexkit-role-agent-data"
 version = "0.5.6"
 dependencies = [
- "cortexkit-role-llm-runner 0.10.112",
+ "cortexkit-role-llm-runner 0.10.113",
  "serde",
  "serde_json",
  "serde_json_canonicalizer",
@@ -1180,7 +1180,7 @@ dependencies = [
 name = "cortexkit-role-compaction"
 version = "0.5.9"
 dependencies = [
- "cortexkit-role-llm-runner 0.10.112",
+ "cortexkit-role-llm-runner 0.10.113",
  "serde",
  "serde_jcs",
  "serde_json",
@@ -1246,7 +1246,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-llm-runner"
-version = "0.10.112"
+version = "0.10.113"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -1264,13 +1264,13 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-llm-runner-conformance"
-version = "0.19.119"
+version = "0.19.120"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
  "cortexkit-rich-ui-syntax 0.4.2",
  "cortexkit-role-harness",
- "cortexkit-role-llm-runner 0.10.112",
+ "cortexkit-role-llm-runner 0.10.113",
  "cortexkit-role-step-transform-provider",
  "cortexkit-role-tool-provider",
  "futures-util",
@@ -1327,7 +1327,7 @@ name = "cortexkit-role-routing"
 version = "0.10.31"
 dependencies = [
  "cortexkit-role-budget 0.1.29",
- "cortexkit-role-llm-runner 0.10.112",
+ "cortexkit-role-llm-runner 0.10.113",
  "cortexkit-role-media 0.2.3",
  "cortexkit-role-tool-provider",
  "serde",
@@ -1341,7 +1341,7 @@ name = "cortexkit-role-routing-conformance"
 version = "0.12.37"
 dependencies = [
  "async-trait",
- "cortexkit-role-llm-runner 0.10.112",
+ "cortexkit-role-llm-runner 0.10.113",
  "cortexkit-role-routing",
  "serde",
  "serde_json",
@@ -1353,7 +1353,7 @@ dependencies = [
 name = "cortexkit-role-step-transform-provider"
 version = "0.6.4"
 dependencies = [
- "cortexkit-role-llm-runner 0.10.112",
+ "cortexkit-role-llm-runner 0.10.113",
  "serde",
  "serde_json",
 ]
@@ -1541,7 +1541,7 @@ name = "cortexkit-usage-steps"
 version = "0.2.13"
 dependencies = [
  "chrono",
- "cortexkit-role-llm-runner 0.10.112",
+ "cortexkit-role-llm-runner 0.10.113",
  "serde",
  "serde_json",
  "sha2 0.10.9",
