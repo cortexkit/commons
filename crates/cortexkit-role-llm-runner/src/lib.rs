@@ -28,6 +28,7 @@
 use bytes as _;
 
 pub mod adopt;
+pub mod answer_check;
 pub mod app_readers;
 pub mod archive_prunes_reasoning;
 pub mod attachments;
@@ -409,6 +410,9 @@ pub mod capabilities {
     /// A question about spending that an ended run leaves open is withdrawn after
     /// the run's end, also over a restart (CONTRACT §6.2). No op of its own.
     pub const CARD_WITHDRAWAL: &str = "card_withdrawal";
+    /// One reminder in the same run when a person's message got no answer through
+    /// the plan's tool (CONTRACT §9.42). Requires [`CALL_YIELD`].
+    pub const ANSWER_CHECK: &str = "answer_check";
     /// Structured causes beside the runner's existing codes and states.
     pub const CAUSES: &str = "causes";
     /// Opaque session storage/backup/cost labels with listed backup classes.
@@ -773,6 +777,7 @@ pub mod capabilities {
         (ON_SPEND_LIMIT, &[ops::SESSION_SEND]),
         (OTHER_KEY_AT_LIMIT, &[]),
         (CARD_WITHDRAWAL, &[]),
+        (ANSWER_CHECK, &[ops::SESSION_SEND]),
         (DECISION_ACCOUNTS_ONLY, &[]),
         (CAUSES, &[ops::SESSION_SEND, ops::SESSION_HEAD]),
         (SESSION_CLASS, &[ops::SESSION_SEND]),

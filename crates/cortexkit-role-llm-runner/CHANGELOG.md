@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.115
+
+- New describe group `answer_check` (`answer_check::AnswerCheck`, §9.42): when a person's message got no answer through the tool that the plan names, the runner tells the model once and lets it go on in the same run. It never files a card and never waits. The stored reminder has the host code `answer_check`.
+
 ## 0.10.114
 
 - New describe group `card_withdrawal` (`capabilities::CARD_WITHDRAWAL`, section 6.2): a runner that declares it withdraws the question about spending that a cancelled run leaves open, and goes on trying after a restart. Without it the card may stay until it's answered or expires. For every runner, a cancel doesn't wait for the card.

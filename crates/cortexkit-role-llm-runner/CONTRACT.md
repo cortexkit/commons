@@ -443,6 +443,7 @@ format stays between the catalog and the runner.
 | `session_class` | `session.send` with `session_class`; declares `backup_classes`, the labels the runner backs up | §9 |
 | `plan_view` | `session.plan_view`, the applied plan's system text and offered tools | §4.9 |
 | `turn_end_word` | `session.send` with `plan.turn_end_word`; `session.plan_view` serves it (requires `plans` and `plan_view`) | §9.27 |
+| `answer_check` | `session.send` with `plan.answer_check`: one reminder in the same run when a person's message got no answer through the named tool (requires `call_yield`) | §9.42 |
 | `call_identity` | No added op; `call_key`, `schema_pin` and `call_carrier` on reader call facts (it requires `history_display` or `live_events`) | §9.16 |
 | `read_display_facts` | `session.read` (`include_display_facts`, entry client ids, module senders, creation times, tool times, assistant completion times and reasoning summaries) | §4.2, §4.7.1 |
 | `call_outcomes` | No added op; `outcome` and `output_bytes` beside each call's `finished_at`, as soon as that call ends (it requires `read_display_facts` or `history_display`) | §4.7.2 |
@@ -10155,6 +10156,57 @@ own limit", which also says what a key's own limit and a wider one are). It paus
   `cost: "nothing_extra"` (routing §5.7). At their admission routing's own search counts for them as for every request.
 - [pinned] A runner carries the restriction of such a decision into everything that it does for the run: a new admission, a pause, a recovery and
   every paid request beside it. When routing can't be asked, it doesn't fall back to an account of its own.
+
+### 9.42 `answer_check`: one reminder when a person's message got no answer
+
+In some chats only one tool reaches the person, for example `say`; the model's other text is a work note. A
+model sometimes writes its answer as such a note and ends its turn. The person then waits for nothing. With this
+group the runner notices it at the end of the turn, tells the model once, and lets it go on in the same run.
+
+- [pinned] `answer_check` is an opt-in describe group (added in 0.10.115). It requires `call_yield`, because
+  `PlanSender.person` says which messages are the person's (§9.21); a declaration without it is refused as
+  `answer_check_without_call_yield`. It adds no operation.
+- [pinned] The plan member is `answer_check: {tool: string, text: string}` (`answer_check::AnswerCheck`). `tool` is the
+  model-facing name of the tool that answers, 1 to 128 characters that a plan's tool name may have. `text` is the reminder, 1 to 2,048 bytes of UTF-8 and
+  not only whitespace. Unknown members, a present `null` and other values are refused `invalid_params {field: "plan.answer_check"}`
+  before anything is written, and so is the member at a runner without the group. A composer sends it only to a runner that declares it. It SHOULD
+  come with `reply_method: "say"` (§9.28), so that readers know what the model's other text is.
+- [pinned] The member applies with the rest of the plan (§10.2). The plan in force when the model ends counts. It says nothing about
+  the tool itself: if the plan in force offers no tool of that name, the runner doesn't check. `session.plan_view` doesn't serve the
+  member.
+- [pinned] **When the runner checks.** The model has ended a run by itself: the run would now end `completed`, its last reply has no
+  open tool call, and nothing that may join this run is waiting. A message that may still join goes in first, by its own
+  delivery rules, and the check applies at the next such end. A queued message that starts a run of its own does so after this run, as always.
+- [pinned] **When it reminds.** All of these hold:
+  1. The run holds at least one message of the person: a stored message whose attested sender is a plan sender with `person: true`,
+     without `notice: true` and without `speaks_for`. What the person typed into the host's own interface counts the same.
+     The message that started the run counts, and so do those that joined it.
+  2. No call of `tool` answered it. A call answered it when it stands in a reply that the model wrote with the newest such
+     message in its request, and it ended with a result that isn't an error. A denied, refused, cancelled or failed call doesn't count, and
+     neither does one with an unknown outcome or one from a reply that was already being written when the message came in.
+  3. This run got no reminder yet.
+- [pinned] **When it never reminds:** a run with a structured output format; a run that ends by a hard stop, a step limit, a stop, an
+  error, a refusal or a context limit; a run that waits or is paused; a run with a held call or a call with an unknown outcome; a side
+  question (`session.fork_ask`); and a turn that the runner doesn't own the requests of.
+- [pinned] **The reminder.** The runner stores `text` as a message of its own at the end of the chat and makes one more step in the **same
+  run**. Where the route takes system text after a model's reply (`turn_system`, §9.7), it goes out so; on every other route
+  it goes out as text in the form that the runner uses for its own notes. The stored message has the host mark and the code `answer_check` (§4.7, `host: true`,
+  `host_code: "answer_check"`), the run's id, and no sender. Readers don't show it as the person's or the model's words. It keeps its place and its bytes in
+  every later request, as every stored message does.
+- [pinned] **It is one run.** Between the model's end and the extra step there is no `run_finished`, no `idle_start` delivery, no change of `run.status` to an
+  ended state, and no start of a queued run. `step_started` and `step_finished` are sent as for every step. The last assistant row of the run stays what `run.result`
+  answers with, so after a reminder it's the reply to the reminder, also when that is only the closing word (§9.27).
+- [pinned] **After it the run goes on as usual.** Its calls run, further steps follow, and the model's next end is the run's end, whether or not
+  the tool was called.
+- [pinned] **The extra step never makes anybody wait.** It counts against the run's step limit and has its own spending check like every step, but with
+  `card: "never"`, and the runner waits for nothing: not for a card, a plan's reset, a sign-in, a budget owner that is away, or a
+  provider that is overloaded, beyond the ordinary retries inside the step. It changes neither account nor model for it. When the step can't go out
+  or fails before any output, the run ends `completed` as it would have without the check. The stored reminder stays.
+  Once the step has given output, it's an ordinary step.
+- [pinned] **Once per run, for good.** That the run was reminded is stored in the same write as the reminder. A restart of the runner between the
+  model's end and that write checks again and comes to the same answer; after it the run goes on with the step. A fork or a move at that
+  point takes the fact along and reminds nobody a second time for the same message. An undo of the reminder's place takes both away.
+- [pinned] Compaction and backup read the reminder like every message of the runner's own; it's no transcript change beyond an added entry.
 
 ## 10. `session.baseline` and the admission reply
 
