@@ -165,18 +165,17 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
   too, and that it's kept for 30 days. So no program refuses an undo because of newer data, and there's no flag for it. A program needs nothing
   from the new files, which the module may have converted. It opens them only to carry over what must never be lost, such as usage records.
 - **What was sent once isn't sent again after a swap.** A place and an undo both exchange a store for one that is older in part, and the
-  modules around it may still repeat a request that the other store had accepted. So whoever makes the exchange, the stopped program or the
-  module at its next registered start, first reads the store that leaves and writes what is needed to know its keyed requests again (a runner's
-  `send_id`, for example), never their content, into a list beside the store that no swap exchanges. The list is on disk before the first file moves and stays at
-  least 30 days after the last swap. If the store that leaves can't be read, nothing is exchanged. Ordinary work writes nothing for this. After a
-  swap the module answers a repeated request from the store's own receipt if there is one. If only the list knows it, the outcome is unknown: it says
-  so for good, and neither does it again nor asks for another try.
-- **[pinned] Every try to place starts with an empty undo folder.** A `place` that was cut off is undone and then called again with the same undo folder. In
-  between, `ck` empties it: it holds half-restored data that no module ever ran with. So a `taken-back/` that a program finds is always from the undo that it is finishing.
-  After an answer of `undone`, `ck` never calls `--undo` again unless another `place` came in between.
-- **A program may finish at its module's first start,** for example because a stopped program gets no keys: it places the data where no old version
-  of it would start anything, and leaves `restored.json` in its data folder. Then the same rule holds as for `copy` (section 2): the module
-  deletes the file when it has taken the data over, or refuses with `restored-refused.json`, and until then opens nothing of it.
+  modules around it may still repeat a request that the other store had accepted (a runner's `send_id`, for example). So whoever makes the exchange, the stopped
+  program or the module at its next registered start, first reads the store that leaves. It has two ways to know its keyed requests again:
+  - **Better: the receipts go along.** They are written into the store that takes the place, in the same step as the files. A repeat then gets the
+    answer of the first time.
+  - **Otherwise a list beside the store**, which no swap exchanges. It holds what is needed to know the requests again, never their content, is on disk before the first
+    file moves and stays at least 30 days after the last swap. After a swap the module answers a repeated request from the store's own receipt if there is
+    one. If only the list knows it, the outcome is unknown: it says so for good, and neither does it again nor asks for another try.
+
+  Ordinary work writes nothing for this. If the store that leaves can't be read, an undo exchanges nothing, and neither does a place without the person's
+  confirmation. With a confirmed row `unreadable` (section 4) the place goes on without the receipts, because a damaged store is a good reason for a restore;
+  a list that is kept notes that it's incomplete.
 - **An undo may finish at the next start in the same way.** `--undo` then checks the open step (section 4), moves the old files out of the undo folder into a
   place of the module's own, writes a receipt that names the run and both stores, and answers `undone` with `pending_start` (section 4). What the module has now stays where it is until that start makes the exchange; before it, the module admits no work. The start goes by the receipt and doesn't ask for the run again, which may be
   over. Called again before that, `--undo` changes nothing and answers `undone`. As long as the exchange is open, `--here` refuses, so no other restore begins, and the
