@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.53
+
+- Follows the contract 0.15.48.
+
 ## 0.15.52
 
 - For cortexkit-role-tool-provider 0.15.47. The cases are the same.

@@ -153,6 +153,12 @@ pub const SCOPE_NOT_SYNCED: &str = "scope_not_synced";
 /// retries the same request: `withdraw_pending`, `scope_not_synced`, or any code subc itself
 /// retries (`module_reloading`, `module_warming`, `target_unavailable`,
 /// `module_timeout`). Every other code is terminal for that request.
+///
+/// It's for `tool.withdraw` and for opening a route, where a repeat does no harm. It proves nothing
+/// about a `tool.call` that was already sent: a provider can write the same code after it
+/// started. Only an error that the service itself wrote (`daemon_origin` of the client
+/// library) with `module_reloading`, `unknown_channel` or `stale_route_epoch`, or a trusted
+/// `route_busy`, proves that the call never reached the provider.
 pub fn is_transient(code: &str) -> bool {
     code == WITHDRAW_PENDING
         || code == SCOPE_NOT_SYNCED

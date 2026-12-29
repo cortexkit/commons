@@ -140,14 +140,15 @@ impl CarrierBook {
     }
 
     /// The `request` to send with `callosum.fleet_resync` when [`crate::Guard::paused`] says
-    /// that a catch-up is needed, or to acknowledge a hold. `None` if there's neither a fleet
-    /// nor a hold.
+    /// that a catch-up is needed, or to acknowledge a hold. `None` without a fleet, and with a
+    /// hold also until a book of this run has named the fleet: Connected Devices takes an
+    /// acknowledgment only for the fleet that it named.
     ///
     /// It's the same one when the module has to ask again, so a late answer to the first time
     /// still counts. It's another one after a change of fleet, known membership or hold, after
     /// [`Self::lost`] and after a start of the module.
     pub fn question(&mut self, random: &mut dyn FnMut(&mut [u8])) -> Option<&str> {
-        if self.fleet_id.is_none() && self.hold.is_none() {
+        if self.fleet_id.is_none() || (self.hold.is_some() && !self.read_first_book) {
             return None;
         }
         let id = self

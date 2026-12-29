@@ -3,6 +3,7 @@
 ## 0.3.12
 
 - The contract no longer lets a module go by the order of messages when a "caught up" names no question.
+- A hold is acknowledged only after a book has named the fleet: `CarrierBook::question` gives nothing before.
 
 ## 0.3.11
 
