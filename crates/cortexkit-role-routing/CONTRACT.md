@@ -3040,6 +3040,8 @@ learns beforehand why a model can't be used.
 - [pinned] The group stands alone: a router may declare it without any other optional
   group, and callers send the operation only to routers that declare it. Admission is
   exactly select's §1.1 rule, as in §11.6 (`unknown_consumer`, `consumer_not_owned`).
+  The read covers only consumers of the kind `llm`. An admitted consumer that declares another kind is
+  `invalid_request {field: "consumer"}`, because no language model can be pinned for it (§16.4).
 - [pinned] The project comes from the scope's stamp alone, as on `route.select`. The
   request has no member for it, and unknown members are refused as
   `invalid_request {field}`.
