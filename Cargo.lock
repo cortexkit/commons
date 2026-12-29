@@ -1059,7 +1059,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-restore"
-version = "0.1.12"
+version = "0.1.13"
 dependencies = [
  "cortexkit-causes",
  "serde",

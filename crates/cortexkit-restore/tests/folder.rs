@@ -3,9 +3,9 @@ use std::path::Path;
 
 use cortexkit_restore::answer::codes;
 use cortexkit_restore::folder::{
-    restore_json_sha256, FolderEntry, FolderError, Handoff, Restored, RestoredStatus,
+    restore_json_sha256, FolderEntry, FolderError, Handoff, Restored, RestoredStatus, Undone,
     DOCUMENT_NAME, FORMAT, MAX_DOCUMENT_BYTES, MAX_ENTRIES, PROGRESS_NAME, REFUSED_NAME,
-    RESTORED_NAME,
+    RESTORED_NAME, UNDONE_NAME,
 };
 use cortexkit_restore::plan::{LostComputer, Plan};
 use serde_json::{json, Value};
@@ -1003,5 +1003,35 @@ fn a_folder_has_to_be_from_the_computer_that_the_plan_names() {
         if let Err(error) = answer {
             assert_eq!(error.code(), codes::FOLDER_UNREADABLE, "{case}");
         }
+    }
+}
+
+#[test]
+fn an_undo_leaves_a_sign_until_the_module_has_moved_its_due_times() {
+    let data = tempfile::tempdir().unwrap();
+    assert!(Undone::take(data.path()).unwrap().is_none());
+
+    Undone::write(data.path(), "rr_5f0c", 1_798_290_000_000, 1_798_380_000_000).unwrap();
+    let path = data.path().join(UNDONE_NAME);
+    let written: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(
+        written,
+        json!({"v": 1, "restore_run": "rr_5f0c", "restored_at_ms": 1_798_290_000_000_u64, "undone_at_ms": 1_798_380_000_000_u64})
+    );
+
+    let undone = Undone::take(data.path()).unwrap().expect("present");
+    assert_eq!(undone.restore_run, "rr_5f0c");
+    assert_eq!(undone.restored_at_ms, 1_798_290_000_000);
+    assert_eq!(undone.undone_at_ms, 1_798_380_000_000);
+    undone.done().unwrap();
+    undone.done().unwrap();
+    assert!(!path.exists());
+
+    for unreadable in [
+        "{",
+        r#"{"v":2,"restore_run":"r","restored_at_ms":1,"undone_at_ms":2}"#,
+    ] {
+        fs::write(&path, unreadable).unwrap();
+        assert!(Undone::take(data.path()).is_err(), "{unreadable}");
     }
 }

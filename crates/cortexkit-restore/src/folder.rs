@@ -22,6 +22,7 @@ pub const DOCUMENT_NAME: &str = "restore.json";
 pub const RESTORED_NAME: &str = "restored.json";
 pub const REFUSED_NAME: &str = "restored-refused.json";
 pub const PROGRESS_NAME: &str = "restored-progress.json";
+pub const UNDONE_NAME: &str = "undone.json";
 
 /// 1 MiB: a document larger than this is refused.
 pub const MAX_DOCUMENT_BYTES: usize = 1024 * 1024;
@@ -920,14 +921,7 @@ impl Restored {
     /// Ending 1: the module took the data over. Deletes `restored.json`, which
     /// is how `ck` knows. Idempotent if the file is already gone.
     pub fn done(&self) -> Result<(), FolderError> {
-        match fs::remove_file(&self.path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(FolderError::Io {
-                path: self.path.clone(),
-                message: error.to_string(),
-            }),
-        }
+        remove_if_there(&self.path)
     }
 
     /// Ending 2: the module cannot use the data. Leaves `restored.json` in
@@ -979,6 +973,91 @@ impl Restored {
 
     fn sibling(&self, name: &str) -> PathBuf {
         self.path.with_file_name(name)
+    }
+}
+
+/// `undone.json`: `ck` put the old data of a `copy` module back after the module
+/// had run on the restored data. The next start moves everything that was due
+/// between the two times to its next regular time and then calls [`Self::done`].
+///
+/// A module that doesn't know the file leaves it, and `ck` waits for nobody.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Undone {
+    pub v: u64,
+    pub restore_run: String,
+    pub restored_at_ms: u64,
+    pub undone_at_ms: u64,
+    #[serde(skip)]
+    path: PathBuf,
+}
+
+impl Undone {
+    /// Publishes `undone.json` in an existing data folder before the module starts.
+    pub fn write(
+        data_folder: impl AsRef<Path>,
+        restore_run: impl Into<String>,
+        restored_at_ms: u64,
+        undone_at_ms: u64,
+    ) -> Result<(), FolderError> {
+        let path = data_folder.as_ref().join(UNDONE_NAME);
+        let undone = Self {
+            v: 1,
+            restore_run: restore_run.into(),
+            restored_at_ms,
+            undone_at_ms,
+            path: path.clone(),
+        };
+        let bytes =
+            serde_json::to_vec(&undone).map_err(|error| FolderError::MalformedDocument {
+                message: format!("could not encode undone.json: {error}"),
+            })?;
+        write_file_no_link(&path, &bytes)
+    }
+
+    /// Reads `data_folder/undone.json`. `Ok(None)` means that no undo waits here.
+    /// A file that can't be read is an error: the module then still moves
+    /// everything that is due now, because work may have been done already.
+    pub fn take(data_folder: impl AsRef<Path>) -> Result<Option<Self>, FolderError> {
+        #[derive(Deserialize)]
+        struct Document {
+            v: u64,
+            restore_run: String,
+            restored_at_ms: u64,
+            undone_at_ms: u64,
+        }
+
+        let path = data_folder.as_ref().join(UNDONE_NAME);
+        let Some(bytes) = read_bounded_no_link(&path)? else {
+            return Ok(None);
+        };
+        let malformed = |message: String| FolderError::MalformedDocument { message };
+        let read: Document = serde_json::from_slice(&bytes)
+            .map_err(|error| malformed(format!("undone.json is not valid: {error}")))?;
+        if read.v != 1 {
+            return Err(malformed(format!("undone.json has version {}", read.v)));
+        }
+        Ok(Some(Self {
+            v: read.v,
+            restore_run: read.restore_run,
+            restored_at_ms: read.restored_at_ms,
+            undone_at_ms: read.undone_at_ms,
+            path,
+        }))
+    }
+
+    /// The due times are moved. Deletes the file; it's no error if it's already gone.
+    pub fn done(&self) -> Result<(), FolderError> {
+        remove_if_there(&self.path)
+    }
+}
+
+fn remove_if_there(path: &Path) -> Result<(), FolderError> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(FolderError::Io {
+            path: path.to_path_buf(),
+            message: error.to_string(),
+        }),
+        _ => Ok(()),
     }
 }
 
