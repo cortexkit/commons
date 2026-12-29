@@ -20,7 +20,9 @@ mod extensions;
 mod fork_of;
 #[cfg(test)]
 mod gateway_catalog;
+mod key_search;
 mod model_retired;
+mod nothing_extra;
 mod observe_success;
 mod pin_origin;
 mod placement;
@@ -306,6 +308,9 @@ type ObserveRetest = (ObserveScope, ObserveBlock);
 
 #[derive(Default)]
 struct State {
+    key_search: Option<key_search::Budget>,
+    paid_overage: Option<String>,
+    restricted_decisions: BTreeSet<String>,
     pool_reset: Option<(
         cortexkit_role_routing_conformance::PoolResetFixture,
         Option<u64>,
@@ -1071,6 +1076,7 @@ impl RoutingSubject for FakeSubject {
             stamp: stamp.clone(),
             spend_check_wait_consumer: false,
             spending_unsettled_consumer: false,
+            keys_exhausted_consumer: false,
         })
     }
 
@@ -1086,6 +1092,7 @@ impl RoutingSubject for FakeSubject {
                 && capabilities.contains(&wire::SPEND_CHECK_WAIT_CONSUMER));
         route.spending_unsettled_consumer =
             capabilities.contains(&wire::SPENDING_UNSETTLED_CONSUMER);
+        route.keys_exhausted_consumer = capabilities.contains(&"spend-keys-exhausted/v1");
         Ok(Some(route))
     }
 
@@ -1126,6 +1133,52 @@ impl RoutingSubject for FakeSubject {
             ),
         ))
     }
+
+    async fn configure_key_search_budget(
+        &self,
+        fixture: &cortexkit_role_routing_conformance::KeySearchBudget,
+    ) -> Result<bool, String> {
+        self.state
+            .lock()
+            .unwrap()
+            .key_search
+            .get_or_insert_with(Default::default)
+            .fixture = Some(fixture.clone());
+        Ok(true)
+    }
+
+    async fn key_search_budget_trace(
+        &self,
+    ) -> Result<Option<cortexkit_role_routing_conformance::KeySearchBudgetTrace>, String> {
+        Ok(self
+            .state
+            .lock()
+            .unwrap()
+            .key_search
+            .as_ref()
+            .map(key_search::Budget::trace))
+    }
+
+    async fn restart_for_spending_limits(&self) -> Result<bool, String> {
+        if self.defects.extension == Some("key_search_lost_answer") {
+            if let Some(budget) = self.state.lock().unwrap().key_search.as_mut() {
+                budget.pending.clear();
+            }
+        }
+        Ok(true)
+    }
+
+    async fn configure_paid_overage(&self, credential: &str) -> Result<bool, String> {
+        if self
+            .defects
+            .extension
+            .is_none_or(|name| !name.starts_with("nothing_extra_"))
+        {
+            return Ok(false);
+        }
+        self.state.lock().unwrap().paid_overage = Some(credential.into());
+        Ok(true)
+    }
 }
 
 /// A route to the fake, carrying the caller and scope it was opened under.
@@ -1155,6 +1208,7 @@ pub struct FakeRoute {
     stamp: RouteStamp,
     spend_check_wait_consumer: bool,
     spending_unsettled_consumer: bool,
+    keys_exhausted_consumer: bool,
 }
 
 #[async_trait]
@@ -1167,6 +1221,8 @@ impl RoutingRoute for FakeRoute {
                 Err(refusal) => Err(refusal),
             }
         } else if let Some(result) = self.engine_op(&mut state, method, params) {
+            result
+        } else if let Some(result) = self.nothing_extra_op(&mut state, method, params) {
             result
         } else {
             match method {
@@ -1205,7 +1261,13 @@ impl RoutingRoute for FakeRoute {
                 ops::ROUTE_ACCOUNT_FOR if params.get("mode") == Some(&json!("continue")) => {
                     self.account_continue(&mut state, params)
                 }
+                ops::ROUTE_ACCOUNT_FOR if state.key_search.is_some() => {
+                    self.search_key(&mut state, params)
+                }
                 ops::ROUTE_ACCOUNT_FOR => self.account_for(&mut state, params),
+                ops::ROUTE_ACCOUNT_OBSERVE if state.key_search.is_some() => {
+                    self.observe_key(&mut state, params)
+                }
                 ops::ROUTE_ACCOUNT_OBSERVE => self.observe_extensions(&mut state, params),
                 other => Err(Refusal::invalid_request("method", format!("no op {other}"))),
             }
@@ -1437,6 +1499,24 @@ impl FakeRoute {
             }
         }
         let mut describe = RoleDescribe::new(consumers, true);
+        if self
+            .defects
+            .extension
+            .is_some_and(|name| name.starts_with("key_search_"))
+        {
+            describe = describe
+                .with_capability("account_for_card")
+                .with_capability("account_for_other_key");
+        }
+        if self
+            .defects
+            .extension
+            .is_some_and(|name| name.starts_with("nothing_extra_"))
+        {
+            describe = describe
+                .with_capability("cost_nothing_extra")
+                .with_capability("select_panel_estimate");
+        }
         if self.search_control {
             describe = describe.with_capability("select_search");
         }

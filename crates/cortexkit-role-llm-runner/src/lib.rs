@@ -401,6 +401,11 @@ pub mod capabilities {
     /// CONTRACT §9.33). Adds no op of its own beyond `session.send` and no
     /// discovery metadata.
     pub const ON_SPEND_LIMIT: &str = "on_spend_limit";
+    /// Retry a step on another key after the current key reaches its own limit.
+    /// Takes effect only with routing's `account_for_other_key` group (§9.41).
+    pub const OTHER_KEY_AT_LIMIT: &str = "other_key_at_limit";
+    /// Work under a caller's decision uses only an account granted for that run.
+    pub const DECISION_ACCOUNTS_ONLY: &str = "decision_accounts_only";
     /// Structured causes beside the runner's existing codes and states.
     pub const CAUSES: &str = "causes";
     /// Opaque session storage/backup/cost labels with listed backup classes.
@@ -763,6 +768,8 @@ pub mod capabilities {
         ),
         (CLIENT_MESSAGE_ID, &[ops::SESSION_SEND]),
         (ON_SPEND_LIMIT, &[ops::SESSION_SEND]),
+        (OTHER_KEY_AT_LIMIT, &[]),
+        (DECISION_ACCOUNTS_ONLY, &[]),
         (CAUSES, &[ops::SESSION_SEND, ops::SESSION_HEAD]),
         (SESSION_CLASS, &[ops::SESSION_SEND]),
         (SESSION_HOLD, &[ops::SESSION_HOLD]),

@@ -41,3 +41,4 @@ pub use subject::{
     OperatorRequirements, ReachableToolProvider, RouteStamp, RoutingSubject, RunnerRouteFacts,
     ScopeStamp, SearchRouteFacts, SpendCheckEffects, SpendingQuestion,
 };
+pub use subject::{KeySearchBudget, KeySearchBudgetTrace, KeySearchReply};

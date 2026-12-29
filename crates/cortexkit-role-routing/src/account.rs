@@ -108,6 +108,28 @@ pub enum AccountCard {
     Never,
 }
 
+/// A provisional admission for another key of the same provider, model and tier.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct OtherKey {
+    /// The run's present admission, not the new question's `admission_id`.
+    pub admission_id: String,
+    /// Distinct credential ids already refused by their own limit for this step.
+    pub limited_keys: Vec<String>,
+}
+
+/// The most key refusals a runner can carry in one step's search.
+pub const MAX_LIMITED_KEYS: usize = 64;
+
+impl OtherKey {
+    pub fn new(admission_id: impl Into<String>, limited_keys: Vec<String>) -> Self {
+        Self {
+            admission_id: admission_id.into(),
+            limited_keys,
+        }
+    }
+}
+
 /// The `route.account_for` request.
 /// Build with [`Self::new`] and the `with_*` setters.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -184,6 +206,13 @@ pub struct AccountForRequest {
     /// On a repeated question of any mode, echo the first `spending_unsettled` refusal's choice.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<crate::errors::SpendingChoice>,
+    /// Cost restriction on an admission with no decision id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<crate::cost::Cost>,
+    /// Send only with `account_for_other_key`. Compare this member when a
+    /// request repeats an admission id.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_key: Option<OtherKey>,
 }
 
 impl AccountForRequest {
@@ -216,6 +245,8 @@ impl AccountForRequest {
             pool: None,
             card: None,
             choice: None,
+            cost: None,
+            other_key: None,
         }
     }
 
@@ -314,6 +345,16 @@ impl AccountForRequest {
     /// Say whether a spending limit may file a card for this question.
     pub fn with_card(mut self, card: AccountCard) -> Self {
         self.card = Some(card);
+        self
+    }
+
+    pub fn with_cost(mut self, cost: crate::cost::Cost) -> Self {
+        self.cost = Some(cost);
+        self
+    }
+
+    pub fn with_other_key(mut self, other_key: OtherKey) -> Self {
+        self.other_key = Some(other_key);
         self
     }
 
@@ -497,6 +538,9 @@ pub struct AccountForAnswer {
     /// sent with `resolved_limits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<ResolvedLimits>,
+    /// Echoed only when this admission request itself carried `cost`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<String>,
 }
 
 impl AccountForAnswer {
@@ -515,6 +559,7 @@ impl AccountForAnswer {
             budget_hold: None,
             paid_credits: false,
             limits: None,
+            cost: None,
         }
     }
 
@@ -536,6 +581,16 @@ impl AccountForAnswer {
     pub fn with_limits(mut self, limits: ResolvedLimits) -> Self {
         self.limits = Some(limits);
         self
+    }
+
+    pub fn with_cost(mut self, cost: crate::cost::Cost) -> Self {
+        self.cost = Some(cost.as_str().into());
+        self
+    }
+
+    /// Check the answer's echo before working under a directly requested restriction.
+    pub fn matches_requested_cost(&self, request: &AccountForRequest) -> bool {
+        crate::cost::check_echo(request.cost, self.cost.as_deref())
     }
 }
 
@@ -565,6 +620,8 @@ pub fn parse_account_for_request_with_consumers<C: AsRef<str>>(
     consumer_capabilities: &[&str],
 ) -> Result<AccountForRequest, Refusal> {
     let members = Members::of(params)?;
+    let cost = crate::cost::parse(&members, capabilities)?;
+    let other_key = parse_other_key(&members, capabilities)?;
     let fork_of: Option<ForkOf> = members.optional("fork_of")?;
     if let Some(fork_of) = &fork_of {
         if !capabilities
@@ -640,7 +697,20 @@ pub fn parse_account_for_request_with_consumers<C: AsRef<str>>(
         pool: members.pool()?,
         card: parse_card(&members, capabilities)?,
         choice: parse_choice(&members, consumer_capabilities)?,
+        cost,
+        other_key,
     };
+    if request.cost.is_some()
+        && (request.decision_id.is_some() || request.mode() != AccountMode::Admit)
+    {
+        return Err(members.refuse(
+            "cost",
+            "cost is only valid on admission without decision_id",
+        ));
+    }
+    if request.other_key.is_some() && request.mode() != AccountMode::Admit {
+        return Err(members.refuse("other_key", "other_key is only valid on admit"));
+    }
     match request.mode() {
         AccountMode::Admit => {}
         AccountMode::Renew | AccountMode::Reassign => {
@@ -655,6 +725,44 @@ pub fn parse_account_for_request_with_consumers<C: AsRef<str>>(
         }
     }
     Ok(request)
+}
+
+fn parse_other_key<C: AsRef<str>>(
+    members: &Members<'_>,
+    capabilities: &[C],
+) -> Result<Option<OtherKey>, Refusal> {
+    let Some(value) = members.object.get("other_key").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    for group in [
+        crate::capabilities::ACCOUNT_FOR_OTHER_KEY,
+        crate::capabilities::ACCOUNT_FOR_CARD,
+    ] {
+        if !capabilities.iter().any(|cap| cap.as_ref() == group) {
+            return Err(members.refuse("other_key", format!("other_key requires {group}")));
+        }
+    }
+    let fields = value
+        .as_object()
+        .ok_or_else(|| members.refuse("other_key", "other_key must be an object"))?;
+    let nested = Members {
+        object: fields,
+        refuse: |field, message| Refusal::invalid_request(format!("other_key.{field}"), message),
+    };
+    let admission_id = nested.text("admission_id", Some(ADMISSION_ID_MAX_CHARS))?;
+    let limited_keys: Vec<String> = nested.required("limited_keys")?;
+    let mut seen = std::collections::BTreeSet::new();
+    if !(1..=MAX_LIMITED_KEYS).contains(&limited_keys.len())
+        || limited_keys
+            .iter()
+            .any(|id| id.is_empty() || !seen.insert(id))
+    {
+        return Err(nested.refuse(
+            "limited_keys",
+            "expected 1 to 64 distinct non-empty credential ids",
+        ));
+    }
+    Ok(Some(OtherKey::new(admission_id, limited_keys)))
 }
 
 pub(crate) fn parse_choice(

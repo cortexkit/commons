@@ -103,7 +103,7 @@ async fn arm_limit<S: LlmRunnerSubject>(
     })
 }
 
-/// `budget/v1` `SpendLimitReached` detail is `{limit, card_id?}`. The `limit`
+/// `budget/v1` `SpendLimitReached` detail is `{limit, card_id?, keys_exhausted?}`. The `limit`
 /// member relays the limit unchanged; `card_id` may still be present where an
 /// older budget owner filed a card despite the run not waiting.
 fn check_limit_detail(what: &str, detail: Option<&Value>, limit: &Value) -> Result<(), String> {

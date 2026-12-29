@@ -34,6 +34,7 @@ pub fn retry_class(code: &str, detail: &Value) -> RetryClass {
             | "routing_not_ready"
             | "spend_check_unavailable"
             | "spending_unsettled"
+            | "no_other_key"
     ) {
         RetryClass::Transient
     } else {
@@ -71,6 +72,7 @@ mod tests {
             ("account_selection_disabled", RetryClass::Permanent),
             ("account_selection_unavailable", RetryClass::Transient),
             ("account_unservable", RetryClass::Permanent),
+            ("no_other_key", RetryClass::Transient),
             ("admission_conflict", RetryClass::Permanent),
             ("pin_generation_conflict", RetryClass::Permanent),
             ("catalog_withdrawn", RetryClass::Transient),

@@ -101,6 +101,7 @@ mod output_refs;
 mod plan_mid_run_apply;
 mod post_tool_hooks;
 mod spend_check_wait;
+mod spending_key;
 mod spending_unsettled;
 pub use post_tool_hooks::HookFault;
 mod promote;
@@ -304,6 +305,7 @@ pub struct Defects {
     pub session_class: Option<(&'static str, &'static str)>,
     /// (case name, fault) breaking one `on_spend_limit` rule on that case's sessions only.
     pub on_spend_limit: Option<(&'static str, &'static str)>,
+    pub spending_key: Option<&'static str>,
     pub spend_check_wait: Option<(&'static str, &'static str)>,
     pub spending_unsettled: Option<(&'static str, &'static str)>,
     /// Break one rule of the refused-send causes fixture.
@@ -8823,6 +8825,14 @@ impl Harness for FakeSubject {
 
 #[async_trait]
 impl LlmRunnerSubject for FakeSubject {
+    async fn spending_key_trace(
+        &self,
+        probe: cortexkit_role_llm_runner_conformance::SpendingKeyProbe,
+        _marker: &str,
+    ) -> Result<Option<cortexkit_role_llm_runner_conformance::SpendingKeyTrace>, HarnessError> {
+        Ok(Some(spending_key::trace(probe, self.defects.spending_key)))
+    }
+
     fn supports_session_hold_restart(&self) -> bool {
         self.capabilities.contains(&Capability::SessionHold)
     }

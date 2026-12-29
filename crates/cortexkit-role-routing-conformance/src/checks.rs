@@ -13,8 +13,10 @@ mod gateway;
 mod harness_capabilities;
 mod harness_limits;
 mod head_turn;
+mod key_search;
 mod media_preferred;
 mod model_retired;
+mod nothing_extra;
 mod observe_success;
 mod pin_origin;
 mod placement;
@@ -267,6 +269,12 @@ impl<'a, S: RoutingSubject> Suite<'a, S> {
         }
         if name.starts_with("spend_check_") || name.starts_with("spending_unsettled_") {
             return self.spend_check(name).await;
+        }
+        if name.starts_with("key_search_") {
+            return self.key_search(name).await;
+        }
+        if name.starts_with("nothing_extra_") {
+            return self.nothing_extra(name).await;
         }
         if name == "declared_consumer_conflict_refused" {
             let route = self.route_as(CONSUMER).await?;

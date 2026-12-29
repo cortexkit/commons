@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.28
+
+- **For routers:** try another eligible key at admission after the asked key's own limit, only with a strict-placement budget owner. Advertise `account_for_other_key` with `account_for_card` to offer provisional keys during a run.
+- **For routers and callers:** negotiate `cost_nothing_extra` before requesting covered or local routes. Retain the restriction with the decision and check any required answer echo before starting work.
+- **For routers:** a continuation compares who pays for the run (the agent or the one it works for, and the project) with the original admission. Another payer is answered `unknown_decision`.
+
 ## 0.10.27
 
 - **For runners and the spending owner:** the record of an attempt that can be paid on top of a plan says which provider's

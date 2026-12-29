@@ -52,6 +52,7 @@ pub mod attempt;
 pub mod billing;
 pub mod budget;
 pub mod consumer_models;
+pub mod cost;
 pub mod declarations;
 pub mod describe;
 pub mod engine_declarations;
@@ -236,6 +237,10 @@ pub mod capabilities {
     pub const ACCOUNT_FORK_OF: &str = "account_fork_of";
     /// `route.account_for` reads `card`, which keeps a spending limit from filing a card.
     pub const ACCOUNT_FOR_CARD: &str = "account_for_card";
+    /// `route.account_for` searches for a replacement key for the current step.
+    pub const ACCOUNT_FOR_OTHER_KEY: &str = "account_for_other_key";
+    /// Selection, panels and account admission read `cost`.
+    pub const COST_NOTHING_EXTRA: &str = "cost_nothing_extra";
     /// Taking back an account question whose run never started.
     pub const ACCOUNT_RELEASE: &str = "account_release";
     /// Tier-aware selection and tier metadata in report usage. A caller must
@@ -351,6 +356,8 @@ pub mod capabilities {
         ACCOUNT_WARM_CREDENTIAL,
         ACCOUNT_FORK_OF,
         ACCOUNT_FOR_CARD,
+        ACCOUNT_FOR_OTHER_KEY,
+        COST_NOTHING_EXTRA,
         ACCOUNT_RELEASE,
         SERVICE_TIER,
         SELECT_HOLD_CONTROL,

@@ -1,0 +1,39 @@
+{
+  "describe": {
+    "majors": [{"version": "llm-runner/v1", "ops": ["role.describe", "session.baseline", "session.send"], "stability": "alpha"}],
+    "implementation_version": "0.10.108",
+    "capabilities": ["on_spend_limit", "other_key_at_limit", "decision_accounts_only"],
+    "session_capabilities_from": "baseline"
+  },
+  "consumer_capabilities": ["spend-keys-exhausted/v1"],
+  "refusal": {
+    "code": "spend_limit_reached",
+    "message": "Every eligible key reached its own limit.",
+    "detail": {
+      "limit": {"scope": "sign_in", "id": "example-key-a", "period": "day", "limit_nanos": 100, "spent_nanos": 100, "resets_at_ms": 1900000300000},
+      "keys_exhausted": true
+    }
+  },
+  "send_status": {
+    "state": "not_delivered",
+    "run_id": "example-run",
+    "reason": "spend_limit_reached",
+    "detail": {
+      "limit": {"scope": "sign_in", "id": "example-key-a", "period": "day", "limit_nanos": 100, "spent_nanos": 100, "resets_at_ms": 1900000300000},
+      "keys_exhausted": true
+    }
+  },
+  "run_result": {
+    "run_id": "example-run",
+    "state": "error",
+    "error": {
+      "class": "permanent",
+      "message": "Every eligible key reached its own limit.",
+      "provider_code": "spend_limit_reached",
+      "detail": {
+        "limit": {"scope": "sign_in", "id": "example-key-a", "period": "day", "limit_nanos": 100, "spent_nanos": 100, "resets_at_ms": 1900000300000},
+        "keys_exhausted": true
+      }
+    }
+  }
+}

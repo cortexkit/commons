@@ -82,6 +82,8 @@ mod not_delivered;
 mod notice_keep;
 mod notices;
 mod on_spend_limit;
+mod spending_key;
+pub use spending_key::{SpendingKeyProbe, SpendingKeyTrace};
 mod output_refs;
 mod plan_mid_run_apply;
 mod plan_notes;

@@ -1,0 +1,76 @@
+use super::*;
+
+const KEY_SEARCH_CASES: &[&str] = &[
+    "key_search_admits_second",
+    "key_search_exhaustion",
+    "key_search_wider_limit",
+    "key_search_another_key_limit",
+    "key_search_pinned",
+    "key_search_lost_answer",
+    "key_search_older_owner",
+    "key_search_provisional",
+    "key_search_unknown_or_foreign_admission",
+    "key_search_full_list",
+    "key_search_repeat_after_prior_end",
+];
+
+const COST_CASES: &[&str] = &[
+    "nothing_extra_select",
+    "nothing_extra_admission",
+    "nothing_extra_renewal",
+    "nothing_extra_continuation",
+    "nothing_extra_restart",
+    "nothing_extra_unknown_decision",
+    "nothing_extra_pinned",
+    "nothing_extra_panel",
+];
+
+#[tokio::test]
+async fn spending_limits_key_search_passes_and_rejects_each_defect_by_name() {
+    let subject = FakeSubject::new(Defects {
+        extension: Some("key_search_faithful"),
+        ..Defects::default()
+    });
+    let report = run_suite(&subject).await;
+    for &name in KEY_SEARCH_CASES {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CheckOutcome::Passed),
+            "{}",
+            report.render()
+        );
+    }
+    for &name in KEY_SEARCH_CASES {
+        let subject = FakeSubject::new(Defects {
+            extension: Some(name),
+            ..Defects::default()
+        });
+        let report = run_suite(&subject).await;
+        assert_eq!(report.failing(), [name], "{}", report.render());
+    }
+}
+
+#[tokio::test]
+async fn spending_limits_nothing_extra_passes_and_rejects_each_defect_by_name() {
+    let subject = FakeSubject::new(Defects {
+        extension: Some("nothing_extra_faithful"),
+        ..Defects::default()
+    });
+    let report = run_suite(&subject).await;
+    for &name in COST_CASES {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CheckOutcome::Passed),
+            "{}",
+            report.render()
+        );
+    }
+    for &name in COST_CASES {
+        let subject = FakeSubject::new(Defects {
+            extension: Some(name),
+            ..Defects::default()
+        });
+        let report = run_suite(&subject).await;
+        assert_eq!(report.failing(), [name], "{}", report.render());
+    }
+}

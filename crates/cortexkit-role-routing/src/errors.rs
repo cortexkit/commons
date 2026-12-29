@@ -15,7 +15,7 @@
 use serde::{de::DeserializeOwned, Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
-pub use cortexkit_role_budget::{SPEND_CHECK_UNAVAILABLE, SPEND_LIMIT_REACHED};
+pub use cortexkit_role_budget::{SpendLimitReached, SPEND_CHECK_UNAVAILABLE, SPEND_LIMIT_REACHED};
 
 pub const SPENDING_UNSETTLED: &str = "spending_unsettled";
 const SPENDING_UNSETTLED_DEFAULT_RETRY_MS: i64 = 1_000;
@@ -69,8 +69,10 @@ open_set! {
         /// `route.account_for`: no account has headroom;
         /// `detail.reset_at_ms` when one is known.
         AccountPoolExhausted => "account_pool_exhausted",
-        /// A limit the person set, not account quota; `detail {limit, card_id?}`.
+        /// A limit the person set, not account quota; detail is [`SpendLimitReached`].
         SpendLimitReached => "spend_limit_reached",
+        /// No other key to offer for the step. Transient and untimed.
+        NoOtherKey => "no_other_key",
         /// A spending check did not answer. Transient, untimed, and without detail.
         SpendCheckUnavailable => "spend_check_unavailable",
         /// Earlier spending isn't added up yet. Transient and untimed;
@@ -152,6 +154,7 @@ open_set! {
         Backoff => "backoff",
         /// The provider explicitly retired the route's model.
         DeprecatedUpstream => "deprecated_upstream",
+        CostsExtra => "costs_extra",
     }
 }
 
@@ -185,6 +188,7 @@ open_set! {
         /// The settings of the request's project leave no provider that could
         /// serve it. Not timed: only a change of those settings helps.
         ProjectSettings => "project_settings",
+        NoneWithoutExtraCost => "none_without_extra_cost",
     }
 }
 
@@ -202,6 +206,7 @@ pub enum AccountUnservableReason {
     RequestedTierUnavailable,
     /// The earlier spending check does not cover this sign-in or cost.
     SpendingPlacementChanged,
+    NoneWithoutExtraCost,
     /// An unfamiliar reason, preserved without changing refusal handling.
     #[serde(untagged)]
     Unknown(String),
@@ -436,6 +441,15 @@ impl Refusal {
         )
     }
 
+    /// `no_other_key {keys_exhausted?}`. It carries no spending limit.
+    pub fn no_other_key(detail: &NoOtherKeyDetail) -> Self {
+        Self::with(
+            RefusalCode::NoOtherKey,
+            "no other key can serve the step",
+            detail,
+        )
+    }
+
     /// Permanent `account_unservable`, never timed or a sign-in pause.
     /// For `candidates_disjoint`, sorts and caps each diagnostic list at 64
     /// credential ids while preserving its full count. Pass ids, never secrets.
@@ -569,6 +583,34 @@ pub struct FieldDetail {
     /// The member refused: a request member's name, or for
     /// `invalid_requirements` the requirement's name as it was sent.
     pub field: String,
+}
+
+/// A search found no other key to offer. Exhaustion is known only if every
+/// eligible key has been refused by its own limit.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct NoOtherKeyDetail {
+    #[serde(
+        default,
+        deserialize_with = "read_true",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub keys_exhausted: bool,
+}
+
+impl NoOtherKeyDetail {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_keys_exhausted(mut self) -> Self {
+        self.keys_exhausted = true;
+        self
+    }
+}
+
+fn read_true<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    Ok(Value::deserialize(deserializer)? == Value::Bool(true))
 }
 
 /// The detail of `unknown_consumer`.

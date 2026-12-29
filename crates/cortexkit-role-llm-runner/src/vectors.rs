@@ -873,6 +873,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/on-spend-limit.json"),
     ),
     (
+        "other-key-at-limit.json",
+        include_str!("../test-vectors/llm-runner-v1/other-key-at-limit.json"),
+    ),
+    (
         "follows-folder.json",
         include_str!("../test-vectors/llm-runner-v1/follows-folder.json"),
     ),
@@ -1732,6 +1736,56 @@ mod tests {
         );
         assert_eq!(run_detail, limit_detail);
         assert_eq!(run_detail.limit.id.as_deref(), Some("example-project"));
+    }
+
+    #[test]
+    fn other_key_at_limit_describes_and_relays_exhaustion() {
+        use crate::{
+            capabilities, describe::check_describe, errors, run::RunResult, send::SendReply,
+        };
+        use cortexkit_role_budget::SpendLimitReached;
+
+        let sample = load("other-key-at-limit.json");
+        let declared = check_describe(&sample["describe"]).unwrap();
+        assert!(declared.declares(capabilities::OTHER_KEY_AT_LIMIT));
+        assert!(declared.declares(capabilities::DECISION_ACCOUNTS_ONLY));
+        assert_eq!(
+            capabilities::group_ops(capabilities::OTHER_KEY_AT_LIMIT),
+            Some(&[][..])
+        );
+        assert_eq!(
+            capabilities::group_ops(capabilities::DECISION_ACCOUNTS_ONLY),
+            Some(&[][..])
+        );
+        assert_eq!(sample["refusal"]["code"], errors::SPEND_LIMIT_REACHED);
+        let refusal: SpendLimitReached =
+            round_trip("spending refusal", &sample["refusal"]["detail"]);
+        let receipt: SendReply = round_trip("send receipt", &sample["send_status"]);
+        let result: RunResult = round_trip("run error", &sample["run_result"]);
+        for value in [
+            receipt.detail.unwrap(),
+            result.error.unwrap().detail.unwrap(),
+        ] {
+            assert_eq!(
+                serde_json::from_value::<SpendLimitReached>(value).unwrap(),
+                refusal
+            );
+        }
+        assert!(refusal.keys_exhausted);
+        let route: Vec<&str> = sample["consumer_capabilities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            errors::spend_limit_detail_for_route(refusal.clone(), &route),
+            refusal
+        );
+        let legacy = errors::spend_limit_detail_for_route(refusal.clone(), &[]);
+        assert_eq!(legacy.limit, refusal.limit);
+        assert!(!legacy.keys_exhausted);
+        assert!(!errors::spend_limit_detail_for_route(legacy, &route).keys_exhausted);
     }
 
     #[test]

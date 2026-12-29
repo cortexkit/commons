@@ -25,26 +25,51 @@ mod observe_success_contract;
 mod pin_origin_contract;
 #[path = "suite/pool_block.rs"]
 mod pool_block_contract;
+#[path = "suite/spending_limits.rs"]
+mod spending_limits_contract;
 #[path = "suite/usage_reset.rs"]
 mod usage_reset_contract;
+
+/// A check of a group that has its own suite below. The default fake declares
+/// none of these groups, so nearly all of their checks don't apply to it.
+fn has_its_own_suite(check: &str) -> bool {
+    [
+        "select_media_",
+        "select_search_",
+        "key_search_",
+        "nothing_extra_",
+    ]
+    .iter()
+    .any(|group| check.starts_with(group))
+}
+
+/// The search for another key also has checks that need no declaration, and
+/// the default fake has to pass them.
+fn fits_the_default_fake(check: &str, outcome: &CheckOutcome) -> bool {
+    match outcome {
+        CheckOutcome::NotApplicable { reason } => !reason.is_empty(),
+        CheckOutcome::Passed => check.starts_with("key_search_"),
+        _ => false,
+    }
+}
 
 fn legacy_not_applicable(
     report: &cortexkit_role_routing_conformance::SuiteReport,
 ) -> Vec<&'static str> {
     for check in &report.checks {
-        if check.check.starts_with("select_media_") || check.check.starts_with("select_search_") {
+        if has_its_own_suite(check.check) {
             assert!(
-                matches!(&check.outcome, CheckOutcome::NotApplicable { reason } if !reason.is_empty()),
-                "{}",
-                check.check
+                fits_the_default_fake(check.check, &check.outcome),
+                "{}: {:?}",
+                check.check,
+                check.outcome
             );
         }
     }
     report
         .not_applicable()
         .into_iter()
-        .filter(|name| !name.starts_with("select_media_"))
-        .filter(|name| !name.starts_with("select_search_"))
+        .filter(|name| !has_its_own_suite(name))
         .filter(|name| *name != "account_observe_success_undeclared")
         .collect()
 }
@@ -1007,8 +1032,7 @@ async fn without_the_group_the_hold_checks_are_not_applicable_and_the_verdict_pa
     );
     for check in &report.checks {
         if !not_applicable.contains(&check.check)
-            && !check.check.starts_with("select_media_")
-            && !check.check.starts_with("select_search_")
+            && !has_its_own_suite(check.check)
             && check.check != "account_observe_success_undeclared"
         {
             assert_eq!(check.outcome, CheckOutcome::Passed, "{}", check.check);
@@ -1437,8 +1461,13 @@ async fn passes_every_check(subject: &FakeSubject) {
     let report = run_suite(subject).await;
     assert_eq!(report.checks.len(), CHECKS.len());
     for check in &report.checks {
-        if check.check.starts_with("select_media_") || check.check.starts_with("select_search_") {
-            assert!(matches!(check.outcome, CheckOutcome::NotApplicable { .. }));
+        if has_its_own_suite(check.check) {
+            assert!(
+                fits_the_default_fake(check.check, &check.outcome),
+                "{}: {:?}",
+                check.check,
+                check.outcome
+            );
             continue;
         }
         if [
