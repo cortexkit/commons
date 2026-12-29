@@ -877,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-fleet-guard"
-version = "0.3.10"
+version = "0.3.11"
 dependencies = [
  "base64 0.22.1",
  "cingulate-grant",
@@ -1324,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-routing"
-version = "0.10.32"
+version = "0.10.33"
 dependencies = [
  "cortexkit-role-budget 0.1.29",
  "cortexkit-role-llm-runner 0.10.114",
@@ -1338,7 +1338,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-routing-conformance"
-version = "0.12.38"
+version = "0.12.39"
 dependencies = [
  "async-trait",
  "cortexkit-role-llm-runner 0.10.114",

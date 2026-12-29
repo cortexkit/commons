@@ -2154,6 +2154,12 @@ may be sent on it.
   - The router asks no budget owner, and no hold comes with the grant. It grants the next usable key of the same provider and engine that isn't on the list, in its
     usual order. If there is none, it answers `no_other_key`, with `keys_exhausted: true` exactly when every key that the job could use is on the list.
   - The media provider releases the admission that it doesn't use (`route.account_release`). On `pending` and `ask` the card stands, and it asks for no other key.
+  - The grant has a pin of its own, with its generation and lease times, from the start. Renewing it (§9.1) prolongs it and keeps it provisional; the affinity of the
+    conversation moves only with `admission_started`, and only if the active pin is still the one of the grant's time, renewed or not. Otherwise the newer pin stays, and
+    the job goes on with its key all the same.
+  - As in §9.1, a renewal has a fresh `admission_id` only for its own repeats. `admission_started`, `run_finished`, `route.account_release` and the next `other_key` go
+    on naming the grant's original admission.
+  - Releasing the new admission before its start, or losing it, ends only its own reservation.
   - The group stands alone: a router with `media_other_key` and without `account_for_other_key` reads the member for media decisions, and refuses it for a run by name.
     A media provider that meets a router without the group keeps its first key, and the refusal of that key stands.
 
