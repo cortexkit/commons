@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.120
+
+- The cases that repeat a first send keep the plan that the adapter gives, and set only its model. A runner that fetches the plan's composition refused the bare one.
+- For runner contract 0.10.113.
+
 ## 0.19.119
 
 - For `cortexkit-role-llm-runner` 0.10.112.

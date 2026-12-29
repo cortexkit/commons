@@ -7225,7 +7225,12 @@ re-send their bodies.
   message that it has begun to hand over, or repeats it, **only** at the runner and under the
   `session_ref` that it was handed to, also when the chat has moved to another runner or
   session since. Only `unknown_send` from that runner lets the caller give the message to the
-  present chat, under the same `send_id`. A chat that is missing there, a refused access and a
+  present chat, under the same `send_id` or under one that it derives the same way every time
+  from the messages and the number of the attempt. So a caller whose store was put back arrives
+  at the same one, and never at a random one. If it can't tell any more which messages one
+  attempt carried, it repeats none of them by itself. A caller whose store was put back outside
+  `ck restore` may choose otherwise, so that no waiting message gets lost; then it tells the
+  person that messages may arrive twice. A chat that is missing there, a refused access and a
   runner that doesn't answer don't: then the message may have arrived, and nobody repeats it by itself.
 - [pinned] The list holds every send of a head under both names: the Fonso of that chat, as the
   chat's own record says it at the exchange, and the `session_ref`. A record from an older
@@ -10212,6 +10217,11 @@ own limit", which also says what a key's own limit and a wider one are). It paus
   later plan is refused `plan_drift {frozen?, sent}`, except that while a
   change is pending an owner send may name either the effective plan or the
   latest accepted one (§10.2, `session_change::check_send_drift`).
+- [pinned] For the send that made the session, as in §9.5, the first failing check answers: the
+  caller, then the `send_id`, then the plan. So its exact repeat gets its receipt, also when the
+  session has taken another plan since. A repeat whose plan names another model is refused
+  `send_id_reuse`, with `detail.field` `"plan.model"` (or `"plan"`, or a path in the model). Another
+  difference between the two plans, such as other tools, stays `plan_drift`.
 - [pinned] A runner declaring `plans` fetches the plan's items itself, with
   the composition, under one deadline, and admits the session only when every
   required item arrived, the staleness check passed and no tool names

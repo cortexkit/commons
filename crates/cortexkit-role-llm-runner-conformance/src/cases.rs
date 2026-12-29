@@ -2546,7 +2546,11 @@ where
             .as_object_mut()
             .expect("send params are an object")
             .remove("model");
-        params["plan"] = json!({"model": model});
+        // The adapter's own plan stays: a runner that fetches its plan needs all of it.
+        if !params["plan"].is_object() {
+            params["plan"] = json!({});
+        }
+        params["plan"]["model"] = json!(model);
         // Clone the first send's parameters so the retry carries exactly the same plan.
         let route = &session.route;
         let send = |what, params| async move {
