@@ -2119,7 +2119,7 @@ may be sent on it.
   and `decision_id`, and with `other_key: {admission_id, limited_keys}`:
   - `admission_id` is the run's present admission. The router keeps to what that one fixed; an expired decision doesn't matter here.
     If it belongs to another runner or conversation, has ended before this `admission_id` was first asked about, or fixed another provider, model or tier, the refusal is
-    `invalid_request {field: "other_key.admission_id"}`. If the router doesn't know it any more, `no_other_key`.
+    `invalid_request {field: "other_key.admission_id"}`. If the caller has no admission of this id, or the router doesn't know it any more, `no_other_key`; it never looks among other callers' admissions.
   - `limited_keys` are the `credential_id`s whose own limit refused this very step, the run's present key among them: 1 to 64, each once, none
     empty; anything else is `invalid_request {field: "other_key.limited_keys"}`. The router doesn't offer them here. It
     blocks them for nobody else and remembers nothing of the list beyond this admission.
