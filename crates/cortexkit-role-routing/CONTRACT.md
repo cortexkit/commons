@@ -2147,11 +2147,14 @@ may be sent on it.
   key's own limit it sends `route.account_for` with a new `admission_id`, the same decision and engine, and `other_key` as above, with these differences:
   - Only the module that got the admission named in `other_key.admission_id` may ask, and only before it reports `admission_started` for it and before it sends
     anything to the engine's provider. Later the refusal is `invalid_request {field: "other_key.admission_id"}`: a job that has begun never changes its key.
+    The named admission must still be held: one that was released or has lapsed is refused in the same way.
+  - A repeated `admission_id` comes first, as above: the router answers it from the recorded grant or refusal before it looks at the named admission again.
   - `limited_keys` are the keys whose own limit refused this very job.
   - The router asks no budget owner, and no hold comes with the grant. It grants the next usable key of the same provider and engine that isn't on the list, in its
     usual order. If there is none, it answers `no_other_key`, with `keys_exhausted: true` exactly when every key that the job could use is on the list.
   - The media provider releases the admission that it doesn't use (`route.account_release`). On `pending` and `ask` the card stands, and it asks for no other key.
-  - A provider without the group keeps its first key, and the refusal of that key stands.
+  - The group stands alone: a router with `media_other_key` and without `account_for_other_key` reads the member for media decisions, and refuses it for a run by name.
+    A media provider that meets a router without the group keeps its first key, and the refusal of that key stands.
 
 ### 9.2 `route.account_observe`
 
