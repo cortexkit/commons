@@ -10204,6 +10204,8 @@ group the runner notices it at the end of the turn, tells the model once, and le
   `card: "never"`, and the runner waits for nothing: not for a card, a plan's reset, a sign-in, a budget owner that is away, a
   provider that is overloaded, or the network. Only the short retries that every step makes within itself are allowed. It changes neither account nor model for it. When the step can't go out
   or fails before any output, the run ends `completed` as it would have without the check. The stored reminder stays.
+  Where a harness keeps the chat's messages, the runner stores the reminder with the run's mark first and then hands it over. A reminder that
+  the harness didn't take was seen by no model: it leaves no message in the chat, isn't tried again, and the run ends `completed`.
   Once the step has given output, it's an ordinary step.
   A restart after such a failure was stored ends the run `completed`, too, and doesn't try the step again. A stop and an error of the
   runner's own store are what they always are.
