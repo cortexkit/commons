@@ -73,6 +73,14 @@ pub struct SandboxOptionalRules {
     /// target could open itself.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub deny_app_launch: bool,
+    /// macOS: `/bin/ps` runs without the sandbox. It is a setuid program, and macOS
+    /// starts none of those inside one, so without this rule no command sees the list
+    /// of processes. `ps` starts no other program and writes only to the streams that it
+    /// was given. It shows what every program of this user can read anyway: the
+    /// arguments of all processes, and the environment of the user's own. Off by
+    /// default. Linux ignores it: `ps` needs nothing there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub allow_ps: bool,
     /// Linux with bubblewrap: show these files read-only at their own path with
     /// the same text, but owned by the target's user. For programs that refuse a
     /// file whose owner isn't root or the user: root is unmapped in the namespace.

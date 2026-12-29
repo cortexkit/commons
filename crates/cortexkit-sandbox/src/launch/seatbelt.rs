@@ -147,6 +147,11 @@ pub(super) fn render(
                 "(allow network-outbound (remote tcp \"localhost:{port}\"))\n"
             ));
         }
+        if rules.allow_ps {
+            // The only program that leaves the sandbox. The path is on the sealed
+            // system volume, so nothing else can take its place.
+            source.push_str("(allow process-exec (literal \"/bin/ps\") (with no-sandbox))\n");
+        }
         render_ancestor_unlink_denies(&mut source, rules.read_only_files.iter())?;
         for path in &rules.read_only_files {
             let path = escape_path(path)?;

@@ -1033,6 +1033,43 @@ fn availability_probe_requires_the_supplied_launcher() {
 #[cfg(target_os = "macos")]
 #[test]
 #[ignore = "requires native Seatbelt"]
+fn seatbelt_lets_ps_out_only_when_asked_and_nothing_with_it() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let outside = tempfile::tempdir_in(std::env::var_os("HOME").unwrap()).unwrap();
+    let marker = outside.path().canonicalize().unwrap().join("marker");
+    let mut profile = profile(&root);
+    for reads in [ReadPolicy::AllowList, ReadPolicy::DenyList] {
+        profile.reads = reads;
+        let run = |allow: bool, script: &str| {
+            let mut rules = SandboxOptionalRules::default();
+            rules.allow_ps = allow;
+            let bytes = serde_json::to_vec(&rules.with_profile(&profile)).unwrap();
+            let (mut command, failure) = launcher(&bytes, None, &[], &["/bin/sh", "-c", script]);
+            let output = command.output().unwrap();
+            drop(command);
+            assert_eq!(read_failure(failure), "", "{output:?}");
+            output
+        };
+        let list = "/bin/ps -o pid= -p 1";
+        assert!(!run(false, list).status.success(), "{reads:?}");
+        let output = run(true, list);
+        assert!(output.status.success(), "{reads:?}: {output:?}");
+        assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "1");
+        if reads == ReadPolicy::AllowList {
+            // The way into a file is opened by the shell, which stays inside.
+            let into = format!("{list} > '{}'", marker.display());
+            assert!(!run(true, &into).status.success());
+            assert!(!marker.exists());
+        }
+        // Another setuid program stays closed.
+        assert!(!run(true, "/usr/bin/top -l 1 -n 0").status.success());
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "requires native Seatbelt"]
 fn seatbelt_controls_and_handoff() {
     let root = tempfile::tempdir().unwrap();
     let root = root.path().canonicalize().unwrap();

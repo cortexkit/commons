@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.14
+
+- Add the opt-in v2 rule `allow_ps`: on macOS, `/bin/ps` runs without the sandbox. macOS starts no
+  setuid program inside one, so until now no command could look at the list of processes. Exactly
+  this program and no other; off by default. A launcher from before this version refuses a profile
+  that names the rule.
+
 ## 0.3.13
 
 - Programs with this crate start again on Linux systems with a glibc older than 2.28. Version
