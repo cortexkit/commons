@@ -1,6 +1,6 @@
 [package]
 name = "cortexkit-doctor"
-version = "0.7.7"
+version = "0.7.8"
 rust-version = "1.91"
 edition.workspace = true
 license.workspace = true
@@ -23,6 +23,7 @@ test-vectors = []
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["std"] }
 cortexkit-causes = { version = "0.1.1", path = "../cortexkit-causes" }
+cortexkit-cli-output = { version = "0.1.0", path = "../cortexkit-cli-output" }
 cortexkit-log = { version = "0.3.7", path = "../cortexkit-log", default-features = false }
 hmac = "0.12"
 regex = "1"

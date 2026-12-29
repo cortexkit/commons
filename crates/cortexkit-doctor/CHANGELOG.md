@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.8
+
+- `doctor --help` succeeds when its reader stopped early, as in `doctor --help | head -1`.
+  Documents still fail then, because a caller waits for them.
+
 ## 0.7.7
 
 - Store checks that could not read the database now explain why with structured

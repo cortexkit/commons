@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.8
+
+- Uses `cortexkit-doctor` 0.7.8.
+
 ## 0.7.7
 
 - Built with `cortexkit-doctor` 0.7.7. The kit tests that the doctor's published

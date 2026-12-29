@@ -1,0 +1,12 @@
+[package]
+name = "cortexkit-cli-output"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+publish = true
+include = ["Cargo.toml", "README.md", "CHANGELOG.md", "src/**", "tests/**"]
+description = "Printing for command-line programs whose reader may stop early: reports end quietly, results that must arrive don't."
+keywords = ["cli", "stdout", "pipe"]
+categories = ["command-line-interface"]
