@@ -1368,6 +1368,41 @@ pub const CASES: &[CaseSpec] = &[
         "on a runner that declares transcript_reads, a send retried twice with the same send_id and payload is answered with the run it started, starts no other run, and its prompt is written once",
     ),
     case(
+        "send_id_retry_first_send_sparse_plan",
+        &[],
+        "an identical retry of a first send with only model in its plan returns the existing state without waiting or reading the transcript",
+    ),
+    case(
+        "send_id_retry_first_send_sparse_plan_settled",
+        &[RunOps],
+        "after the first run ends, identical retries of its first send with only model in the plan return the same run without reading the transcript",
+    ),
+    case(
+        "send_id_retry_first_send_sparse_plan_written_once",
+        &[],
+        "identical retries of a first send with only model in its plan start no other run and write its prompt once",
+    ),
+    case(
+        "send_id_retry_first_send_explicit_plan_model",
+        &[],
+        "an identical retry of a first send whose plan model includes an explicit variant or tier returns the existing state without waiting or reading the transcript",
+    ),
+    case(
+        "send_id_retry_first_send_explicit_plan_model_settled",
+        &[RunOps],
+        "after the first run ends, identical retries of its first send with an explicit plan model variant or tier return the same run without reading the transcript",
+    ),
+    case(
+        "send_id_retry_first_send_explicit_plan_model_written_once",
+        &[],
+        "identical retries of a first send with an explicit plan model variant or tier start no other run and write its prompt once",
+    ),
+    case(
+        "send_id_reuse_first_send_changed_plan_model",
+        &[],
+        "reusing the first send's key with a different selectable plan model refuses send_id_reuse and names the changed field if reported",
+    ),
+    case(
         "send_id_reuse_refused_naming_field",
         &[],
         "on a runner that declares queue or steer, and without reading the transcript: a send_id reused with another prompt is refused send_id_reuse naming prompt",
@@ -1744,8 +1779,9 @@ pub const NARROWINGS: &[&str] = &[
     "baseline_matches_admission_reply is inapplicable to a runner whose session capabilities come from session.baseline, which has no admission reply",
     "undeclared_delivery_refused is inapplicable to a runner that declares every delivery mode",
     "the suite fails a run with no kill at all, because §14 fails every run in which no kill ended a real process",
-    "each send_id case is split in two: send_id_retry_same_answer, send_id_retry_settled_same_answer, send_id_reuse_refused_naming_field and delivery_change_refused check only the reply, never read the transcript, and run on a runner that declares queue or steer (their first send is steer when queue is not declared); send_id_retry_written_once, send_id_reuse_writes_nothing and delivery_change_writes_nothing check what was written and are inapplicable without transcript_reads",
+    "the send_id reply and transcript cases are separate: the reply cases never read the transcript and can use queue or steer; the written-once and writes-nothing cases are inapplicable without transcript_reads",
     "send_id_retry_same_answer never waits, so it does not compare its two retries whole: before the send's run ends its state may move on between them; send_id_retry_settled_same_answer makes that comparison after seeing the run end through run.result, so it requires run_ops (skipped without it) and is inapplicable when the send's reply names no run_id",
+    "the first-send plan retry cases use a selectable model fixture and send the same parameters before or after seeing the run end; the explicit-model cases need a fixture with a variant or tier, and changed-model reuse needs a second selectable model",
     "what a step receipt's ref names is checked where the case can read the rows: the send_id retry cases never read the transcript, and restart_survival_send_handoff gets only the receipts from the adapter, so neither checks it",
     "a ride's receipt is checked only on a runner that declares notices; on others a tool_result send may still be an entry of its own, whose receipt the suite doesn't check",
     "a delivered receipt may also move from absent to pending, because on a confirm runner an absent receipt already means pending (§9)",

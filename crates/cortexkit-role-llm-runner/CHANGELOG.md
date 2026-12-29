@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.112
+
+- **For runners whose store can be restored:** a send of a head from before an exchange is looked up under its `session_ref` and under the Fonso of the chat, never only under the sender's stamp, and it's still found after one Fonso's chat was merged into another's (§9.8). Text only.
+
 ## 0.10.111
 
 - **For runners whose store can be restored:** a person's command and a side question that left with an exchanged store are refused like a send, with the terminal `outcome_unknown` (§9.8). Text only.

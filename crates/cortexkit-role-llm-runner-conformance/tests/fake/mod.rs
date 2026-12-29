@@ -633,6 +633,9 @@ pub struct Defects {
     /// Every answer to a send names a submission_id of its own, so a retry
     /// names another one than the send was answered with.
     pub retry_new_submission_id: bool,
+    /// Compare the raw retry model with the accepted model after adding defaults,
+    /// or let a retry change the model without refusing it.
+    pub first_send_plan_retry: Option<&'static str>,
     /// In the retry reply cases, answer the send with `delivered: step` and
     /// its retries with `pending`: a receipt moving backward.
     pub retry_delivered_step_then_pending: bool,
@@ -1030,7 +1033,7 @@ struct World {
     released: Mutex<BTreeSet<String>>,
     /// Every `session.read` and `session.head` request received, served or
     /// not.
-    transcript_calls: AtomicUsize,
+    transcript_calls: Mutex<BTreeMap<String, usize>>,
     /// Every `run.result` request received, served or not.
     run_result_calls: AtomicUsize,
     /// Every `session.adopt` request received, served or not.
@@ -1404,6 +1407,7 @@ struct QueuedDelivery {
 struct SendRec {
     prompt: String,
     delivery: String,
+    plan_model: Option<Value>,
     run_id: String,
     row_id: String,
     steered_into_running: bool,
@@ -2705,6 +2709,10 @@ impl Module {
                     SendRec {
                         prompt: text("prompt"),
                         delivery: text("delivery"),
+                        plan_model: record
+                            .get("retry_plan_model")
+                            .filter(|m| !m.is_null())
+                            .cloned(),
                         run_id: run_id.clone(),
                         row_id,
                         steered_into_running: kind == "steer",
@@ -4331,7 +4339,13 @@ impl Module {
                 Ok(self.call_input_receipt(stamp, session, params))
             }
             ops::SESSION_READ | ops::SESSION_HEAD => {
-                self.world.transcript_calls.fetch_add(1, Ordering::SeqCst);
+                *self
+                    .world
+                    .transcript_calls
+                    .lock()
+                    .unwrap()
+                    .entry(session.into())
+                    .or_default() += 1;
                 if !self.world.serves(groups::TRANSCRIPT_READS) {
                     // A runner that does not declare transcript_reads does
                     // not serve its ops.
@@ -5642,6 +5656,17 @@ impl Module {
                 // A granted interrupt goes on exactly as the owner's would.
             }
             if let Some(send) = sess.sends.get(&request.send_id) {
+                if let Some(accepted) = &send.plan_model {
+                    let model = request.plan.as_ref().and_then(|plan| plan.get("model"));
+                    if model != Some(accepted)
+                        && self.world.defects.first_send_plan_retry != Some("accept_changed_model")
+                    {
+                        return Ok(refuse(
+                            errors::SEND_ID_REUSE,
+                            Some(json!({"field": "model"})),
+                        ));
+                    }
+                }
                 if let Some(field) = cortexkit_role_llm_runner::message_marks::retry_difference(
                     &send.marks,
                     &request.runner_params,
@@ -5917,6 +5942,16 @@ impl Module {
             .and_then(|sess| sess.runs.iter().find(|run| run.state == "active"))
             .map(|run| run.run_id.clone());
         let defects = &self.world.defects;
+        let retry_plan_model = selection.as_ref().filter(|_| admitted).map(|resolved| {
+            if defects.first_send_plan_retry == Some("compare_completed_plan") {
+                let mut completed = resolved.clone();
+                completed.variant.get_or_insert_with(|| "default".into());
+                completed.service_tier.get_or_insert_with(Default::default);
+                json!(completed)
+            } else {
+                request.plan.as_ref().expect("model came from plan")["model"].clone()
+            }
+        });
         // The send that started the run, as `run_started.send_id` names it.
         let cause = match &interrupted {
             Some(old) if defects.run_cause_names_interrupted => {
@@ -5941,6 +5976,7 @@ impl Module {
         self.commit(
             session,
             json!({ "kind": "send", "send_id": request.send_id, "prompt": request.prompt_text(),
+                    "retry_plan_model": retry_plan_model,
                     "message_marks": marks,
                     "retry_marks": request.runner_params,
                     "attribution": self.attribution_for(session, &stamp.principal),
@@ -8671,7 +8707,7 @@ impl FakeSubject {
                     tool_outcomes: Mutex::new(BTreeMap::new()),
                     held: Mutex::new(BTreeSet::new()),
                     released: Mutex::new(BTreeSet::new()),
-                    transcript_calls: AtomicUsize::new(0),
+                    transcript_calls: Mutex::new(BTreeMap::new()),
                     run_result_calls: AtomicUsize::new(0),
                     serves_reads: AtomicUsize::new(0),
                     adopt_calls: AtomicUsize::new(0),
@@ -8724,7 +8760,19 @@ impl FakeSubject {
     /// How many `session.read` and `session.head` requests the runner has
     /// received, served or not.
     pub fn transcript_calls(&self) -> usize {
-        self.world().transcript_calls.load(Ordering::SeqCst)
+        self.world().transcript_calls.lock().unwrap().values().sum()
+    }
+
+    pub fn transcript_calls_for(&self, label: &str) -> usize {
+        let prefix = format!("cf-{label}-");
+        self.world()
+            .transcript_calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(session, _)| session.starts_with(&prefix))
+            .map(|(_, count)| count)
+            .sum()
     }
 
     #[allow(dead_code, reason = "used by the library's notice-yield unit tests")]
@@ -9392,6 +9440,27 @@ impl LlmRunnerSubject for FakeSubject {
             model,
             PlanModel::new("unavailable", "unavailable-model"),
         ]))
+    }
+
+    async fn mid_run_model_fixture(
+        &self,
+        session: &str,
+    ) -> Result<Option<cortexkit_role_llm_runner_conformance::MidRunModelFixture>, HarnessError>
+    {
+        use cortexkit_role_llm_runner::head_selection::PlanModel;
+        use cortexkit_role_llm_runner_conformance::MidRunModelFixture;
+
+        if !session.contains("send_id_reuse_first_send_changed_plan_model")
+            || self.defects.head_selection == Some("no_fixture")
+            || self.defects.first_send_plan_retry == Some("no_second_model")
+        {
+            return Ok(None);
+        }
+        Ok(Some(MidRunModelFixture::new(
+            PlanModel::new(FAKE_PROVIDER, "first-model"),
+            PlanModel::new(FAKE_PROVIDER, "other-model"),
+            PlanModel::new(FAKE_PROVIDER, "alternate-model"),
+        )))
     }
 
     async fn configure_service_tier(
