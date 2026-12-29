@@ -1427,6 +1427,7 @@ impl SendRequest {
         if let Some(plan) = &self.plan {
             crate::reply_method::check_plan(plan, declared)?;
             crate::turn_end_word::check_plan(plan, declared)?;
+            crate::answer_check::check_plan(plan, declared)?;
         }
         self.check_fork_callers(declared)
     }

@@ -86,6 +86,7 @@ pub mod problem_names {
     pub const HEAD_SELECTION_WITHOUT_PLANS: &str = "head_selection_without_plans";
     pub const MID_RUN_MODEL_WITHOUT_HEAD_SELECTION: &str = "mid_run_model_without_head_selection";
     pub const MID_RUN_MODEL_WITHOUT_SESSION_CHANGE: &str = "mid_run_model_without_session_change";
+    pub const ANSWER_CHECK_WITHOUT_CALL_YIELD: &str = "answer_check_without_call_yield";
     pub const TURN_END_WORD_WITHOUT_PLANS: &str = "turn_end_word_without_plans";
     pub const TURN_END_WORD_WITHOUT_PLAN_VIEW: &str = "turn_end_word_without_plan_view";
     pub const REPLY_METHOD_WITHOUT_PLANS: &str = "reply_method_without_plans";
@@ -1166,6 +1167,11 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             capabilities::MID_RUN_MODEL,
             capabilities::SESSION_CHANGE,
             problem_names::MID_RUN_MODEL_WITHOUT_SESSION_CHANGE,
+        ),
+        (
+            capabilities::ANSWER_CHECK,
+            capabilities::CALL_YIELD,
+            problem_names::ANSWER_CHECK_WITHOUT_CALL_YIELD,
         ),
         (
             capabilities::TURN_END_WORD,
