@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.11
+
+- **A fork whose origin is gone isn't refused any more** (M2). When a runner can't name the session that a fork was split off from, it may treat the copied marker as the host's own summary: it names the newest message before it in `host_compacted_through`, and the provider writes the summaries anew (M3). Only for providers declaring `compaction-host-compacted/v1`. No change to any type.
+
 ## 0.5.10
 
 - **A host that compacted by itself gets back to the provider's view** (M3). When a host's own summary stands in place of earlier messages, a runner names the newest of them in `host_compacted_through`, in Setup and in every notice, until a view applies again. The provider then writes the missing summaries at once and hands over a view whose cut reaches at least that far. A view that doesn't is refused as `cut_before_host_compaction`. Only for providers declaring `compaction-host-compacted/v1`; without it nothing changes.
