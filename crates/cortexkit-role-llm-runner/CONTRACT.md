@@ -10185,11 +10185,12 @@ group the runner notices it at the end of the turn, tells the model once, and le
 - [pinned] **When it reminds.** All of these hold:
   1. The run holds at least one message of the person: a stored message whose attested sender is a plan sender with `person: true`,
      without `notice: true` and without `speaks_for`. What the person typed into the host's own interface counts the same.
-     The message that started the run counts, and so do those that joined it.
+     The message that started the run counts, and so do those that joined it, in whatever form the runner handed them to the
+     model: as a message of the user's, as system text or beside a tool's result.
      The plan in force at the model's end says who is a person, by the message's stored sender; a sender's predecessor or
      successor (§9.7) counts as the same sender.
   2. No call of `tool` answered it. A call answered it when it stands in a reply that the model wrote with the newest such
-     message in its request (the message itself, not a summary that compaction put in its place), and it ended with a result that isn't an error. A denied, refused, cancelled or failed call doesn't count, and
+     message in its request (the message itself, also when the view shortened it in place; not a summary that compaction put in its place), and it ended with a result that isn't an error. A denied, refused, cancelled or failed call doesn't count, and
      neither does one with an unknown outcome or one from a reply that was already being written when the message came in.
   3. This run got no reminder yet.
 - [pinned] **When it never reminds:** a run with a structured output format; a run that ends by a hard stop, a step limit, a stop, an
