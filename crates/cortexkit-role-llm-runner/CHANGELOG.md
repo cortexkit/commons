@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.108
+
+- **For runners and callers:** use `decision_accounts_only` to ensure a run under the caller's decision never pays with an account that routing did not grant for that run; require it before starting restricted work.
+- **For runners:** advertise `other_key_at_limit` to continue a step on another key when routing supports it. Pass `keys_exhausted` through only to callers that name `spend-keys-exhausted/v1`.
+- **For runners whose store can be restored from a backup:** a send that was accepted once is never delivered again after
+  the store was exchanged; a list beside the store remembers it (§9.8). Text only.
+
 ## 0.10.107
 
 - **For the source of a sealed move:** `size` beside `fits` in the answer of `harness_move.freeze` is the measured size of

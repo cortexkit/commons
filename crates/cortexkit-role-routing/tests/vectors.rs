@@ -39,6 +39,8 @@ mod harness_capabilities;
 mod media_preferred;
 #[path = "vectors/registration.rs"]
 mod registration;
+#[path = "vectors/spending_limit_rules.rs"]
+mod spending_limit_rules;
 #[path = "vectors/titles.rs"]
 mod titles;
 #[path = "vectors/workload.rs"]
@@ -96,6 +98,7 @@ const FILES: &[&str] = &[
     "route-select-workload.json",
     "route-select.json",
     "runner-declarations.json",
+    "spending-limit-rules.json",
 ];
 
 fn load(name: &str) -> Value {

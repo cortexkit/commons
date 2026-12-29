@@ -252,6 +252,10 @@ pub fn check_describe(describe: &RoleDescribe) -> Result<(), DescribeProblem> {
             crate::capabilities::ACCOUNT_CONTINUE_BILLING,
             crate::capabilities::ACCOUNT_CONTINUE,
         ),
+        (
+            crate::capabilities::ACCOUNT_FOR_OTHER_KEY,
+            crate::capabilities::ACCOUNT_FOR_CARD,
+        ),
     ] {
         if describe.serves(group) && !describe.serves(requires) {
             return Err(DescribeProblem::MissingCapabilityDependency { group, requires });

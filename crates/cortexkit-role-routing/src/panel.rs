@@ -113,6 +113,10 @@ pub struct SelectPanelRequest {
     /// reservations are created when true; false/omission selects normally.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub estimate: Option<bool>,
+    /// Narrow every seat to a covered sign-in or local execution. Send only
+    /// to a router declaring `cost_nothing_extra`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<crate::cost::Cost>,
 }
 
 impl SelectPanelRequest {
@@ -133,7 +137,13 @@ impl SelectPanelRequest {
             package_tokens: None,
             seed: None,
             estimate: None,
+            cost: None,
         }
+    }
+
+    pub fn with_cost(mut self, cost: crate::cost::Cost) -> Self {
+        self.cost = Some(cost);
+        self
     }
 
     /// Derive the select request used to check a seat. The inert `iq(0)` lets
@@ -160,6 +170,7 @@ impl SelectPanelRequest {
         request.settings = self.settings.clone();
         request.correlation_id = self.correlation_id.clone();
         request.task_ref = self.task_ref.clone();
+        request.cost = self.cost;
         request
     }
 
@@ -370,6 +381,8 @@ pub struct SelectPanelAnswer {
     pub seats: Vec<PanelSeat>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shortfall: Option<PanelShortfall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<String>,
 }
 
 /// Read-only panel sizing. There is no retained panel or decision identifier;
@@ -382,6 +395,8 @@ pub struct SelectPanelEstimate {
     pub seats: Vec<PanelEstimateSeat>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shortfall: Option<PanelShortfall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<String>,
 }
 
 impl SelectPanelEstimate {
@@ -390,7 +405,13 @@ impl SelectPanelEstimate {
             policy,
             seats,
             shortfall: None,
+            cost: None,
         }
+    }
+
+    pub fn with_cost(mut self, cost: crate::cost::Cost) -> Self {
+        self.cost = Some(cost.as_str().into());
+        self
     }
 }
 
@@ -442,6 +463,8 @@ pub struct PanelEstimateSelection {
     pub pin_outcome: Option<select::PinOutcome>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_settings: Option<select::ProjectSettings>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<String>,
 }
 
 impl PanelEstimateSelection {
@@ -465,7 +488,13 @@ impl PanelEstimateSelection {
             detail: None,
             pin_outcome: None,
             project_settings: None,
+            cost: None,
         }
+    }
+
+    pub fn with_cost(mut self, cost: crate::cost::Cost) -> Self {
+        self.cost = Some(cost.as_str().into());
+        self
     }
 }
 
@@ -476,7 +505,13 @@ impl SelectPanelAnswer {
             policy,
             seats,
             shortfall: None,
+            cost: None,
         }
+    }
+
+    pub fn with_cost(mut self, cost: crate::cost::Cost) -> Self {
+        self.cost = Some(cost.as_str().into());
+        self
     }
 }
 
@@ -554,6 +589,7 @@ impl PanelReplacement {
 
 const SHARED_FIELDS: &[&str] = &[
     "consumer",
+    "cost",
     "runners",
     "available_routes",
     "exclude",
@@ -640,6 +676,7 @@ pub fn parse_select_panel_request_serving<C: AsRef<str>>(
         package_tokens: members.optional("package_tokens")?,
         seed,
         estimate: members.optional("estimate")?,
+        cost: shared.cost,
     })
 }
 
@@ -806,6 +843,7 @@ impl PanelState {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum PanelProblem {
+    CostEcho,
     Policy,
     Slots,
     Phase(u64),
@@ -878,6 +916,9 @@ pub fn check_panel_answer(
     answer: &SelectPanelAnswer,
 ) -> Result<(), PanelProblem> {
     let policy = &answer.policy;
+    if !crate::cost::check_echo(request.cost, answer.cost.as_deref()) {
+        return Err(PanelProblem::CostEcho);
+    }
     if !(1..=8).contains(&policy.size) || policy.top.checked_add(policy.extra) != Some(policy.size)
     {
         return Err(PanelProblem::Policy);
@@ -915,6 +956,25 @@ pub fn check_panel_answer(
     Ok(())
 }
 
+/// Check the cost echo on a panel estimate and each of its seat selections.
+pub fn check_panel_estimate_cost(
+    request: &SelectPanelRequest,
+    answer: &SelectPanelEstimate,
+) -> Result<(), PanelProblem> {
+    if !crate::cost::check_echo(request.cost, answer.cost.as_deref()) {
+        return Err(PanelProblem::CostEcho);
+    }
+    for seat in &answer.seats {
+        if !crate::cost::check_echo(request.cost, seat.answer.cost.as_deref()) {
+            return Err(PanelProblem::SeatAnswer {
+                slot: seat.slot,
+                problem: select::AnswerProblem::CostEcho,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// Check a replacement against the original panel and its complete history.
 /// Only standing seats in other slots constrain family diversity, but every
 /// historically seated route and decision id remains excluded forever.
@@ -938,9 +998,11 @@ pub fn check_panel_replacement(
         if seat.slot != answer.slot {
             return Err(PanelProblem::ReplacementSlot);
         }
-        let derived = state
+        let mut derived = state
             .request
             .seat_request(replace.exclude.as_deref().unwrap_or_default());
+        // A replacement inherits the restriction but did not send a cost member.
+        derived.cost = None;
         check_seat(&state.request, &derived, &state.policy, seat)?;
         let key = seat.answer.route.route_key();
         if state.seated_route_keys.contains(&key) {

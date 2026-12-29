@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.34
+
+- **For routers:** use the exact `cortexkit-role-routing` 0.10.28 contract. Connect the budget fixture to check strict-placement key searches, card limits, restart replay and provisional admission. Declare `cost_nothing_extra` to check restricted selections, admissions, renewals, continuations and panels.
+
 ## 0.12.33
 
 - Uses contract 0.10.27. The cases are unchanged.

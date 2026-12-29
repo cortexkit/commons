@@ -351,6 +351,9 @@ pub struct SelectRequest {
     /// Settings lookups, sent only with `select_settings`; never scope.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<SelectSettings>,
+    /// Send only to a router declaring `cost_nothing_extra`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<crate::cost::Cost>,
 }
 
 impl SelectRequest {
@@ -381,11 +384,17 @@ impl SelectRequest {
             available_routes: None,
             prefer_prompt_cache: None,
             settings: None,
+            cost: None,
         }
     }
 
     pub fn with_kind(mut self, kind: crate::placement::Kind) -> Self {
         self.kind = Some(kind);
+        self
+    }
+
+    pub fn with_cost(mut self, cost: crate::cost::Cost) -> Self {
+        self.cost = Some(cost);
         self
     }
     pub fn with_eligible_routes(mut self, routes: Vec<RouteRef>) -> Self {
@@ -720,6 +729,9 @@ pub struct SelectAnswer {
     /// The resolved numbers with their sources, sent with `resolved_limits`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limits: Option<ResolvedLimits>,
+    /// Echoed only when the request sent a cost restriction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost: Option<String>,
 }
 
 impl SelectAnswer {
@@ -751,7 +763,13 @@ impl SelectAnswer {
             pin_outcome: None,
             project_settings: None,
             limits: None,
+            cost: None,
         }
+    }
+
+    pub fn with_cost(mut self, cost: crate::cost::Cost) -> Self {
+        self.cost = Some(cost.as_str().into());
+        self
     }
 
     /// Set the provider's explanation object.
@@ -1091,6 +1109,7 @@ pub fn parse_select_request_serving<C: AsRef<str>>(
         available_routes,
         prefer_prompt_cache,
         settings,
+        cost: crate::cost::parse(&members, capabilities)?,
     })
 }
 
@@ -1263,6 +1282,8 @@ fn is_workload_name(name: &str) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum AnswerProblem {
+    /// The selection did not echo exactly the requested cost restriction.
+    CostEcho,
     /// An explicit tier request lacks its chosen level, the chosen level is
     /// unrecognised, or it is not eligible for the requested tier. This check
     /// is stricter than record decoding, which retains unfamiliar strings.
@@ -1298,6 +1319,7 @@ pub enum AnswerProblem {
 impl std::fmt::Display for AnswerProblem {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::CostEcho => write!(f, "cost does not match the request"),
             Self::ServiceTier => write!(
                 f,
                 "service_tier_chosen is missing, unrecognised or not eligible for the requested tier"
@@ -1366,6 +1388,9 @@ impl std::fmt::Display for AnswerProblem {
 /// If `limits` is present, validate its shape and check each resolved number
 /// against the corresponding top-level field.
 pub fn check_answer(request: &SelectRequest, answer: &SelectAnswer) -> Result<(), AnswerProblem> {
+    if !crate::cost::check_echo(request.cost, answer.cost.as_deref()) {
+        return Err(AnswerProblem::CostEcho);
+    }
     if request
         .eligible_routes
         .as_ref()

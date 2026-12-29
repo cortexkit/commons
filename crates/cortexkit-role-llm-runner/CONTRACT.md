@@ -517,6 +517,8 @@ format stays between the catalog and the runner.
 | `selected_turn` | `session.send` with `delivery: "selected_turn"` and `replaces`; requires `queue`. Adds no operation | §9.39 |
 | `follows_folder` | A session works in the folder that its scope names now, checked before every start. Adds no operation | §9.37 |
 | `billing_owner` | A side chat that is billed to its Fonso keeps that owner for good; a run or a send under another one ends. Adds no operation | §9.40 |
+| `decision_accounts_only` | A run with `route_decision_id` pays only with an account that routing granted under that decision. Adds no operation | §9.3.3 |
+| `other_key_at_limit` | A step that one key's own spending limit refuses goes on with another key of the same provider, without a card. Adds no operation; needs routing's `account_for_other_key` at run time | §9.41 |
 | `send_status` | `session.send_status` | §9.8 |
 | `call_input_receipt` | `session.call_input_receipt` | §9.30 |
 | `send_promote` | `session.promote`; only where `steer` is declared | §9.24 |
@@ -5222,6 +5224,11 @@ A runner that declares `retract` serves `session.retract`.
   without writing the send. It cannot replace the active run's decision.
 - [pinned] A run started under a caller's decision never `route.report`s that
   decision. The caller is its one reporter.
+- [pinned] `decision_accounts_only` is an opt-in describe group (added in 0.10.108). A runner that declares it sends no model request of a run
+  with `route_decision_id` on an account that routing hasn't granted for this very run and decision. A decision can be restricted, for example to what
+  costs nothing extra (routing §5.7), and before routing's first answer the runner can't know that. So while routing can't be asked, or its answer can't be read, the
+  run waits by the rules for an unreachable routing and never goes on with the chat's previous account or one of the runner's own. A
+  grant that the runner has stored for the run counts until its lease ends, as always. A sender relies on this only where the group is declared.
 
 - [pinned] A runner declaring `routed_accounts` lists in
   `role.describe.routed_accounts` the sign-in methods for which it admits and
@@ -7196,6 +7203,26 @@ re-send their bodies.
   §9.7, including its declared one-hop succession lookup). A `send_id`
   the session has no record of in either applicable namespace is
   refused `unknown_send`, terminal (§12.1); nothing is written.
+- [pinned] After its store was exchanged for another copy (a restore or its
+  undo, `cortexkit-restore`, section 3), a runner may hold no record of a send
+  that it had accepted. It keeps those sends in a list beside
+  the store: per send one digest over the stable chat, the attested sender and
+  the `send_id`, for at least 30 days after the last exchange. The list is taken
+  from the store that leaves before it's exchanged; if that store can't be read, there
+  is no exchange. Accepting a send
+  writes nothing for this. A re-send or `session.send_status` is
+  answered from the store's own receipt first. When only the list has the send,
+  both are refused with the terminal `outcome_unknown` (§12.1), on a `guaranteed`
+  runner too, because no `SendReply` could be true; the runner never delivers it, and
+  a queued send that came back with an older copy doesn't start by itself. Such
+  a send isn't `unknown_send`: that would tell the caller that it never arrived.
+- [pinned] The chat itself may be gone after the exchange. A keyed send still
+  passes the ordinary authorization first; then a hit in the list answers
+  `outcome_unknown` before the runner makes anything, a chat included, and
+  without a hit the send goes on as for any chat it doesn't have.
+  `session.send_status` answers `outcome_unknown` only to a caller who passes the
+  ordinary read checks. Without a chat and without that authority the refusal
+  is the usual one and doesn't say whether the list has the send.
 - [pinned] `session.send_status` writes nothing and dispatches nothing: it never
   admits, delivers, re-queues or retries a send, and it is not activity
   for retention (§9.1). Where a re-send would itself act by re-driving a run
@@ -9565,6 +9592,10 @@ that is long over. Such a sender says so with the send.
   no model request leaves the computer. `cause` is absent.
 - [pinned] The group says nothing about the account's own limits: a pause for
   `account_limit` stays as it is.
+- [pinned] (added in 0.10.108) With `keys_exhausted: true` in the detail (`budget/v1`), no key of that provider
+  has room. The runner passes it on as it got it, in the refusal, in the receipt and in the run's error, on a
+  route that named `spend-keys-exhausted/v1` in its `consumer_capabilities`, and leaves it out on every other
+  one. It never adds it by itself, and a sender takes its absence as "not known".
 
 ### 9.34 `session_hold`: a chat that stays quiet
 
@@ -10020,6 +10051,56 @@ and the project that pay from the Fonso's own scope, and the module can't name o
   `scope.describe`, or had a route to the session's scope opened, since the last time that a
   route of it closed. So an account choice that the runner kept is never used for an owner that
   the service no longer names. A session without the member needs no such question.
+
+### 9.41 `other_key_at_limit`: a step goes on with another key
+
+One paid key has reached the limit that the person set for it, and another key of the same provider
+still has room. The run goes on with the other key and asks nobody (`budget/v1`, "Another key at a key's
+own limit", which also says what a key's own limit and a wider one are). It pauses, or files a card, only when no key has room.
+
+- [pinned] `other_key_at_limit` is an opt-in describe group (added in 0.10.108). It adds no operation. It counts
+  only while routing declares `account_for_other_key`. With a router that doesn't, or that hasn't answered
+  `role.describe` yet, every step is asked as without the group.
+- [pinned] **The step's question comes first without a card.** On a pay-per-use key that isn't pinned the runner asks
+  about the step with `card: "never"`. After `allow` nothing else changes. After a `refuse` by the key's own limit it looks for a key.
+  After one by a wider limit the last question below follows at once. No readable answer, `wait` and `totals_unsynced` have their own rules
+  (§9.36), with the same key.
+- [pinned] **Looking for a key,** before anything of the step is sent. The runner stores each of these points before it takes it, so that after a restart
+  it repeats the same question with the same ids:
+  1. The key that was refused, in this step's list, and a new `admission_id`.
+  2. It asks routing with `other_key` (routing §9.1.5). The run's present admission and its hold stay as they are.
+  3. After a grant it asks the budget owner for the whole step on the new hold, with `card: "never"`, the new
+     `credential_id` and a `request_id` of its own for this target. If the grant brought no hold, the question
+     places one.
+  4. After an `allow` it stores the change of the key and only then sends the step. From then on the new
+     admission is the run's, and it reports `admission_started` for it. The old one ends with `run_finished` if it was used, otherwise with
+     `route.account_release`, and its hold with `budget.release` without `ended_run_id`. What was spent there stays counted there.
+  5. If the new key's own limit refuses the step, the runner gives the new hold and the new admission back, adds the key to the
+     list, and goes back to 1. If a wider limit refuses it, the runner gives both back, too, but doesn't add the key, and the search is over.
+  The search is also over when routing answers `no_other_key` or a wider limit, and when the list is full. It isn't over while
+  routing or the owner is away, not settled or can't be read: the runner repeats the same question then, and asks no last question yet. Any other refusal, such as an `other_key` that routing calls invalid, is
+  an error of the runner's own: it ends the run as any refused admission does and never leads to a card.
+- [pinned] A restart between the start of the new admission and the end of the old one ends the old one then; the new one is the run's already.
+- [pinned] **The last question.** When the search is over without a key, the runner asks about the step on the run's present key
+  once more, without `card`. That answer counts: `allow`, or a pause for `spend_limit` with at most one card at a time. So a card always stands for the present
+  key. With `on_spend_limit: "refuse"` there is no last question: the run ends by §9.33 with the wider limit that
+  ended the search, or else with the limit that refused the step first.
+- [pinned] `keys_exhausted: true` goes into the detail of that end only when routing's `no_other_key` for this step carried it, and only on
+  a route that may get it (§9.33).
+- [pinned] **While a card of the run is open** the runner looks for no other key. It waits for the answer, or withdraws the card first. A run that
+  waits at a limit without a card may look again whenever it asks again.
+- [pinned] **Never on what isn't known.** A question to routing or to the budget owner without a readable answer isn't
+  a no and isn't a yes. The runner repeats it with the same ids and changes neither key nor model. A grant that arrives
+  after the run ended is given back.
+- [pinned] The step itself is the same request: the same stored history, model, tier, tools and settings, the same step number.
+  A finished tool never runs again. The new key has no prompt cache of the old one. What a change of the account means for
+  signed reasoning and files at the provider is as for every other change of a run's account (routing §9.1.1).
+- [pinned] The chat isn't told, and no `model_changed` is sent. The run's usage names the key that paid for each step, as always.
+- [pinned] **Who never looks for another key:** a request that only keeps a prompt cache warm, which repeats a request on its own account or is
+  left out; a side question (`session.fork_ask`), however many steps it has; a run whose account the person pinned; and a run under a decision with
+  `cost: "nothing_extra"` (routing §5.7). At their admission routing's own search counts for them as for every request.
+- [pinned] A runner carries the restriction of such a decision into everything that it does for the run: a new admission, a pause, a recovery and
+  every paid request beside it. When routing can't be asked, it doesn't fall back to an account of its own.
 
 ## 10. `session.baseline` and the admission reply
 

@@ -216,11 +216,23 @@ pub const CATALOG_WITHDRAWN: &str = "catalog_withdrawn";
 /// A person's spending limit was reached and a send with
 /// `on_spend_limit: "refuse"` ended instead of waiting (§9.33). Used both as
 /// a `session.send` refusal code and as a run error's `provider_code`. Its
-/// `detail` is `budget/v1`'s `{limit, card_id?}` (`cortexkit_role_budget::SpendLimitReached`).
+/// `detail` is `budget/v1`'s [`cortexkit_role_budget::SpendLimitReached`].
 /// Never retryable (`is_retryable` is false) and never an account wait
 /// (`is_account_wait` and `is_wait` are false); the prompt may be sent again
 /// later only as a new send.
 pub const SPEND_LIMIT_REACHED: &str = "spend_limit_reached";
+
+/// Relay a spending-limit detail to the recipient of a send refusal, receipt
+/// or run error (§9.33). Older readers may drop the whole detail if it includes
+/// a member they do not recognize.
+pub fn spend_limit_detail_for_route(
+    mut detail: cortexkit_role_budget::SpendLimitReached,
+    consumer_capabilities: &[&str],
+) -> cortexkit_role_budget::SpendLimitReached {
+    detail.keys_exhausted &=
+        consumer_capabilities.contains(&cortexkit_role_budget::SPEND_KEYS_EXHAUSTED_CONSUMER);
+    detail
+}
 pub use cortexkit_role_budget::SPENDING_UNSETTLED;
 /// A required spending check did not answer before the runner's bound (§9.36).
 pub use cortexkit_role_budget::SPEND_CHECK_UNAVAILABLE;

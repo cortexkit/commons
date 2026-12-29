@@ -734,6 +734,7 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("pool_reset_")
             || spec.name.starts_with("spend_check_wait_")
             || spec.name.starts_with("spending_unsettled_")
+            || spec.name.starts_with("spending_key_")
             || spec.name.starts_with("follows_folder_")
             || spec.name.starts_with("billing_owner_")
             || spec.name.starts_with("reply_method_")

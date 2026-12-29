@@ -411,6 +411,10 @@ Placement no longer reads these, but `route.account_for`, a runner's
   - `account_warm_credential`: `route.account_for` reads `warm_credential`
     on admission (§9.1). A non-declaring provider refuses the member by name.
   - `account_for_card`: `route.account_for` reads `card` (§9.1).
+  - `cost_nothing_extra`: `route.select`, `route.select_panel` and `route.account_for` read
+    `cost` (§5.7).
+  - `account_for_other_key`: `route.account_for` reads `other_key` (§9.1.5). Only together with
+    `account_for_card`.
   - `select_media_preferred`: `route.select` puts the engines first that a media
     provider lists as `preferred`, and follows `select_media.local_engine` and
     `select_media.local_bias` (§16.4.1). Needs `select_media`. Without the group a
@@ -777,7 +781,7 @@ Placement no longer reads these, but `route.account_for`, a runner's
   open set: `invalid`, `unknown_provider`, `unknown_model`,
   `invalid_variant`, `excluded`, `not_available`, `credential_unentitled`,
   `credential_billing_exhausted`, `cooldown`, `quota_exhausted`, `backoff`,
-  `unknown_slot` (§5.6), `deprecated_upstream` (§9.2). For exhausted quota,
+  `unknown_slot` (§5.6), `deprecated_upstream` (§9.2), `costs_extra` (§5.7). For exhausted quota,
   `reset_at_ms` follows the recheck rule below, not a promise of capacity at
   that time.
 - [pinned] `pin_unavailable`'s optional `detail.cause` is informative. Its only
@@ -789,7 +793,7 @@ Placement no longer reads these, but `route.account_for`, a runner's
 - [pinned] `no_route {reason, reset_at_ms?}`. `reason` is an open set:
   `no_available_model`, `missing_capability`, `context_too_small`,
   `quota_or_cooldown`, `all_inadequate`, `accounts_blocked` (§5.4),
-  `harness_unavailable`, `concurrency_full` (§5.3.1), `project_settings` (the project's own
+  `harness_unavailable`, `concurrency_full` (§5.3.1), `none_without_extra_cost` (§5.7), `project_settings` (the project's own
   settings leave no provider that could do it; not timed). When no session-starting runner lists the requested
   program, answer `no_route` with reason `harness_unavailable`, naming the
   requested harness in the message; this cause is not timed. Other existing
@@ -1079,6 +1083,60 @@ This section binds a provider declaring `select_hold_control` (§4).
 - [pinned] `select::check_answer` holds the reachable-route, pin and
   `project_settings` presence rules. Prompt-cache tie-breaking is router policy
   and cannot be checked from an answer.
+
+### 5.7 `cost: "nothing_extra"` — group `cost_nothing_extra`
+
+An automatic task, such as the summary of a long chat, whose usual model has reached a spending limit
+goes on with a model that costs the person nothing extra: one on a plan that is paid anyway, or one on
+this computer. If there is none, the task waits and names the limit that stopped it. A model that a
+person chose is never replaced.
+
+- [pinned] `cost` (optional, added in 0.10.28) is an open string with one defined value,
+  `"nothing_extra"`; `null` means absent and any other value is `invalid_request {field: "cost"}`. It
+  stands on `route.select`, on `route.select_panel` with and without `estimate`, and on a
+  `route.account_for` that names no `decision_id`. A caller sends it only to a router that declares the
+  group. A router without it refuses the member by name, and the caller then waits at the limit, as before.
+- [pinned] **What counts as nothing extra:** a subscription sign-in within its allowance, and a model that
+  runs on this computer. Never a pay-per-use key, also not a free tier that can start to cost, and never a
+  plan's sign-in that would pay beyond the plan (`paid_credits`, §9.1.3). What the router doesn't know counts
+  as a cost.
+- [pinned] **It only narrows.** Requirements, exclusions, policy, project settings and the quality floor hold as
+  without it. An order of models that the person set for a consumer holds, too: only those models count, each on a covered
+  sign-in. A model isn't left out because it was refused before: it may have a covered sign-in, too.
+- [pinned] **A pin stays a pin.** A model that is pinned, by the caller or by the person's settings for that
+  consumer, is used on a covered sign-in or not at all: `pin_unavailable` with `reason: "costs_extra"`, also with
+  `pin_fallback: "route"`.
+- [pinned] **None:** when no route that meets the request could ever be free of extra cost,
+  `no_route` with `reason: "none_without_extra_cost"`, not timed. When there is one, but it is used up or busy
+  right now, the ordinary refusal with its `reset_at_ms`. The caller then waits until that time or until
+  its limit no longer holds, whichever comes first.
+- [pinned] **The restriction belongs to the decision.** Only a request that itself carries `cost: "nothing_extra"`
+  gets the echo: the select or admission answer, or the panel answer and each seat's selection. An answer to such a
+  request without the echo doesn't count as restricted. Admissions under a decision, renewals, reassignments,
+  continuations and panel replacements inherit the restriction but don't echo it. The caller starts no work on an answer
+  missing a required echo, waits as with a router without the group, and
+  doesn't ask again in a loop. The router stores the restriction with the decision and with every admission under it. Whatever
+  derives from them keeps it, also after a restart of either side and also when the request names only the expected
+  pin: admission, renewal, reassignment, continuation, recovery. None of these ever gives a pay-per-use key or
+  `paid_credits`. A decision that the router no longer has is refused `unknown_decision`, as always, and never answered as if there
+  were no restriction. A runner can't see the restriction before routing's first answer. So a caller starts a run under
+  such a decision only at a runner that declares `decision_accounts_only` (llm-runner §9.3.3), which then takes no account that routing hasn't granted. At another runner the work waits. An `account_for` with both `cost` and `decision_id` is `invalid_request {field: "cost"}`,
+  because the decision says it already. Where no covered sign-in is left at admission, the refusal is
+  `account_unservable` with `reason: "none_without_extra_cost"`, or `account_pool_exhausted` when one comes back at a known time.
+- [pinned] **Panels:** the restriction holds for every seat, for `replaces` and for later refills. Number, diversity and quality of
+  the seats stay as without it. When they can't all be filled, the answer is the ordinary shortfall
+  (§11.1), and the caller starts no smaller review because of it. Seats that already work go on and never start again
+  for another model.
+- [pinned] **When a caller sends it:** after a run was refused by a spending limit (`spend_limit_reached`) before anything of it
+  was sent, and only when CortexKit chose the model. Only the caller knows that; nobody infers it from
+  a consumer's name or from `on_spend_limit`. A run that has begun never changes its model for this reason: it waits or ends. Whether
+  its caller then starts a new run that builds on the finished part, on a model selected with `cost`, is up to the caller's own contract.
+- [pinned] **No card first.** A caller that would select again this way sends its run with `on_spend_limit: "refuse"`
+  (llm-runner §9.33), so that nobody gets a card about a model that is about to be replaced. For a limit with `scope: "sign_in"` it needs `keys_exhausted: true`
+  (`budget/v1`), because otherwise another key may still have room. It never sends it because a check went
+  unanswered or said `wait`. It keeps the restriction for this one piece of work, such as one summary, one run
+  of a nightly task or one job of a worker, also after a restart: until the limit's `resets_at_ms`, or until it learns that the
+  limit no longer holds, for example because the person raised it. The next piece of work may be selected without `cost` again.
 
 ## 6. Decisions
 
@@ -1505,6 +1563,7 @@ The answer (`account::AccountForAnswer`):
   service_tier_chosen?: string,
   budget_hold?: {hold_id, expires_at_ms, owner?},
   paid_credits?: true,                                 // §9.1.3
+  cost?: "nothing_extra",                              // only when the request sent cost (§5.7)
   limits?: {context_tokens?, output_tokens?, source}   // §9.1.2
 }
 ```
@@ -1553,7 +1612,7 @@ The answer (`account::AccountForAnswer`):
   module id makes the answer malformed (since 0.10.24). `budget_hold`
   is absent when no hold was placed, and a runner never reads its absence as
   "no limit". On `refuse` or `pending` the router refuses
-  `spend_limit_reached` with `budget/v1`'s detail `{limit, card_id?}`.
+  `spend_limit_reached` with `budget/v1`'s detail `{limit, card_id?, keys_exhausted?}` (§9.1.5).
   `card_id` means a card is open: the runner pauses the run (`spend_limit`,
   llm-runner §6) and asks again with the same `admission_id`, which returns
   the card's outcome; it never treats this refusal as final. The code is
@@ -1718,6 +1777,13 @@ The answer (`account::AccountForAnswer`):
   same present or absent project id, workdir, session and run values.
   Unscoped selection keeps the selecting module as owner (§3); the runner's
   request body never replaces the stamped owner or scope.
+- [pinned] The spending attribution of the original admission counts to the
+  decision like its scope: the agent, or `on_behalf_of` with its project, where
+  an absent value is a value of its own. The router compares it exactly before a
+  new spending check and before it repeats a saved offer. Another attribution,
+  or one that it has no record of, is answered `kind: "refuse",
+  routing_code: "unknown_decision"`, as for a decision of another admission,
+  and starts no spending and no card.
 - [pinned] `exhausted` is `{credential_id, account, limit_window, pool?,
   resets_at_ms?, retry_after_s?, observed_at_ms}`. `account` is the public
   account id, with the meaning and string type of §9.2's `served_account_id`;
@@ -2023,6 +2089,58 @@ person to read. Nobody plans a retry by it.
   | `accounts` above 1, no time | no date, and never the failed account's |
   | `accounts` 1, no time | the failed account's own reset, if there is one |
   | absent (older parts) | the failed account's own reset, worded as that account's |
+
+### 9.1.5 Another key at a key's own limit — group `account_for_other_key`
+
+`budget/v1`, "Another key at a key's own limit", says when work goes on with another key, that nobody
+is asked, and what a key's own limit and a wider one are. The router looks for the key, and the runner decides whether a step
+may be sent on it.
+
+- [pinned] **Which keys:** pay-per-use keys of the same provider that serve the same model at the same service tier,
+  among the caller's candidates, and not blocked (§9.3). Never another key than a pinned one, never a
+  plan's sign-in, also not one that would pay extra (§9.1.3), and never another provider or model.
+- [pinned] **At admission** (added in 0.10.28; every router of this version does it, declared or not): when
+  the budget owner refuses the placement for a pay-per-use key by the key's own limit, the router asks
+  for the next key, in its usual order, before it answers. It asks for every key with `card: "never"`, the last
+  one included. The first key with an `allow` is the answer. When every key was refused by its own limit, it asks once more, without the
+  member, for the first key; when a wider limit ended the search, for the key that this limit refused. That answer counts. A request that says `card: "never"` itself
+  gets the refusal of that same key instead, without another question.
+- [pinned] The router searches only while the budget owner lists `budget-strict-placement/v1`, and sends `strict_placement: true` with every question of a
+  search. At an older owner the first key's answer counts, as before 0.10.28.
+- [pinned] All these questions name the same `request_id`, this `admission_id`. **The question about the first key needs no write before it is sent.** The
+  router starts storing when the answer to it is a definite refusal, by the key's own limit or by a wider one. From then on it stores before every further
+  question, the last one included, which key it names and whether a card is allowed.
+- [pinned] After a lost answer or a restart the router first repeats exactly the question that is open, an unsettled one with its `choice` included. With
+  nothing stored that is the question about the first key. If the router can't build that one again exactly, it doesn't go on to another key: it
+  answers by the rules for an owner that isn't settled (§9.1). Once a search is stored, it never begins again with the first key under the same id.
+- [pinned] **During a run** a step can be too much for the run's key although the admission wasn't. The runner then
+  asks `route.account_for` as for any admission, with a new `admission_id`, the same `conversation_key`, provider, model, service tier
+  and `decision_id`, and with `other_key: {admission_id, limited_keys}`:
+  - `admission_id` is the run's present admission. The router keeps to what that one fixed; an expired decision doesn't matter here.
+    If it belongs to another runner or conversation, has ended before this `admission_id` was first asked about, or fixed another provider, model or tier, the refusal is
+    `invalid_request {field: "other_key.admission_id"}`. If the router doesn't know it any more, `no_other_key`.
+  - `limited_keys` are the `credential_id`s whose own limit refused this very step, the run's present key among them: 1 to 64, each once, none
+    empty; anything else is `invalid_request {field: "other_key.limited_keys"}`. The router doesn't offer them here. It
+    blocks them for nobody else and remembers nothing of the list beyond this admission.
+  - The member is part of what makes a repeated `admission_id` the same question. The router looks for a recorded answer to it first, before it checks
+    any of this. So a repeat gets the same grant, also when the earlier admission has ended since, and never starts a second search.
+- [pinned] For a request with `other_key` every question to the budget owner carries `card: "never"`, the last one, too. The router files no
+  card and asks no last question for the first key; that is the runner's.
+- [pinned] **Its answer** is a grant like any other, or a refusal:
+  - `no_other_key {keys_exhausted?: true}` (transient, not timed): there is no key to offer. The member is present exactly when each key that the run
+    could use is on the list or was refused by its own limit during this search. The router names no limit, because it doesn't know the one that
+    refused the step. Without the member something stayed open, for example a blocked key.
+  - `spend_limit_reached {limit}`: a wider limit ended the search. Never with `keys_exhausted`.
+  - The refusals for an owner that is away or not settled (§9.1), as for every admission.
+- [pinned] A grant of this kind is **provisional**. The conversation stays on its present account, and its pin doesn't move, until the runner reports
+  `admission_started` for the new admission. If the pin has changed since the grant, the newer pin stays, and the run goes on with its key. It doesn't end or replace the earlier one. The runner that doesn't use it releases first the new
+  hold (`budget.release`) and then the admission (`route.account_release`); the router releases it by itself only when it lapses.
+- [pinned] The step's cost isn't in the request. The router's own question reserves what it always does; the runner extends
+  the new hold by the whole step before it sends (llm-runner §9.41). So a key can be granted here and
+  still be refused for the step. The runner then asks again, with a new `admission_id` and one more entry.
+- [pinned] **At admission, too, `keys_exhausted: true`** stands beside `limit` in `spend_limit_reached`, on a route that named `spend-keys-exhausted/v1`, when
+  each usable key was refused by its own limit. If the request could use only one key, that one refusal is complete. The `limit` is the first
+  key's.
 
 ### 9.2 `route.account_observe`
 
@@ -2373,6 +2491,7 @@ place under a concurrency cap, a budget hold. This operation takes them back
 | `account_selection_disabled` | `route.account_for` (§9.1) | `{}` | no (module-wide; use your own credential) |
 | `account_selection_unavailable` | `route.account_for` (§9.1), `route.account_observe` (§9.2) | `{retry_after_s?}`: seconds, only a hint | no (transient) |
 | `account_unservable` | `route.account_for` (§9.1, including continuation) | `{reason, offered_credential_ids?, eligible_credential_ids?, offered_credential_count?, eligible_credential_count?}` | no (permanent; no sign-in pause) |
+| `no_other_key` | `route.account_for` with `other_key` (§9.1.5) | `{keys_exhausted?: true}` | no (transient) |
 | `admission_conflict` | `route.account_for` (§9.1) | `{}` | no |
 | `pin_generation_conflict` | `route.account_for` (§9.1) | `{}` | no |
 | `catalog_withdrawn` | every op that chooses a model, an engine or an account, lists choices, or quotes a price | `{state: "withdrawn"}` | no (transient) |
@@ -2405,7 +2524,8 @@ place under a concurrency cap, a budget hold. This operation takes them back
   `allocator_invariant` (an internal allocator invariant failed),
   `spending_placement_changed` (the budget owner answered `placement_mismatch`: the
   spending check made earlier under this admission was for another sign-in or cost;
-  see the budget contract's "Strict placement"), and
+  see the budget contract's "Strict placement"),
+  `none_without_extra_cost` (no covered account can serve the restricted admission, §5.7), and
   `no_eligible_account` (the legacy no-eligible-account condition). Unknown
   reasons mean plain unservable. The code is always permanent and untimed,
   never a sign-in pause. `account_selection_unavailable` is only for temporary
@@ -2465,7 +2585,7 @@ New-panel params (`panel::SelectPanelRequest`):
 | Member | Meaning |
 |---|---|
 | `class` | Required open string naming the kind of review, mapped to router policy. Named values: `audit`, `design_review`, `evaluate`, `diagnose`, `explain`, `spec`, `lab`; they fix the spelling, and each router's own policy says what a class selects. `role.describe` doesn't list the classes a router serves: one it has no policy for is `invalid_request {field: "class"}`. |
-| `consumer`, `runners?`, `available_routes?`, `exclude?`, `harness?`, `service_tier?`, `correlation_id?`, `task_ref?`, `settings?` | As on select, under the same groups, applying to every seat. |
+| `consumer`, `runners?`, `available_routes?`, `exclude?`, `harness?`, `service_tier?`, `correlation_id?`, `task_ref?`, `settings?`, `cost?` | As on select, under the same groups, applying to every seat. |
 | `requirements?` | `PanelRequirements {context_window?, modalities?, harness_capabilities?}`: each seat has a known window at least the floor, accepts every modality, and uses a runner/harness pair meeting the capability union in §5.1. No `iq`; class policy owns quality. The capability member requires `select_harness_capabilities`; an unknown name is `invalid_requirements {field: "requirements.harness_capabilities"}`. |
 | `temperatures?` | At most 8 finite numbers in `0..=2`, indexed by slot; otherwise `invalid_request {field: "temperatures"}`. |
 | `package_tokens?` | Unsigned evidence-package size; every seated route's package ceiling (§11.2) must cover it. Absent means unconstrained. |
@@ -2488,6 +2608,7 @@ Ordinary answer (`SelectPanelAnswer`, without `estimate: true`):
 | `panel_id` | Router-minted id used for replacement; only the panel's caller may replace. |
 | `policy` | `{size, top, extra}`, size in 1–8, `top + extra = size`; policy counts, not seated counts. Slots below `top` have phase `top`, others phase `extra`. Optional `ranking`, `extra_ranking`, `floor`, `seed` are arbitrary informative JSON, never parsed for decisions. |
 | `seats` | `[{slot, phase, answer, family?, temperature?}]`, ascending distinct slots below size, gaps allowed. `phase` is open (`top`, `extra`). `answer` is a full `SelectAnswer` with its own decision and report. Temperature equals `temperatures[slot]`, absent beyond that list. |
+| `cost?` | Echoes `"nothing_extra"` when requested, even with zero seats; each seat answer echoes it too (§5.7). |
 | `shortfall?` | `{code, detail?}`, present exactly when fewer than size seats were seated, including zero seats (an answer, not a refusal). Open code: `package_unmeetable`, `floor_unmeetable`, `diversity_unmeetable`, otherwise `size_reduced`. |
 
 - [pinned] Shortfall `detail` remains arbitrary JSON on the wire and
@@ -2607,6 +2728,8 @@ Replacement params and answer:
   Evidence records continue to ignore unknown members. The distinct
   estimate answer is chosen by the request flag, not inferred from missing ids
   on a malformed ordinary answer.
+- [pinned] `cost: "nothing_extra"` is echoed on the estimate and in each seat's
+  selection facts when the request carries it, as for an ordinary panel answer.
 
 ### 11.2 `route.budget_quote` — group `budget_quote`
 

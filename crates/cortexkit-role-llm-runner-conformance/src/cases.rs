@@ -342,6 +342,9 @@ where
                 crate::on_spend_limit::run(case, name).await
             }
         }),
+        name if name.starts_with("spending_key_") => {
+            Box::pin(async move { crate::spending_key::run(case, name).await })
+        }
         name if name.starts_with("wait_for_account_") => {
             Box::pin(async move { crate::wait_for_account::run(case, name).await })
         }

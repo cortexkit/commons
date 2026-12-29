@@ -1,0 +1,58 @@
+{
+  "select": {"consumer": "summary", "requirements": {"iq": 50}, "cost": "nothing_extra"},
+  "selection": {
+    "decision_id": "example-decision",
+    "route": {"provider": "example-provider", "model": "covered-model"},
+    "runner": {"module": "example-runner", "model": {"provider": "example-provider", "model": "covered-model"}},
+    "context_window": 128000,
+    "max_output_tokens": 8000,
+    "expires_at_ms": 1900000300000,
+    "explanation": "A covered subscription can serve the task.",
+    "cost": "nothing_extra"
+  },
+  "panel": {"class": "audit", "consumer": "review", "cost": "nothing_extra"},
+  "estimate": {"class": "audit", "consumer": "review", "estimate": true, "cost": "nothing_extra"},
+  "panel_answer": {
+    "panel_id": "example-panel",
+    "policy": {"size": 1, "top": 1, "extra": 0},
+    "seats": [],
+    "shortfall": {"code": "size_reduced"},
+    "cost": "nothing_extra"
+  },
+  "estimate_answer": {
+    "policy": {"size": 1, "top": 1, "extra": 0},
+    "seats": [{"slot": 0, "phase": "top", "answer": {
+      "route": {"provider": "example-provider", "model": "covered-model"},
+      "runner": {"module": "example-runner", "model": {"provider": "example-provider", "model": "covered-model"}},
+      "context_window": 128000,
+      "max_output_tokens": 8000,
+      "expires_at_ms": 1900000300000,
+      "explanation": "A covered subscription can serve the seat.",
+      "cost": "nothing_extra"
+    }}],
+    "cost": "nothing_extra"
+  },
+  "account_for": {"provider": "example-provider", "model": "covered-model", "conversation_key": "example-chat", "admission_id": "example-admission", "cost": "nothing_extra"},
+  "admitted": {
+    "admission": {"id": "example-admission", "state": "admitted"},
+    "account": {"provider": "example-provider", "account_id": "example-account", "credential_id": "example-login", "method": "subscription"},
+    "pin": {"id": "example-pin", "generation": 1, "affinity_expires_at_ms": 1900000600000, "admission_valid_until_ms": 1900000180000, "lease_valid_until_ms": 1900000120000, "mode": "admit"},
+    "reason": {"code": "headroom", "decision_id": "example-decision", "policy_version": "example-policy", "quota_age_band": "unknown"},
+    "cost": "nothing_extra"
+  },
+  "other_key": {"provider": "example-metered", "model": "example-model", "conversation_key": "example-chat", "admission_id": "example-new-admission", "decision_id": "example-decision", "other_key": {"admission_id": "example-present-admission", "limited_keys": ["example-key-a"]}},
+  "refusals": {
+    "bad_cost": {"code": "invalid_request", "message": "Unknown cost.", "detail": {"field": "cost"}},
+    "bad_parent": {"code": "invalid_request", "message": "The admission is not this run's.", "detail": {"field": "other_key.admission_id"}},
+    "bad_keys": {"code": "invalid_request", "message": "Expected distinct credential ids.", "detail": {"field": "other_key.limited_keys"}},
+    "pinned": {"code": "pin_unavailable", "message": "The pinned model costs extra.", "detail": {"pin": "example-metered/example-model", "reason": "costs_extra"}},
+    "no_route": {"code": "no_route", "message": "No route without extra cost.", "detail": {"reason": "none_without_extra_cost"}},
+    "no_account": {"code": "account_unservable", "message": "No account without extra cost.", "detail": {"reason": "none_without_extra_cost"}},
+    "pool_busy": {"code": "account_pool_exhausted", "message": "The covered account is busy.", "detail": {"reset_at_ms": 1900000300000}},
+    "unknown_decision": {"code": "unknown_decision", "message": "No such decision for this caller.", "detail": {}},
+    "unknown_admission": {"code": "no_other_key", "message": "No other key can be offered.", "detail": {}},
+    "known_exhaustion": {"code": "no_other_key", "message": "No other key can be offered.", "detail": {"keys_exhausted": true}},
+    "wider_limit": {"code": "spend_limit_reached", "message": "The project reached its limit.", "detail": {"limit": {"scope": "project", "id": "example-project", "period": "day", "limit_nanos": 100, "spent_nanos": 100, "resets_at_ms": 1900000300000}}},
+    "admission_exhaustion": {"code": "spend_limit_reached", "message": "All keys reached their limits.", "detail": {"limit": {"scope": "sign_in", "id": "example-key-a", "period": "day", "limit_nanos": 100, "spent_nanos": 100, "resets_at_ms": 1900000300000}, "keys_exhausted": true}}
+  }
+}

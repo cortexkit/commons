@@ -351,6 +351,11 @@ pub fn parse_continue_request_with_consumers(
     consumer_capabilities: &[&str],
 ) -> Result<ContinueRequest, Refusal> {
     let members = Members::of(params)?;
+    for field in ["cost", "other_key"] {
+        if members.object.get(field).is_some_and(|v| !v.is_null()) {
+            return Err(members.refuse(field, format!("{field} is only valid on admit")));
+        }
+    }
     if members.object.get("fork_of").is_some_and(|v| !v.is_null()) {
         return Err(members.refuse("fork_of", "fork_of is only valid on admit"));
     }

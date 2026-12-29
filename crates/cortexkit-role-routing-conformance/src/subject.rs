@@ -633,6 +633,78 @@ pub trait RoutingSubject: Send + Sync {
     async fn spend_check_effects(&self) -> Result<Option<SpendCheckEffects>, String> {
         Ok(None)
     }
+
+    /// Install replies at the budget owner for the named credentials. Unlisted
+    /// credentials are allowed. Keep existing admissions and the question log.
+    /// Configure the fixture's unpinned credentials in ascending preference
+    /// (`search-key-0`, then `search-key-1`, and so on).
+    /// `None` from `key_search_budget_trace` means the fixture cannot be checked.
+    async fn configure_key_search_budget(&self, _budget: &KeySearchBudget) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    /// The budget owner's actual questions in arrival order, including lost
+    /// replies, and the number of cards asking the person to approve spending
+    /// that it has opened for this case.
+    async fn key_search_budget_trace(&self) -> Result<Option<KeySearchBudgetTrace>, String> {
+        Ok(None)
+    }
+
+    /// Restart the router without resetting its durable state or the budget owner.
+    async fn restart_for_spending_limits(&self) -> Result<bool, String> {
+        Ok(false)
+    }
+
+    /// Configure model eligibility and paid overage at the fixture's account
+    /// dependency. The listed subscription credential can serve only by paying
+    /// over its plan; other configured accounts retain their ordinary terms.
+    async fn configure_paid_overage(&self, _credential: &str) -> Result<bool, String> {
+        Ok(false)
+    }
+}
+
+/// A budget dependency's scripted reply for a credential. Limit ids are
+/// independent of the question so a refusal can name an earlier key's limit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum KeySearchReply {
+    OwnLimit,
+    OtherKeyLimit(String),
+    ProjectLimit,
+    NoAnswer,
+}
+
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct KeySearchBudget {
+    pub strict_placement: bool,
+    pub replies: Vec<(String, KeySearchReply)>,
+}
+
+impl KeySearchBudget {
+    pub fn new(strict_placement: bool, replies: Vec<(String, KeySearchReply)>) -> Self {
+        Self {
+            strict_placement,
+            replies,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct KeySearchBudgetTrace {
+    /// Raw budget.verdict request params observed by the owner.
+    pub questions: Vec<serde_json::Value>,
+    pub cards_opened: usize,
+}
+
+impl KeySearchBudgetTrace {
+    pub fn new(questions: Vec<serde_json::Value>, cards_opened: usize) -> Self {
+        Self {
+            questions,
+            cards_opened,
+        }
+    }
 }
 
 /// A spending question recorded by the budget dependency.

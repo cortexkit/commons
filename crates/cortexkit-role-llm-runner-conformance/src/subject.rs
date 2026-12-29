@@ -243,6 +243,8 @@ pub enum Capability {
     /// The `on_spend_limit` group: `session.send` with `on_spend_limit`
     /// (llm-runner §9.33).
     OnSpendLimit,
+    OtherKeyAtLimit,
+    DecisionAccountsOnly,
     /// The `causes` group: structured explanations beside the existing codes.
     Causes,
     /// The `wait_for_account` group: `session.send` with `wait_for_account`
@@ -436,6 +438,8 @@ impl Capability {
         Self::BlockOrder,
         Self::ClientMessageId,
         Self::OnSpendLimit,
+        Self::OtherKeyAtLimit,
+        Self::DecisionAccountsOnly,
         Self::Causes,
         Self::WaitForAccount,
         Self::SpendCheckWait,
@@ -554,6 +558,8 @@ impl Capability {
             Self::BlockOrder => groups::BLOCK_ORDER,
             Self::ClientMessageId => groups::CLIENT_MESSAGE_ID,
             Self::OnSpendLimit => groups::ON_SPEND_LIMIT,
+            Self::OtherKeyAtLimit => groups::OTHER_KEY_AT_LIMIT,
+            Self::DecisionAccountsOnly => groups::DECISION_ACCOUNTS_ONLY,
             Self::Causes => groups::CAUSES,
             Self::WaitForAccount => groups::WAIT_FOR_ACCOUNT,
             Self::SpendCheckWait => groups::SPEND_CHECK_WAIT,
@@ -1465,6 +1471,17 @@ pub trait LlmRunnerSubject: Harness {
         Err(HarnessError::new(
             "restart-survival experiment hook is not implemented",
         ))
+    }
+
+    /// Run a spending-limit experiment against the real runner and its peers.
+    /// Keep a trace at the routing, budget, approvals, model, and tool boundaries,
+    /// not in the runner's state. An adapter with no such fixture returns `None`.
+    async fn spending_key_trace(
+        &self,
+        _probe: crate::SpendingKeyProbe,
+        _marker: &str,
+    ) -> Result<Option<crate::SpendingKeyTrace>, HarnessError> {
+        Ok(None)
     }
 
     /// Opt in when the adapter can cut and resume the experiment at the model

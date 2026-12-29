@@ -22,6 +22,7 @@ mod rich_ui_fixture;
 mod session_class;
 mod session_hold;
 mod spend_check_wait;
+mod spending_key;
 mod spending_unsettled;
 mod tool_result_program_data_native;
 mod turn_end_stamp;
@@ -1807,6 +1808,12 @@ fn assert_passed(report: &FakeReport, case: &str) {
             );
             return;
         }
+    }
+    if case.starts_with("spending_key_")
+        && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
+            if reason.starts_with("adapter cannot drive and observe "))
+    {
+        return;
     }
     if case.starts_with("history_intake_")
         && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { .. }))

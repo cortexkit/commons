@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.115
+
+- **For runners:** use the exact `cortexkit-role-llm-runner` 0.10.108 contract. Connect the spending-key fixture to check that a refused step can switch keys without duplicating work, and that a decision-backed run never uses a previous account while routing is unavailable.
+
 ## 0.19.114
 
 - Uses contract 0.10.107. The `follows_folder` cases now cover folderless waits and queued resumption, sessions known to have started without a folder, the `session.head` epoch barrier across silence, stale stamps, restart and in-flight starts, and the refusal to use foreign workdirs. Missing fixtures are reported as not checked.
