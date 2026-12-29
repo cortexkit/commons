@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.111
+
+- **For runners whose store can be restored:** a person's command and a side question that left with an exchanged store are refused like a send, with the terminal `outcome_unknown` (§9.8). Text only.
+
 ## 0.10.110
 
 - **For callers:** a message is repeated only at the runner that it was handed to, also when the chat has moved to another one since (§9.8). Text only.

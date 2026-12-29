@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.12
+
+- **For modules that number things for others:** at an exchange, a plain counter goes on above every number used before, also on a new computer. Text only.
+
 ## 0.1.11
 
 - **For modules with `copy`:** receipts of keyed requests can lie in a file of their own that isn't exchanged. Text only.

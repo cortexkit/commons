@@ -7236,6 +7236,14 @@ re-send their bodies.
 - [pinned] A Fonso's own chat is known only by a stamped scope that says it's one. An
   `agent_id` alone doesn't, because a worker or a quick session carries it, too: such a send is
   looked up by its `session_ref`.
+- [pinned] The same holds for the other keyed requests that can run something or cost money:
+  `session.user_command` by the chat, its owner and `invocation_id` (§9.10), and
+  `session.fork_ask` by `fork_id` and `ask_id` (§9.20). What only the list has is refused with
+  the terminal `outcome_unknown`; the command isn't run and the question isn't asked again. The
+  list keeps each kind of request apart from the others. A `session.fork_ask` that was only
+  refused may be asked again if the outgoing store proves that nothing was dispatched and its
+  next admission takes a key that was never used; an open one without an answer counts as
+  dispatched.
 - [pinned] The chat itself may be gone after the exchange. A keyed send still
   passes the ordinary authorization first; then a hit in the list answers
   `outcome_unknown` before the runner makes anything, a chat included, and

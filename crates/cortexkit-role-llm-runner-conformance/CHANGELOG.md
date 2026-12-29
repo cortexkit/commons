@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.118
+
+- For `cortexkit-role-llm-runner` 0.10.111. No new case.
+
 ## 0.19.117
 
 - Follows `cortexkit-role-llm-runner` 0.10.110.
