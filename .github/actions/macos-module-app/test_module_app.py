@@ -586,6 +586,24 @@ class SigningTests(Case):
                 else:
                     self.step(*self.check(*checked))
 
+    def test_an_intel_program_isnt_started_on_somebodys_own_mac_with_apple_silicon(self):
+        for cpu, machine, github, started in [
+            (INTEL, "arm64", "", False),
+            (INTEL, "arm64", "true", True),
+            (INTEL, "x86_64", "", True),
+            (0x0100000C, "arm64", "", True),
+        ]:
+            with self.subTest(cpu=cpu, machine=machine, github=github), \
+                 mock.patch.object(module_app.platform, "machine", lambda: machine), \
+                 mock.patch.dict(os.environ, {"GITHUB_ACTIONS": github}):
+                self.program.write_bytes(mach_o(cpu=cpu))
+                said = self.step(*self.build())
+                self.assertEqual(bool(self.mac.did("--version")), started)
+                self.assertEqual("wasn't started" in said, not started)
+                self.mac.calls.clear()
+                for path in sorted(self.out.rglob("*"), reverse=True):
+                    path.rmdir() if path.is_dir() else path.unlink()
+
     def test_a_refused_notarization_leaves_nothing(self):
         self.mac.notary = "Invalid"
         self.failed("Apple didn't accept the app (Invalid): the program isn't signed", *self.credentials)

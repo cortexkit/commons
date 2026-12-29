@@ -12,6 +12,7 @@ import contextlib
 import hashlib
 import json
 import os
+import platform
 import plistlib
 import re
 import shutil
@@ -398,6 +399,13 @@ def check_signature(module, app, signer, entitlements):
 
 def check_start(module, app, version):
     """Start the signed program: the hardened runtime can stop one whose signature is fine."""
+    # With Rosetta, macOS shows whoever sits there a warning that the program won't
+    # open in a later macOS. Nobody sits at GitHub's Macs.
+    intel = processor(app / "Contents" / "MacOS" / module.program) == "x64"
+    if intel and platform.machine() == "arm64" and os.environ.get("GITHUB_ACTIONS") != "true":
+        print(f"{module.program} wasn't started and its version wasn't asked: it's for Intel, and this Mac isn't. "
+              "Start it on macos-15-intel.")
+        return
     # A program copied out of its app is killed by macOS, so the whole app moves.
     # The other name keeps this run apart from an installed module.
     renamed = app.with_name(f"ckdev-{module.id}.app")

@@ -76,6 +76,9 @@ with Rosetta, which GitHub's Macs have. That's no test on a real Intel Mac, so l
 another job start the finished ZIP on `macos-15-intel`. A program for both processors
 in one file is refused.
 
+On your own Mac with Apple silicon, the step doesn't start an Intel program, and says
+so. macOS would show a warning there that the app won't open in a later macOS.
+
 **A rehearsal** leaves out the three `api-` inputs. The step then stops after the
 signed ZIP and says so. Without a certificate, set `identity: ad-hoc`. Such an
 app runs on the Mac that built it, but Apple refuses to notarize it.
