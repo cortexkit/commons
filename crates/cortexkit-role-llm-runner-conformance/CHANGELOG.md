@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.119
+
+- For `cortexkit-role-llm-runner` 0.10.112.
+- Check that identical retries of a session's first keyed send work before and
+  after its run ends, with only `model` in the plan or with an explicit model
+  variant or tier. A different selectable model still refuses `send_id_reuse`.
+
 ## 0.19.118
 
 - For `cortexkit-role-llm-runner` 0.10.111. No new case.

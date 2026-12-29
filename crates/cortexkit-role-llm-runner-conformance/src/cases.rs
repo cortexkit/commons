@@ -7,7 +7,9 @@ use cortexkit_role_llm_runner::{
     baseline::{BaselineReply, BaselineRequest},
     capabilities::{self as groups, source},
     describe::{check_describe, steer_receipt, RoleDescribe, Stability},
-    errors, ops,
+    errors,
+    head_selection::PlanModel,
+    ops,
     read::{HeadMeta, ReadMessage, ReadRequest, ToolCallAttribution},
     run::{join_text_parts, states as run_states},
     send::{states, Delivered, DeliveredAs, SendReply, DELIVERY_FIELD},
@@ -81,6 +83,14 @@ const NO_RUN_TO_SETTLE: &str = "the send's reply names no run_id, so the suite c
 /// Why a written-once half of a `send_id` case cannot run.
 const NO_TRANSCRIPT: &str = "the runner does not declare transcript_reads, so the suite cannot \
      read what the send wrote; the reply half of this check still runs";
+
+#[derive(Clone, Copy)]
+enum FirstSendCheck {
+    Reply,
+    SettledReply,
+    Transcript,
+    ChangedModel,
+}
 
 /// Build a named case's future, boxed. Keeping the `match` in a synchronous
 /// function means its stack frame is gone before a case's future is polled:
@@ -601,6 +611,25 @@ where
         }
         "send_id_retry_written_once" => {
             Box::pin(async move { case.send_id_retry_written_once().await })
+        }
+        "send_id_retry_first_send_sparse_plan"
+        | "send_id_retry_first_send_sparse_plan_settled"
+        | "send_id_retry_first_send_sparse_plan_written_once"
+        | "send_id_retry_first_send_explicit_plan_model"
+        | "send_id_retry_first_send_explicit_plan_model_settled"
+        | "send_id_retry_first_send_explicit_plan_model_written_once"
+        | "send_id_reuse_first_send_changed_plan_model" => {
+            let check = if name.ends_with("_settled") {
+                FirstSendCheck::SettledReply
+            } else if name.ends_with("_written_once") {
+                FirstSendCheck::Transcript
+            } else if name == "send_id_reuse_first_send_changed_plan_model" {
+                FirstSendCheck::ChangedModel
+            } else {
+                FirstSendCheck::Reply
+            };
+            let explicit = name.contains("_explicit_");
+            Box::pin(async move { case.first_send_plan_retry(name, check, explicit).await })
         }
         "send_id_reuse_refused_naming_field" => Box::pin(async move { case.send_id_reuse().await }),
         "send_id_reuse_writes_nothing" => {
@@ -2427,6 +2456,194 @@ where
             return Err(format!(
                 "the retried prompt is written in {copies} messages, not one"
             ));
+        }
+        Ok(Ending::Passed)
+    }
+
+    async fn first_send_plan_retry(
+        &self,
+        name: &str,
+        check: FirstSendCheck,
+        explicit: bool,
+    ) -> Result<Ending, String> {
+        let Some(delivery) = self.reply_half_delivery() else {
+            return Ok(Ending::Inapplicable(NO_SEND_MODE.into()));
+        };
+        let transcript = matches!(check, FirstSendCheck::Transcript);
+        if transcript {
+            if let Some(ending) = self.without_transcript() {
+                return Ok(ending);
+            }
+        }
+        if !self.declares(Capability::HeadSelection) {
+            return Ok(Ending::Inapplicable(
+                "head_selection is not declared".into(),
+            ));
+        }
+
+        let (part, _) = self.mint.text("answer");
+        let session = self
+            .open(
+                name,
+                Script {
+                    turns: vec![ScriptedTurn::new(vec![part])],
+                },
+            )
+            .await?;
+        let mid_run = self
+            .subject
+            .mid_run_model_fixture(&session.name)
+            .await
+            .map_err(|e| e.to_string())?;
+        let selection = if let Some(fixture) = &mid_run {
+            fixture.initial.clone()
+        } else if let Some([served, _]) = self
+            .subject
+            .head_selection_models(&session.name)
+            .await
+            .map_err(|e| e.to_string())?
+        {
+            served
+        } else {
+            return Ok(Ending::Inapplicable(
+                "adapter supplies no selectable model fixture".into(),
+            ));
+        };
+        let mut model = PlanModel::new(&selection.provider, &selection.model);
+        if explicit {
+            if let Some(variant) = selection.variant.as_deref() {
+                model = model.with_variant(variant);
+            } else if let Some(tier) = selection
+                .service_tier
+                .filter(|tier| tier.is_standard() || self.declares(Capability::ServiceTier))
+            {
+                model = model.with_service_tier(tier);
+            } else {
+                return Ok(Ending::Inapplicable(
+                    "model fixture supplies no explicit variant or tier".into(),
+                ));
+            }
+        }
+        let changed = if matches!(check, FirstSendCheck::ChangedModel) {
+            let Some(other) = mid_run.and_then(|fixture| {
+                [fixture.selected, fixture.alternate]
+                    .into_iter()
+                    .find(|other| other.provider != model.provider || other.model != model.model)
+            }) else {
+                return Ok(Ending::Inapplicable(
+                    "adapter supplies no second selectable model".into(),
+                ));
+            };
+            Some(PlanModel::new(other.provider, other.model))
+        } else {
+            None
+        };
+
+        let send_id = self.mint.next("send");
+        let prompt = self.mint.next("prompt");
+        let mut params = self.params(&session, &prompt, &send_id, delivery);
+        params
+            .as_object_mut()
+            .expect("send params are an object")
+            .remove("model");
+        params["plan"] = json!({"model": model});
+        // Clone the first send's parameters so the retry carries exactly the same plan.
+        let route = &session.route;
+        let send = |what, params| async move {
+            let reply = call(route, ops::SESSION_SEND, params).await?;
+            decode::<SendReply>(what, expect_ok(what, reply)?)
+        };
+        let original = send("the first send", params.clone()).await?;
+        if let Some(other) = changed {
+            let mut changed = params;
+            changed["plan"]["model"] = json!(other);
+            let what = "the first send retried with a different plan model";
+            let reply = call(&session.route, ops::SESSION_SEND, changed).await?;
+            let refusal = expect_error(what, reply)?;
+            expect_code(what, &refusal, errors::SEND_ID_REUSE)?;
+            if let Some(field) = refusal
+                .detail
+                .as_ref()
+                .and_then(|detail| detail.get("field"))
+            {
+                let identifies_model = match field.as_str() {
+                    Some("plan" | "model" | "plan.model") => true,
+                    Some("plan.model.provider") => other.provider != model.provider,
+                    Some("plan.model.model") => other.model != model.model,
+                    _ => false,
+                };
+                if !identifies_model {
+                    return Err(format!("{what} names {field}, not the changed model"));
+                }
+            }
+            return Ok(Ending::Passed);
+        }
+
+        let settled = matches!(check, FirstSendCheck::SettledReply);
+        let mut original = original;
+        if settled {
+            if original.run_id.is_none() {
+                if !self.declares(Capability::SendStatus) {
+                    return Ok(Ending::Inapplicable(NO_RUN_TO_SETTLE.into()));
+                }
+                original.run_id = Some(
+                    crate::drive::require_send_run(
+                        self.subject,
+                        &session.route,
+                        self.declared,
+                        &send_id,
+                        &original,
+                    )
+                    .await?,
+                );
+            }
+            if let Some(run_id) = &original.run_id {
+                self.settle_unread(&session.route, run_id).await?;
+            }
+        }
+        let first = send("the first retry", params.clone()).await?;
+        let second = send("the second retry", params.clone()).await?;
+        same_answer(&original, &first, &second, settled)?;
+
+        if transcript {
+            let observed = [&original, &first, &second]
+                .into_iter()
+                .find(|reply| reply.run_id.is_some())
+                .unwrap_or(&original);
+            let ran =
+                wait_run_end(self.subject, &session.route, self.declared, None, observed).await?;
+            let after = send("the retry after the run ended", params).await?;
+            if after.run_id.as_ref().is_some_and(|id| id != &ran.run_id)
+                || self.last_run_id(&session.route).await?.as_deref() != Some(&ran.run_id)
+            {
+                return Err(format!(
+                    "a retry did not keep the original run {}",
+                    ran.run_id
+                ));
+            }
+            let (_, all) = read_all(&session.route).await?;
+            let copies = holding(&all, &prompt);
+            if copies != 1 {
+                return Err(format!(
+                    "the retried prompt is written in {copies} messages, not one"
+                ));
+            }
+        }
+        let requests = match self.subject.model_requests(&session.name).await {
+            Ok(requests) => Some(requests.len()),
+            Err(_) => self
+                .subject
+                .raw_model_requests(&session.name)
+                .await
+                .ok()
+                .map(|r| r.len()),
+        };
+        if let Some(count) = requests {
+            if count > 1 || ((settled || transcript) && count != 1) {
+                return Err(format!(
+                    "the first send and its retries made {count} model requests, expected one"
+                ));
+            }
         }
         Ok(Ending::Passed)
     }

@@ -2171,6 +2171,12 @@ fn assert_passed(report: &FakeReport, case: &str) {
     {
         return;
     }
+    if (FIRST_SEND_PLAN_REPLY_CASES.contains(&case)
+        || FIRST_SEND_PLAN_TRANSCRIPT_CASES.contains(&case))
+        && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason }) if reason == "head_selection is not declared")
+    {
+        return;
+    }
     if case.starts_with("mid_run_model_")
         && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
             if reason == "runner does not declare mid_run_model")
@@ -2391,6 +2397,26 @@ const WRITTEN_ONCE_HALVES: &[&str] = &[
     "send_id_reuse_writes_nothing",
     "delivery_change_writes_nothing",
 ];
+
+const CHANGED_PLAN_MODEL: &str = "send_id_reuse_first_send_changed_plan_model";
+const FIRST_SEND_PLAN_REPLY_CASES: &[&str] = &[
+    "send_id_retry_first_send_sparse_plan",
+    "send_id_retry_first_send_sparse_plan_settled",
+    "send_id_retry_first_send_explicit_plan_model",
+    "send_id_retry_first_send_explicit_plan_model_settled",
+    CHANGED_PLAN_MODEL,
+];
+const FIRST_SEND_PLAN_TRANSCRIPT_CASES: &[&str] = &[
+    "send_id_retry_first_send_sparse_plan_written_once",
+    "send_id_retry_first_send_explicit_plan_model_written_once",
+];
+
+fn first_send_plan_cases() -> impl Iterator<Item = &'static str> {
+    FIRST_SEND_PLAN_REPLY_CASES
+        .iter()
+        .chain(FIRST_SEND_PLAN_TRANSCRIPT_CASES)
+        .copied()
+}
 
 #[tokio::test]
 async fn a_faithful_runner_passes_every_case_but_its_simulated_kills_fail_the_run() {
@@ -3181,6 +3207,118 @@ async fn a_retry_naming_another_submission_fails_the_retry_reply_half() {
     let reason = failed(&report, "send_id_retry_settled_same_answer");
     assert!(reason.contains("submission_id"), "{reason}");
     assert_others_passed(&report, RETRY_REPLY_CASES);
+}
+
+#[tokio::test]
+async fn first_send_plan_retry_passes_and_reply_checks_do_not_read_the_transcript() {
+    let mut subject = head_selection_subject(None);
+    let report = run(&subject).await;
+    for name in first_send_plan_cases() {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CaseOutcome::Passed),
+            "{name}: {}",
+            report.render()
+        );
+    }
+    for name in FIRST_SEND_PLAN_TRANSCRIPT_CASES {
+        assert!(subject.transcript_calls_for(name) > 0, "{name}");
+    }
+
+    subject.capabilities.remove(&Capability::TranscriptReads);
+    let report = run(&subject).await;
+    for name in FIRST_SEND_PLAN_REPLY_CASES {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CaseOutcome::Passed),
+            "{name}: {}",
+            report.render()
+        );
+        assert_eq!(subject.transcript_calls_for(name), 0, "{name}");
+    }
+    for name in FIRST_SEND_PLAN_TRANSCRIPT_CASES {
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { reason }) if reason.contains("transcript_reads")),
+            "{name}: {}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn first_send_plan_retry_rejects_comparing_the_raw_request_to_the_completed_plan() {
+    let mut subject = head_selection_subject(None);
+    subject.defects.first_send_plan_retry = Some("compare_completed_plan");
+    let report = run(&subject).await;
+    let caught: Vec<_> = first_send_plan_cases()
+        .filter(|name| *name != CHANGED_PLAN_MODEL)
+        .collect();
+    for name in &caught {
+        let reason = failed(&report, name);
+        assert!(
+            reason.contains("send_id_reuse") && reason.contains("model"),
+            "{name}: {reason}"
+        );
+    }
+    assert_eq!(
+        report.outcome(CHANGED_PLAN_MODEL),
+        Some(&CaseOutcome::Passed)
+    );
+    assert_none_failed_but(&report, &caught);
+}
+
+#[tokio::test]
+async fn first_send_plan_retry_rejects_accepting_a_changed_model_under_the_same_key() {
+    let mut subject = head_selection_subject(None);
+    subject.defects.first_send_plan_retry = Some("accept_changed_model");
+    let report = run(&subject).await;
+    let reason = failed(&report, CHANGED_PLAN_MODEL);
+    assert!(reason.contains("not refused"), "{reason}");
+    assert_none_failed_but(&report, &[CHANGED_PLAN_MODEL]);
+}
+
+#[tokio::test]
+async fn first_send_plan_retry_reports_missing_fixtures() {
+    let report = run(&head_selection_subject(Some("no_fixture"))).await;
+    for name in first_send_plan_cases() {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CaseOutcome::Inapplicable {
+                reason: "adapter supplies no selectable model fixture".into()
+            }),
+            "{name}: {}",
+            report.render()
+        );
+    }
+
+    let mut subject = head_selection_subject(None);
+    subject.capabilities.remove(&Capability::ServiceTier);
+    subject.defects.first_send_plan_retry = Some("no_second_model");
+    let report = run(&subject).await;
+    for name in first_send_plan_cases().filter(|name| name.contains("_explicit_")) {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CaseOutcome::Inapplicable {
+                reason: "model fixture supplies no explicit variant or tier".into()
+            }),
+            "{name}: {}",
+            report.render()
+        );
+    }
+    assert_eq!(
+        report.outcome(CHANGED_PLAN_MODEL),
+        Some(&CaseOutcome::Inapplicable {
+            reason: "adapter supplies no second selectable model".into()
+        })
+    );
+    for name in first_send_plan_cases().filter(|name| name.contains("_sparse_")) {
+        assert_eq!(
+            report.outcome(name),
+            Some(&CaseOutcome::Passed),
+            "{name}: {}",
+            report.render()
+        );
+    }
 }
 
 #[tokio::test]

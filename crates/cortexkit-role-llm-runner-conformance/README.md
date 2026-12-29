@@ -340,6 +340,25 @@ its `cortexkit-role-harness` adapter, with a scripted model and tool provider.
 The in-process fake under `tests/fake` tests the suite itself, never a runner's
 production compliance. A production runner uses this crate as a dev-dependency.
 
+### First-send plan retries
+
+- `send_id_retry_first_send_sparse_plan` and
+  `send_id_retry_first_send_explicit_plan_model` repeat the exact first-send
+  parameters without waiting or reading the transcript.
+- The corresponding `_settled` cases repeat the send after `run.result` shows
+  that the run ended, still without reading the transcript.
+- The corresponding `_written_once` cases retry before and after the run ends
+  and check that the prompt was written once and no second run started.
+- `send_id_reuse_first_send_changed_plan_model` requires `send_id_reuse` when
+  the same key is used with a different selectable model.
+
+These cases use `mid_run_model_fixture` or `head_selection_models` on a runner
+declaring `head_selection`. The first send's plan contains only `model`; the
+explicit cases add one variant or tier supplied by the fixture. The changed
+case needs two selectable models from `mid_run_model_fixture`. Missing fixtures
+are reported as inapplicable. When the adapter captures model requests, the
+identical-retry cases also check that the retries make no second model request.
+
 ### Call-fixed tag reads
 
 The `tag_read_*` cases resolve a person's multi-part message with its app id,
