@@ -25,7 +25,7 @@ Commands and helpers of the same release, such as `ck-basal-worker`, stay plain
 programs. Go on signing and packing them as you do today. They ask people for
 nothing, so they need no name.
 
-A complete example for the module `fusiform`, on a macOS arm64 runner:
+A complete example for the module `fusiform`, on a runner with Apple silicon such as `macos-latest`:
 
 ```yaml
 - name: Build
@@ -69,6 +69,13 @@ A complete example for the module `fusiform`, on a macOS arm64 runner:
 
 Pin the step to a reviewed commit SHA, because it handles what customers start.
 
+**For Macs with an Intel processor,** run the same steps on the same runner with
+`x86_64-apple-darwin` in place of `aarch64-apple-darwin`. The step reads the processor
+from the program and calls the ZIP `…-darwin-x64.zip`. It starts the Intel program
+with Rosetta, which GitHub's Macs have. That's no test on a real Intel Mac, so let
+another job start the finished ZIP on `macos-15-intel`. A program for both processors
+in one file is refused.
+
 **A rehearsal** leaves out the three `api-` inputs. The step then stops after the
 signed ZIP and says so. Without a certificate, set `identity: ad-hoc`. Such an
 app runs on the Mac that built it, but Apple refuses to notarize it.
@@ -102,6 +109,7 @@ list. It changes nothing. It refuses a ZIP unless:
   no file that this step didn't put there;
 - identifier, name, sentences, icon and oldest macOS are those of
   [modules.json](modules.json) and of the program;
+- the program is for the processor in the ZIP's name, `darwin-arm64` or `darwin-x64`;
 - the notices are there, and are the same as `notices` if you give them;
 - the version is the same everywhere, also in what the program prints;
 - the signature is intact and by your team, with a certificate from Apple, the
@@ -116,7 +124,7 @@ Signatures can only be checked on a Mac. On another computer, the script can
 check the rest, and says what it left out:
 
 ```sh
-python3 path/to/module_app.py check --module-id fusiform --archive ck-fusiform-darwin-arm64.zip --contents-only
+python3 path/to/module_app.py check --module-id fusiform --archive ck-fusiform-darwin-x64.zip --contents-only
 ```
 
 ## Inputs
@@ -128,9 +136,9 @@ python3 path/to/module_app.py check --module-id fusiform --archive ck-fusiform-d
 | `version` | Version without the `v` | required to build; to check: what the app says |
 | `notices` | The program's `THIRD-PARTY-NOTICES.md` | required to build |
 | `entitlements` | Property list with exactly the app's entitlements | none |
-| `program` | The arm64 program. Its file name must be the one in the table | required to build |
+| `program` | The program, for Apple silicon or for Intel. Its file name must be the one in the table | required to build |
 | `output` | Folder for the app, the ZIP and its checksum file | `macos-app` |
-| `asset-name` | Start of the ZIP's name, before `-darwin-arm64.zip` | the program's name |
+| `asset-name` | Start of the ZIP's name, before `-darwin-arm64.zip` or `-darwin-x64.zip` | the program's name |
 | `identity` | Name or SHA-1 fingerprint of a Developer ID Application certificate in the keychain, or `ad-hoc` | the only one in the keychain |
 | `api-key-path`, `api-key-id`, `api-issuer-id` | App Store Connect key for the notarization. All three or none | none |
 | `archive` | The finished ZIP | required to check |

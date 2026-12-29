@@ -1,5 +1,5 @@
 name: macOS module app
-description: Make the signed app of a module's macOS release, or check a finished ZIP. Runs on macOS arm64.
+description: Make the signed app of a module's macOS release, or check a finished ZIP. Runs on a Mac with Apple silicon.
 inputs:
   mode:
     description: build or check
@@ -21,13 +21,17 @@ inputs:
     description: Path of a property list with exactly the app's entitlements. The default is none.
     default: ''
   program:
-    description: Path of the program, for build mode. Its file name must be the one in modules.json.
+    description: >-
+      Path of the program, for build mode. It can be for Apple silicon or for Intel.
+      Its file name must be the one in modules.json.
     default: ''
   output:
     description: Folder that receives the app, the ZIP and its checksum file.
     default: macos-app
   asset-name:
-    description: Start of the ZIP's name, before -darwin-arm64.zip. The default is the program's name.
+    description: >-
+      Start of the ZIP's name, before -darwin-arm64.zip or -darwin-x64.zip. The
+      default is the program's name.
     default: ''
   identity:
     description: >-

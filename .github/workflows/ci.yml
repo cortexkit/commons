@@ -80,7 +80,7 @@ jobs:
           test "$(tail -n 1 "$TEXT_FILE")" = "- One fix."
 
   macos-module-app:
-    name: macOS module app (${{ matrix.os }})
+    name: macOS module app (${{ matrix.os }}${{ matrix.processor && format(', {0}', matrix.processor) }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     permissions:
@@ -88,7 +88,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        include:
+          - os: ubuntu-latest
+          - os: macos-latest
+            processor: arm64
+            clang: arm64
+          - os: macos-latest
+            processor: x64
+            clang: x86_64
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -102,7 +109,7 @@ jobs:
         run: |
           mkdir sample
           printf '#include <stdio.h>\nint main(void) { puts("ck-fusiform 0.2.0"); return 0; }\n' > sample/program.c
-          clang -arch arm64 sample/program.c -o sample/ck-fusiform
+          clang -arch ${{ matrix.clang }} sample/program.c -o sample/ck-fusiform
           printf 'Notices of a sample.\n' > sample/THIRD-PARTY-NOTICES.md
       - id: app
         if: runner.os == 'macOS'
@@ -132,9 +139,9 @@ jobs:
         run: |
           test "$APP" = "macos-app/Model Catalog.app"
           test -d "$APP"
-          test "$ARCHIVE" = macos-app/ck-fusiform-darwin-arm64.zip
+          test "$ARCHIVE" = macos-app/ck-fusiform-darwin-${{ matrix.processor }}.zip
           test "$CHECKSUM" = "$ARCHIVE.sha256"
-          (cd macos-app && shasum -a 256 -c ck-fusiform-darwin-arm64.zip.sha256)
+          (cd macos-app && shasum -a 256 -c "ck-fusiform-darwin-${{ matrix.processor }}.zip.sha256")
           test "$NOTARIZED" = false
 
   # Cross-platform matrix is deliberate: cortexkit-paths carries cfg(windows)
