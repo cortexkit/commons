@@ -125,7 +125,17 @@ impl FakeRoute {
                 Some(self.measure_engine(state, method, params))
             }
             ops::ROUTE_REPORT if decision.is_some() => {
-                let (principal, _) = decision.unwrap();
+                let (principal, selected) = decision.unwrap();
+                if self.fault("select_search_key_reports")
+                    && (params["refusal_class"] == "credential_refused"
+                        || params["runner_code"] == "quota_exhausted")
+                {
+                    let engine = &selected.engine;
+                    state.cooldowns.insert(
+                        format!("{}/{}", engine.provider, engine.model),
+                        now_ms() + 60_000,
+                    );
+                }
                 Some(
                     if self.fault("select_search_reports")
                         && params["attempt_outcome"]["status"] == "served_empty"

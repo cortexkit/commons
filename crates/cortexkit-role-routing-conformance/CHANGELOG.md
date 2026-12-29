@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.35
+
+- **For routers:** `select_search_key_reports` checks that a report about one refused or used-up key leaves the search route selectable.
+
 ## 0.12.34
 
 - **For routers:** use the exact `cortexkit-role-routing` 0.10.28 contract. Connect the budget fixture to check strict-placement key searches, card limits, restart replay and provisional admission. Declare `cost_nothing_extra` to check restricted selections, admissions, renewals, continuations and panels.

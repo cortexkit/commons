@@ -3,6 +3,7 @@
   {"id":"select_search.declarations","cases":["select_search_declarations","select_search_nonce"],"bug_shaped":false},
   {"id":"select_search.declarations_atomic","cases":["select_search_declarations"],"bug_shaped":false},
   {"id":"select_search.requirements","cases":["select_search_requirements","select_search_privacy"],"bug_shaped":false},
+  {"id":"select_search.key_reports","cases":["select_search_key_reports"],"bug_shaped":false},
   {"id":"select_search.allowance_left","cases":["select_search_allowance","select_search_ranking"],"bug_shaped":false},
   {"id":"select_search.answer","cases":["select_search_ranking","select_search_reports"],"bug_shaped":false},
   {"id":"select_media.advertisement","cases":["select_media_unlisted_kind"],"bug_shaped":false},

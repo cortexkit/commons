@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.29
+
+- **For modules that call search services:** a report that one key was refused or is used up is recorded and never pauses the route (§16.4.2 `select_search.key_reports`). The caller keeps track of its keys itself. Public routers behave this way already.
+
 ## 0.10.28
 
 - **For routers:** try another eligible key at admission after the asked key's own limit, only with a strict-placement budget owner. Advertise `account_for_other_key` with `account_for_card` to offer provisional keys during a run.

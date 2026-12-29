@@ -3677,6 +3677,17 @@ breaking release, after callers have migrated to `route.select`.
   shared `consumer`, `pin`, `exclude` and `exclude_providers` members that
   §16.4.1 admits, without loosening `SelectRequest`, `SelectMediaRequest` or
   `MediaRequirements`. Dispatch by the kind the caller sent.
+- [pinned] `select_search.key_reports`: For `kind: "search"` two reports without
+  `attempt_outcome` are recorded and neither start nor end a pause of the route:
+  `outcome: "refused"` with `refusal_class: "credential_refused"` (the key was
+  refused), and `outcome: "failed"` with `runner_code: "quota_exhausted"` and,
+  when proven, `reset_at_ms` (the key is used up). The route stays selectable,
+  because one route can be served by several keys that only the caller knows.
+  So the caller keeps track itself: it leaves out a refused key by its version,
+  decides when to check it again and ends the exclusion at once when the key is
+  replaced; it leaves out a used-up key until its reset or a bounded check, and
+  it names the cause itself when no key is left. Routers from 0.1.0 of
+  the public `ck-striatum` on behave this way.
 - [pinned] `select_search.allowance_left`: Top-level
   `allowance_left?: [{provider, model}]` is admitted only for `kind: "search"`
   under this group. On every other kind it is

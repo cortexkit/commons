@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.9
+
+- **For runners:** an absent `service_tier` and the provider's default by name are the same value, so another spelling is no `tier_change` (W3.1). The ride comes before the first request at the new tier, also in the middle of a turn and on the way back to the default.
+
 ## 0.5.8
 
 - **A new chat's first request can already hold the provider's view** (S7). Setup's optional `view_in_setup: true` says that the runner applies a view it accepts before the answer `ready` in the first request it renders afterwards. Without the flag nothing changes: a provider answers `ready` at once, and its first view counts from a later request on.
