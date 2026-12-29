@@ -3280,6 +3280,11 @@ run.
   itself, and the runner asks no new `budget.verdict` for the ended run, because that could file a second
   card. If a verdict was under way at the end and comes back with a hold, the runner gives it back with
   `budget.release`. The same holds for every other end of a paused run, such as `delivery: "interrupt"` or the end of the session.
+  It also holds for a run that ends before its first recorded start, for example when a stop or another refusal comes
+  while routing has already asked the person. Such a run never waited, so it reports no `run.paused`; the note goes into
+  the same write as its start and end. A missing start alone proves nothing: a send that still waits asks its
+  unanswered question again under the same id after a restart (§9.35), and only a run that is over has its question
+  withdrawn.
 - [pinned] While a `step_boundary` cancellation waits, a second
   `step_boundary` is idempotent and answers `ack`; a second cancellation
   with `now` escalates to immediate cancellation and answers `ack`.
