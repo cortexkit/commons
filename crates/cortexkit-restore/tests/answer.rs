@@ -90,6 +90,16 @@ fn answers_for_every_result_write_and_read_with_their_exit_code() {
         read_lines(&buf[..], &undo_call(), 0).unwrap().answer.result,
         AnswerResult::Undone
     );
+    assert!(!undone.pending_start());
+
+    // The same, finished at the module's next start. A reader keeps the member.
+    let later = undone.with_pending_start();
+    let mut buf = Vec::new();
+    assert_eq!(later.write_to(&mut buf).unwrap(), 0);
+    assert!(String::from_utf8_lossy(&buf).contains(r#""pending_start":true"#));
+    let read = read_lines(&buf[..], &undo_call(), 0).unwrap().answer;
+    assert_eq!(read, later);
+    assert!(read.pending_start());
 
     // nothing (with --check, take over, --undo and --here)
     let nothing = Answer::new(AnswerResult::Nothing, "There is nothing to bring back.");

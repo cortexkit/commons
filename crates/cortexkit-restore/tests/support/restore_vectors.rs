@@ -510,6 +510,17 @@ fn answers_vectors() -> Value {
         0,
         answer_line_bytes(&undone),
     );
+    let later = Answer::new(
+        AnswerResult::Undone,
+        "It is undone when the module starts next.",
+    )
+    .with_pending_start();
+    add_valid(
+        "undone with --undo, finished at the module's next start",
+        &["--undo", "/u", "--json"],
+        0,
+        answer_line_bytes(&later),
+    );
 
     let mut nothing = Answer::new(AnswerResult::Nothing, "Nothing would be deleted.");
     nothing.here_now =

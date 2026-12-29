@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.9
+
+- The contract says how a module keeps a repeated request from being done twice after a restore or its undo: whoever makes the
+  exchange first writes a list of the requests that the outgoing store knew.
+- An undo may finish at the module's next start, as a place already could. The answer then says `"pending_start": true`:
+  `Answer::with_pending_start` and `Answer::pending_start`.
+
 ## 0.1.8
 
 - The contract allows a program that can't read its store beside the running module to refuse

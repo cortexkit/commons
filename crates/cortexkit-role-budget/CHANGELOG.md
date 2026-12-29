@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.29
+
+- **For spenders:** look for another eligible key only after a refusal of the very key you asked about; `Verdict::is_own_key_limit` checks that id. Relay known exhaustion only to callers that name `spend-keys-exhausted/v1`.
+
 ## 0.1.28
 
 - **For spenders of media, owners and apps:** a media request can say its output in numbers, too (`output_facts`), so that an approval card can name it in the person's language. Send it only to an owner that lists `media-output-facts/v1`. No amount, limit or rule changes.
