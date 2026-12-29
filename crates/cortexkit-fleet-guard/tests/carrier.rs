@@ -1106,28 +1106,22 @@ fn a_hold_ends_only_after_the_answer_to_a_new_question() {
     }
 }
 
+/// Connected Devices takes an acknowledgment only for the fleet that it names itself.
 #[test]
-fn a_hold_without_a_fleet_has_an_acknowledgment_but_not_a_catch_up() {
-    let mut module = Module::new();
-    let mut book = CarrierBook::new(None);
-    assert_eq!(book.question(&mut module.random()), None);
-    let message = with(
-        without(holding("recovery"), "fleet_id"),
-        "membership",
-        json!("known"),
-    );
-    told_by_carrier(&mut module, &mut book, &message);
-    assert_eq!(book.fleet_id(), None);
-    let request = book.question(&mut module.random()).unwrap().to_owned();
-    assert!(!book.answered(Some(&request)));
-    let env = book.env(HERE, NOW);
-    assert_eq!(env.membership, Some("known"));
-    let step = module
-        .guard
-        .records_caught_up(&module.state, 1, None, &env)
-        .unwrap();
-    assert!(step.state.is_none());
-    assert_eq!(book.env(HERE, NOW).membership, Some("known"));
+fn a_hold_is_acknowledged_only_after_a_book_that_names_the_fleet() {
+    for known in [None, Some(FLEET.to_owned())] {
+        let mut module = Module::new();
+        let mut book = CarrierBook::new(known);
+        let partial = without(holding("recovery"), "fleet_id");
+        told_by_carrier(&mut module, &mut book, &partial);
+        assert_eq!(book.hold(), Some("recovery"));
+        assert!(module.in_effect.rows.iter().all(|row| row.paused));
+        assert_eq!(book.question(&mut module.random()), None);
+
+        told_by_carrier(&mut module, &mut book, &holding("recovery"));
+        let request = book.question(&mut module.random()).unwrap().to_owned();
+        assert!(!book.answered(Some(&request)));
+    }
 }
 
 #[test]
@@ -1249,15 +1243,18 @@ fn the_books_of_a_recovery_bring_the_hold_and_end_it_outside_the_account() {
         let taken = take(&mut book, &case["reply"]).unwrap();
         match name {
             "before_fleet_list" => {
-                assert!(!taken.first_book);
+                assert!(book.awaits_first_book());
                 assert_eq!((book.fleet_id(), book.hold()), (None, None));
             }
             "after_fleet_list" => {
-                assert!(taken.first_book && taken.fleet_changed && taken.hold_changed);
+                assert!(taken.fleet_changed && taken.hold_changed && !book.awaits_first_book());
                 assert_eq!(book.fleet_id(), Some(&*"b".repeat(32)));
                 assert_eq!(book.hold(), Some(&*"3".repeat(32)));
                 // The answer to a question can't end the pause while the hold stands.
-                let id = book.question(&mut random).unwrap().to_owned();
+                let id = book
+                    .question(&mut |bytes: &mut [u8]| bytes.fill(7))
+                    .unwrap()
+                    .to_owned();
                 assert!(!book.answered(Some(&id)));
             }
             // Every reader gets the same book.

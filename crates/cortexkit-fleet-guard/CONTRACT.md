@@ -427,7 +427,9 @@ delivers nothing for it. The module sends it whenever a hold comes or changes (`
 when the first book after each opening of the watch has a hold, even if it is the same hold. A restarted
 carrier may have forgotten the acknowledgment. Repeat it when no reply came. Never send the member without
 a hold in the book or before the state and its mark are on disk.
-With a hold but no known fleet, `question` still provides an id for the acknowledgment, not for catch-up.
+With a hold, `question` gives an id only after a book of this run has named the fleet. A hold that comes
+without a fleet pauses at once and is acknowledged later. A module that has nothing saved acknowledges, too:
+it saves the pause first, so that what arrives later is paused as well.
 
 **The inventory.** Connected Devices has to know when it has seen everything that a module holds.
 `records_held` can't tell it, because the state may change between two pages. So the module answers,

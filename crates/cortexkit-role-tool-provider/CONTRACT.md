@@ -1932,6 +1932,11 @@ This includes a call whose first reply carries `held` (§4.1,
   | a transient route refusal: `scope_not_synced`, or any code subc itself retries (`module_reloading`, `module_warming`, `target_unavailable`, `module_timeout`; `errors::is_transient`) | nothing yet | yes |
   | any other route error | terminal refusal | no |
 
+- `errors::is_transient` is for `tool.withdraw` and for opening a route. It proves nothing about a `tool.call`
+  that was already sent, because a provider can answer the same code after it started. Such a call may be sent
+  again only after an error that the service itself wrote with `module_reloading`, `unknown_channel` or
+  `stale_route_epoch`, after a trusted `route_busy`, or after a refusal that this contract or the provider's own
+  defines as "never started". Every other error of a provider is the call's result.
 - [pinned] `withdraw_pending` is a provider `ERROR` refusal for
   `tool.withdraw`: the provider accepted the withdrawal but cannot yet
   confirm the call stopped, because its task is still alive or it cannot

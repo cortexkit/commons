@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.48
+
+- **For runners:** the contract says which errors prove that a `tool.call` never started. `errors::is_transient`
+  isn't such a proof: it is for `tool.withdraw` and for opening a route. Only text.
+
 ## 0.15.47
 
 - **For runners:** two rules for late answers after a chat came back from the archive (§7). A call from
