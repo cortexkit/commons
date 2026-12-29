@@ -3,7 +3,7 @@ use cortexkit_role_compaction::{
     read::Cursor,
     ride::RideCause,
     rules::{EditCost, ProviderRules, SignedParts},
-    setup::{Limits, ModelRef, PageLimits, SetupRequest, WindowLimits},
+    setup::{ForkedFrom, Limits, ModelRef, PageLimits, SetupRequest, WindowLimits},
     tokens::SurfaceTokens,
     view::AppliedView,
     SignedFloor,
@@ -88,6 +88,70 @@ fn view_in_setup_is_absent_unless_stated_and_follows_view_anchor() {
         );
         let read: SetupRequest = serde_json::from_str(&wire).unwrap();
         assert_eq!(read.view_in_setup, Some(flag));
+    }
+}
+
+/// A provider that doesn't declare the capability never sees the member, and
+/// no statement changes for a host that didn't compact by itself.
+#[test]
+fn the_hosts_own_compaction_is_named_only_to_a_provider_that_declares_it() {
+    let through = || Cursor::new(4, "message-d", "message-digest");
+    assert!(!SETUP_LEGACY.contains("host_compacted_through"));
+    for declared in [true, false] {
+        let setup_wire =
+            serde_json::to_string(&setup().with_host_compacted_through(through(), declared))
+                .unwrap();
+        assert_eq!(setup_wire == SETUP_LEGACY, !declared);
+        let read: SetupRequest = serde_json::from_str(&setup_wire).unwrap();
+        assert_eq!(read.host_compacted_through, declared.then(through));
+        let provides = [if declared {
+            cortexkit_role_compaction::COMPACTION_HOST_COMPACTED_PROVIDES.to_owned()
+        } else {
+            "compaction-host-compacted/v1-extra".to_owned()
+        }];
+        assert_eq!(
+            cortexkit_role_compaction::provides_host_compacted(&provides),
+            declared
+        );
+    }
+}
+
+/// A fork's origin is named only to a provider that can copy from it, and
+/// without the whole origin the member doesn't read at all.
+#[test]
+fn a_forks_origin_is_named_only_to_a_provider_that_declares_it() {
+    let origin = || {
+        ForkedFrom::new(
+            "example-harness",
+            "example-origin",
+            Cursor::new(4, "message-d", "message-digest"),
+            "origin-message-d",
+        )
+    };
+    assert!(!SETUP_LEGACY.contains("forked_from"));
+    for declared in [true, false] {
+        let wire = serde_json::to_string(&setup().with_forked_from(origin(), declared)).unwrap();
+        assert_eq!(wire == SETUP_LEGACY, !declared);
+        let read: SetupRequest = serde_json::from_str(&wire).unwrap();
+        assert_eq!(read.forked_from, declared.then(origin));
+        let provides = [if declared {
+            cortexkit_role_compaction::COMPACTION_FORKS_PROVIDES.to_owned()
+        } else {
+            "compaction-forks/v1-extra".to_owned()
+        }];
+        assert_eq!(
+            cortexkit_role_compaction::provides_forks(&provides),
+            declared
+        );
+    }
+    let whole = serde_json::to_value(origin()).unwrap();
+    for member in ["harness", "session", "through", "origin_mid"] {
+        let mut part = whole.clone();
+        part.as_object_mut().unwrap().remove(member);
+        assert!(
+            serde_json::from_value::<ForkedFrom>(part).is_err(),
+            "an origin without {member} was read"
+        );
     }
 }
 

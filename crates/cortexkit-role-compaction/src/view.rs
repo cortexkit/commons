@@ -369,6 +369,12 @@ pub enum ViewRefusal, "code" {
     CutBeforeNumbers => "cut_before_numbers" {
         unknown_through: String,
     },
+    /// The host compacted by itself, and the view has no cut or cuts before
+    /// the newest message that the host's summary replaces, named by its mid
+    /// (CONTRACT.md M3).
+    CutBeforeHostCompaction => "cut_before_host_compaction" {
+        compacted_through: String
+    },
     /// An edit names an entry removed by the view's own cut.
     EditBeforeCut => "edit_before_cut" {
         #[serde(deserialize_with = "crate::integer::required")]

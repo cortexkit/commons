@@ -141,6 +141,29 @@ pub const COMPACTION_MEDIA_LIMITS_PROVIDES: &str = "compaction-media-limits/v1";
 /// rendering fallback applies even without this declaration.
 pub const COMPACTION_RENDER_FAILED_PROVIDES: &str = "compaction-render-failed/v1";
 
+/// Additional provider manifest capability enabling `host_compacted_through`
+/// in Setup and notices (CONTRACT M3).
+pub const COMPACTION_HOST_COMPACTED_PROVIDES: &str = "compaction-host-compacted/v1";
+
+/// Whether a provider answers the host's own compaction with a view that
+/// reaches behind it.
+pub fn provides_host_compacted(provides: &[String]) -> bool {
+    provides
+        .iter()
+        .any(|capability| capability == COMPACTION_HOST_COMPACTED_PROVIDES)
+}
+
+/// Additional provider manifest capability enabling `forked_from` in Setup
+/// (CONTRACT M4). Without it a runner refuses to enroll a fork.
+pub const COMPACTION_FORKS_PROVIDES: &str = "compaction-forks/v1";
+
+/// Whether a provider gives a fork what it holds for the origin.
+pub fn provides_forks(provides: &[String]) -> bool {
+    provides
+        .iter()
+        .any(|capability| capability == COMPACTION_FORKS_PROVIDES)
+}
+
 /// Whether a provider declares support for host rendering failure notices.
 pub fn provides_render_failed(provides: &[String]) -> bool {
     provides

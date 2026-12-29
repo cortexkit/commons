@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.10
+
+- **A host that compacted by itself gets back to the provider's view** (M3). When a host's own summary stands in place of earlier messages, a runner names the newest of them in `host_compacted_through`, in Setup and in every notice, until a view applies again. The provider then writes the missing summaries at once and hands over a view whose cut reaches at least that far. A view that doesn't is refused as `cut_before_host_compaction`. Only for providers declaring `compaction-host-compacted/v1`; without it nothing changes.
+- **A forked chat can keep its history** (M2, M4, M5). A runner names the origin and the last shared entry in Setup's `forked_from`, and the provider gives the fork a copy of its summaries and edits up to there. Only for providers declaring `compaction-forks/v1`; for others a runner still refuses to enroll a fork.
+
 ## 0.5.9
 
 - **For runners:** an absent `service_tier` and the provider's default by name are the same value, so another spelling is no `tier_change` (W3.1). The ride comes before the first request at the new tier, also in the middle of a turn and on the way back to the default.

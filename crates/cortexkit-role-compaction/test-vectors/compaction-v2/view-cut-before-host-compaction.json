@@ -1,0 +1,4 @@
+{
+  "code": "cut_before_host_compaction",
+  "compacted_through": "message-b"
+}

@@ -182,7 +182,10 @@ wide image in such a message therefore makes step 2 apply for that one request.
 | Id | Rule |
 |---|---|
 | M1 | Once a view with a cut has applied, the runner writes its host's own compaction marker at the cut (OpenCode's compaction message, Pi's compaction entry, a host’s marker record), with the checkpoint of T2, and reports it in its next notice. This applies to any compaction provider. |
-| M2 | The marker names the session it was written for. A marker naming another session means the session is a fork, and the runner refuses to enroll it. |
+| M2 | The marker names the session it was written for. A marker naming another session means the session is a fork. The runner enrolls a fork only for a provider that declares `compaction-forks/v1`, and only when it can state `forked_from` (M4). Otherwise it refuses to enroll it. |
+| M3 | The host may compact by itself: it reached its own threshold before a view came, or the person ran it without the runner. Its own summary then stands in the host's request in place of earlier messages, and a view that edits those messages has nothing to edit. From then on the runner applies a view only when its cut lies at or behind the newest message that the host's summary replaces. Wherever it checks a view, it refuses one with no cut or an earlier cut as `cut_before_host_compaction` (W6.5). Until such a view comes, the host's own request goes out as the host built it. As long as that lasts, the runner names that message in `host_compacted_through`, in Setup (W5.1) and in every notice (W5.2), only to a provider that declares `compaction-host-compacted/v1`. It leaves the member out as soon as a view applies again. The provider writes the summaries that are missing up to that message and hands the view over with `session.apply_view`; it doesn't wait for its usual threshold. A ride meanwhile is answered as always: `nothing` when there is no such view. The transcript that the provider reads doesn't change: every message keeps its number and its text, and the runner serves neither the host's marker nor the host's summary as an entry. |
+| M4 | `forked_from` in Setup (W5.1) names the session that a fork was split off from, and the last entry that both share. The runner states it only after comparing the two as they are now: every entry up to `through` has the same ordinal in both, and the same parts with the same ids, numbers and content. Only message ids may differ. Where the two stop matching, `through` ends before; if already the first entry differs, the runner leaves the member out and the session is a new one. An entry that was still being written when the fork was made isn't shared. A marker copied from the origin keeps its checkpoint (T2), so the fork's numbers go on from the origin's. The runner sends the member in every Setup until a view of the fork has applied. |
+| M5 | The provider gives the fork a copy of what it holds for the origin up to `through`: the summaries that end there or before, and its edits to entries up to there. It finds the origin only under the runner that the daemon attests for the route (R8), and copies nothing when the origin's entry at that ordinal isn't `origin_mid`. If it holds nothing for the origin, the fork is a new session. From the copy on the two are independent: an undo, a deletion or a new summary in one changes nothing in the other. The provider hands over the fork's first view during Setup if it can (S7). Until a view applies, a fork with a host marker takes no step (`compaction_unavailable`), because its host doesn't load the messages before the marker. |
 
 ## A13. Moving a standalone session in
 
@@ -286,6 +289,15 @@ capability `compaction-notes-tokens/v1` (`COMPACTION_NOTES_TOKENS_PROVIDES`;
 exclude those notes from `system_tokens` only for them. Non-declaring providers
 keep notes inside `system_tokens`, so a separate count would double-count them
 (W4.11).
+
+For `forked_from` in Setup (M4), the provider declares `compaction-forks/v1`
+(`COMPACTION_FORKS_PROVIDES`; `provides_forks`). Without it a runner refuses to
+enroll a fork (M2).
+
+For `host_compacted_through` in Setup and notices (M3), the provider declares
+`compaction-host-compacted/v1` (`COMPACTION_HOST_COMPACTED_PROVIDES`;
+`provides_host_compacted`). Without it the runner leaves the member out, and the
+host's own compaction stays in force until a view happens to reach far enough.
 
 For named-read caps and continuation, `Conditions.window_over_budget`, and the
 `window_over_budget` ride cause, the provider declares `compaction-limits/v1`
@@ -1006,6 +1018,8 @@ Request:
 | `applied_view` | `AppliedView`, optional | The view the runner applies now: after its restart, the one it reloaded; for a session moved in, the installed first view. |
 | `newest` | `Cursor`, optional | The newest entry; absent for an empty transcript. |
 | `sealed_through` | `SealedThrough`, optional | `{ordinal, mid, tag_checkpoint}`: the last sealed entry (SH1). Only to providers declaring `compaction-sealed-history/v1`. |
+| `host_compacted_through` | `Cursor`, optional | The newest message that the host's own summary replaces, as long as no view applies because of it (M3). Only to providers declaring `compaction-host-compacted/v1`. |
+| `forked_from` | `ForkedFrom`, optional | `{harness, session, through, origin_mid}`: the session this one was split off from. `through` is this session's `Cursor` of the last shared entry, `origin_mid` the same entry's message id in the origin (M4). Only to providers declaring `compaction-forks/v1`. |
 | `now` | integer | The runner's clock. |
 
 The provider never derives `child_harness` from runner or host names. A Setup that changes it applies to the next child; a running child keeps the harness it was created with.
@@ -1056,6 +1070,7 @@ Request:
 | `newest` | `Cursor`, optional | The newest entry after the change; absent only when the transcript is empty, including after a revert to an empty transcript. |
 | `applied_view` | `AppliedView`, optional | The view the runner applies now: not an accepted view still waiting for the next step boundary. Absent when it applies none. |
 | `sealed_through` | `SealedThrough`, optional | As in Setup (W5.1), current at this notice. |
+| `host_compacted_through` | `Cursor`, optional | As in Setup (W5.1), current at this notice (M3). |
 | `conditions` | `Conditions` | W3.5. |
 | `token_family` | string, optional | Required when the notice carries W4.11 counts; applies to all of them. |
 | `token_family_exact` | boolean, optional | Alongside `token_family`: the model's own tokenizer (`true`) or a stand-in (`false`); absent is unknown and treated as `false` (W4.11). |
@@ -1366,6 +1381,7 @@ What could mislead the model is a number in bytes the provider writes, such as a
 | `duplicate_cut` | | More than one cut. |
 | `cut_before_move` | `moved_through` | The session was moved in, and the view has no cut or cuts before the entry the move's cut goes through (MV7). `moved_through` is that entry's `mid`. |
 | `cut_before_numbers` | `unknown_through` | The view has no cut or cuts before the last `numbers_unknown` entry on the active path (T11). `unknown_through` is that entry's `mid`, so the detail is `{"unknown_through": "<mid>"}`. No capability is needed: W1.5 already forbids resending a view with an unknown refusal code. |
+| `cut_before_host_compaction` | `compacted_through` | The host compacted by itself, and the view has no cut or cuts before the newest message that the host's summary replaces (M3). `compacted_through` is that message's `mid`. No capability is needed, as for `cut_before_numbers`. |
 | `edit_before_cut` | `index`, `mid` | A drop or replace of an entry, or an insert at `Before(mid)`, names an entry at or before the view's own cut's `through`, so the cut leaves it nothing to apply to. `index` is the zero-based position in `edits` of the first such edit; `mid` is the entry it names. An insert at `Start` names no entry and is never refused this way: it is the summary every cut view carries. An insert at `Before` the first entry after `through` is also kept. No capability is needed: W1.5 already forbids resending a view refused with an unknown code, and 0.4.1+ decoders keep an unknown code as `ViewRefusal::Unknown`. |
 | `tagged_insert` | `id` | An inserted message's text contains a tag prefix (W6.4). |
 | `foreign_tag` | `mid`, `part`, `field`, `tag` | A replace value contains a tag prefix the part neither owns nor already contained (W6.4). |
