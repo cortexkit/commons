@@ -23,6 +23,7 @@ mod fork_fake;
 mod account_route;
 mod admission;
 mod adopt;
+mod answer_check;
 mod archive_pruning;
 mod attachments;
 mod attribution;
@@ -33,6 +34,9 @@ mod call_input_receipt;
 mod call_outcomes;
 mod call_yield;
 mod cancel;
+pub use answer_check::{
+    ANSWER_CHECK_AFTER_END, ANSWER_CHECK_AFTER_FAILURE, ANSWER_CHECK_AFTER_REMINDER,
+};
 mod card_withdrawal;
 pub use card_withdrawal::{CardWithdrawalBudgetPeer, CARD_WITHDRAWAL_CUT};
 mod cases;

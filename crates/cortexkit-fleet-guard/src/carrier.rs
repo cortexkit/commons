@@ -160,8 +160,8 @@ impl CarrierBook {
     /// it on to [`crate::Guard::records_caught_up`] only then. A message never answers the
     /// question while a hold stands.
     ///
-    /// A message without a `request` answers nobody's question. A carrier that doesn't provide
-    /// `fleet-resync-request/v1` never sends one, so this can't tell anything about it.
+    /// A message without a `request` answers nobody's question, so the pause goes on with a
+    /// carrier that doesn't provide `fleet-resync-request/v1`.
     #[must_use]
     pub fn answered(&self, request: Option<&str>) -> bool {
         self.hold.is_none() && self.question.is_some() && self.question.as_deref() == request

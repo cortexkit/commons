@@ -540,6 +540,67 @@ first model of `head_selection_models` when the host can't switch. For the resta
 that cut (or without a way to select the second model), the respective case
 reports N/A. No case orders the cancel reply against the withdrawal request.
 
+## End-of-turn reminders (`answer_check`)
+
+Declare `Capability::AnswerCheck` when the runner advertises `answer_check`
+([runner contract §9.42](../cortexkit-role-llm-runner/CONTRACT.md#942-answer_check-one-reminder-when-a-persons-message-got-no-answer)).
+The kit uses the usual scripted tool (`conformance_echo`) as the answer tool.
+
+- `answer_check_reminds_once`: one stored host note and one extra request in the same still-active run. The final reply comes from the extra request.
+- `answer_check_answered`: a successful answer-tool call suppresses the reminder.
+- `answer_check_failed_call_is_no_answer`: a failed result and a pre-dispatch denial both leave the message unanswered.
+- `answer_check_message_during_the_last_reply`: a reply already in flight cannot answer a new steer, even if it emits an answer call.
+- `answer_check_result_after_message`: a successful result delivered late does not answer a message the call never saw.
+- `answer_check_only_a_persons_message_counts`: notices, `speaks_for` messages and unmarked senders do not trigger the check.
+- `answer_check_waiting_message_goes_first`: a waiting steer is delivered before the runner considers reminding.
+- `answer_check_never_waits`: a refusing or silent budget owner cannot make the extra step file a card, pause or expose `awaits`.
+- `answer_check_not_for_other_endings_structured`: a structured-output run does not get a reminder.
+- `answer_check_not_for_other_endings_step_limit`: a run ended by the step limit does not get a reminder.
+- `answer_check_not_for_other_endings_cancelled`: a cancelled run does not get a reminder.
+- `answer_check_not_for_other_endings_fork`: a side question does not get a reminder.
+- `answer_check_restart`: cuts on either side of the reminder write leave one stored reminder and one extra request after recovery.
+- `answer_check_restart_after_failure`: recovery after the extra step's recorded failure completes without another request.
+- `answer_check_keeps_its_bytes`: later requests carry the same reminder at the same place.
+- `answer_check_refuses_wrong_plans`: malformed members are refused by field without admission writes.
+- `answer_check_undeclared_plan_refused`: a valid member is also refused by field without writes when the runner declares plans but not this group.
+- `answer_check_no_tool_no_check`: the named tool must actually be offered.
+- `answer_check_extra_step_fails_before_output`: a failed extra step ends `completed` without `awaits` and leaves the reminder in history.
+
+Supply `send_fields_with_plan` that merges the case's members verbatim with a
+plan offering the scripted tool. The kit marks the module named by the owner
+route's authenticated principal as a person where needed; supply a plain scope owner (directly or through
+`scoped_session_start_stamps`) for the `speaks_for` probe. For plan refusals,
+`call_yield_admission_state` supplies the independent before/after snapshot.
+
+Declare `RenderedModelInput` and record `model_requests` in ingress order,
+outside the runner, keeping the received text and tool results, including
+native call ids. Where model input has no error bit, expose the stored bit
+through `stored_tool_result_is_error` instead. For the side question, also
+capture `raw_model_requests` with fork ids. Use the existing denial, tool-error,
+held-call and model-failure fixtures; the extra-step failure script keeps
+returning a provider error through ordinary retries and emits no output.
+
+Use `hold_model_request` to arm a hold before the first send by the request's
+one-based ingress number; report receipt and release through `await_model_step`
+and `release_model_step`. The kit checks live run ordering and reads `run.status`
+while the extra request is held. Where `step_events` is declared, it checks
+published `step.finished.v1` using `step_event_observation`. To check the
+reminder's authority, report whether the route supports turn-scoped system text
+directly after an assistant reply via `answer_check_system_after_reply`, and
+capture actual system/developer texts in `model_requests`.
+
+Reuse `install_card_withdrawal_budget_peer` for `answer_check_never_waits`.
+Forward real verdicts to the scripted owner: it allows the first step, then
+refuses the extra step or leaves its question unanswered. The fixture does not
+decide whether the runner waits or opens a card.
+
+For recovery, declare `ANSWER_CHECK_AFTER_END` just after storing the model's
+end, `ANSWER_CHECK_AFTER_REMINDER` after committing the reminder and its once
+flag but before dispatch, and `ANSWER_CHECK_AFTER_FAILURE` after recording the
+extra step's exhausted failure but before sealing the run. Arm through
+`kill_at`, restart on the same state root, and preserve the model request log
+outside it. Unavailable fixtures and required groups leave their cases N/A.
+
 ## Waiting for an account (`wait_for_account`)
 
 Contract §9.35 lets an app add `wait_for_account: true` to `session.send` so
