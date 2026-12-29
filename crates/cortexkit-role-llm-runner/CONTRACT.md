@@ -10181,6 +10181,8 @@ group the runner notices it at the end of the turn, tells the model once, and le
   1. The run holds at least one message of the person: a stored message whose attested sender is a plan sender with `person: true`,
      without `notice: true` and without `speaks_for`. What the person typed into the host's own interface counts the same.
      The message that started the run counts, and so do those that joined it.
+     The plan in force at the model's end says who is a person, by the message's stored sender; a sender's predecessor or
+     successor (§9.7) counts as the same sender.
   2. No call of `tool` answered it. A call answered it when it stands in a reply that the model wrote with the newest such
      message in its request, and it ended with a result that isn't an error. A denied, refused, cancelled or failed call doesn't count, and
      neither does one with an unknown outcome or one from a reply that was already being written when the message came in.
@@ -10199,10 +10201,12 @@ group the runner notices it at the end of the turn, tells the model once, and le
 - [pinned] **After it the run goes on as usual.** Its calls run, further steps follow, and the model's next end is the run's end, whether or not
   the tool was called.
 - [pinned] **The extra step never makes anybody wait.** It counts against the run's step limit and has its own spending check like every step, but with
-  `card: "never"`, and the runner waits for nothing: not for a card, a plan's reset, a sign-in, a budget owner that is away, or a
-  provider that is overloaded, beyond the ordinary retries inside the step. It changes neither account nor model for it. When the step can't go out
+  `card: "never"`, and the runner waits for nothing: not for a card, a plan's reset, a sign-in, a budget owner that is away, a
+  provider that is overloaded, or the network. Only the short retries that every step makes within itself are allowed. It changes neither account nor model for it. When the step can't go out
   or fails before any output, the run ends `completed` as it would have without the check. The stored reminder stays.
   Once the step has given output, it's an ordinary step.
+  A restart after such a failure was stored ends the run `completed`, too, and doesn't try the step again. A stop and an error of the
+  runner's own store are what they always are.
 - [pinned] **Once per run, for good.** That the run was reminded is stored in the same write as the reminder. A restart of the runner between the
   model's end and that write checks again and comes to the same answer; after it the run goes on with the step. A fork or a move at that
   point takes the fact along and reminds nobody a second time for the same message. An undo of the reminder's place takes both away.
