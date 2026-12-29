@@ -7207,11 +7207,11 @@ re-send their bodies.
   undo, `cortexkit-restore`, section 3), a runner may hold no record of a send
   that it had accepted. It keeps those sends in a list beside
   the store: per send one digest over the chat, the attested sender and
-  the `send_id`, for at least 30 days after the last exchange. The chat is the
-  `agent_id` that the session has frozen (§9) or, for a session without one, its
-  `session_ref`, because a move or another harness gives a Fonso's chat a new
-  `session_ref`. So a caller uses a `send_id` only once among all chats of one
-  Fonso. The list is taken
+  the `send_id`, for at least 30 days after the last exchange. For a Fonso's own
+  chat, its head, the digest names the Fonso (`agent_id`), because a move or another
+  harness gives that chat a new `session_ref`. So a caller uses a `send_id` once in
+  that chat, across all its sessions. For any other session, such as a worker's or a
+  quick session, it names the `session_ref`, whatever `agent_id` it carries. The list is taken
   from the store that leaves before it's exchanged. If that store can't be read, the
   exchange goes on where `cortexkit-restore` allows it, and the list notes that it's
   incomplete; a send that neither a receipt nor the list knows is then a new one, as
