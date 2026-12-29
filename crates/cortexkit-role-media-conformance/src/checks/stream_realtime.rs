@@ -1110,7 +1110,12 @@ async fn admission_lifecycle<S: MediaSubject>(
     audio(s, "shared", 0, 32).await?;
     s.advance_clock(1001).await.map_err(err)?;
     let a = calls(r, "route.account_for");
-    for (principal, index) in [("alice", 0), ("bob", 1)] {
+    let principals = ["alice", "bob"].map(|caller| s.stream_principal(caller));
+    require(
+        principals[0] != principals[1],
+        "the adapter gives both stream callers one principal",
+    )?;
+    for (index, principal) in principals.iter().enumerate() {
         let canonical = format!("{{\"principal\":\"{principal}\",\"stream_id\":\"shared\"}}");
         require(
             a[index]["conversation_key"] == format!("stream:{}", sha256(canonical.as_bytes())),

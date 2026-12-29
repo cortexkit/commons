@@ -250,6 +250,14 @@ impl StreamObservation {
 
 #[async_trait]
 pub trait MediaSubject: Send + Sync {
+    /// The principal that the provider sees when the kit opens a stream as `caller`.
+    ///
+    /// The provider's conversation keys are hashes over this name. An adapter overrides it when
+    /// the provider admits only some callers to streams and the adapter therefore opens them
+    /// under other names. Two callers must stay two principals.
+    fn stream_principal(&self, caller: &str) -> String {
+        caller.to_owned()
+    }
     /// Set the agent head's fork readiness: None is ready; fork_unsupported means
     /// its runner lacks fork answers, and fork_refused means fork preparation was refused.
     async fn configure_voice_front(

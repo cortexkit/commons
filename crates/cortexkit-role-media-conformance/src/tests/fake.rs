@@ -21,6 +21,7 @@ mod stream_realtime;
 pub(super) struct Fake {
     state: Mutex<State>,
     capabilities: Capabilities,
+    names_stream_callers: bool,
 }
 #[derive(Clone)]
 struct Job {
@@ -168,6 +169,13 @@ impl Fake {
         self.state.get_mut().unwrap().extra.speech_check = enabled;
         self
     }
+    /// The provider admits only registered modules to streams. With `named` the adapter says
+    /// under which names it opens them.
+    pub(super) fn with_reserved_stream_callers(mut self, named: bool) -> Self {
+        self.state.get_mut().unwrap().extra.reserved_stream_callers = true;
+        self.names_stream_callers = named;
+        self
+    }
     pub(super) fn with_gemini_live(mut self) -> Self {
         const MODEL: &str = "fixture-gemini-model";
         self.capabilities = self.capabilities.with_gemini_live_model(MODEL);
@@ -198,6 +206,7 @@ impl Fake {
                 survives,
                 ..State::default()
             }),
+            names_stream_callers: false,
             capabilities: Capabilities::new()
                 .with_retries_transient(retries)
                 .with_jobs_survive_restart(survives),
@@ -1243,6 +1252,13 @@ impl State {
 
 #[async_trait]
 impl MediaSubject for Fake {
+    fn stream_principal(&self, caller: &str) -> String {
+        if self.names_stream_callers {
+            format!("reserved:{caller}")
+        } else {
+            caller.to_owned()
+        }
+    }
     async fn configure_voice_front(
         &self,
         agent_id: &str,
