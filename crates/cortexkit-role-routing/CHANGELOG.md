@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.34
+
+- Contract: `requested_account` always fixes the account for a later `account_continue`. So a router sends a runner
+  that admits a sign-in method itself `auth.pool` alone, without a `credential_id` (§5.2). All versions of our
+  router do that already. No change in the types.
+
 ## 0.10.33
 
 - Contract: another key for a media job (§9.1.5) says what a renewal keeps, which admission

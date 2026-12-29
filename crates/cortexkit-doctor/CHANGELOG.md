@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.9
+
+- When a document can't be written, for example to a full disk, the module's doctor says so on stderr. The exit
+  code is a failure as before. A reader that stopped early is still met with silence.
+
 ## 0.7.8
 
 - `doctor --help` succeeds when its reader stopped early, as in `doctor --help | head -1`.

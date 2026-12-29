@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.9
+
+- Uses `cortexkit-doctor` 0.7.9.
+
 ## 0.7.8
 
 - Uses `cortexkit-doctor` 0.7.8.

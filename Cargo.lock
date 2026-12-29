@@ -826,7 +826,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-doctor"
-version = "0.7.8"
+version = "0.7.9"
 dependencies = [
  "chrono",
  "cortexkit-causes",
@@ -852,7 +852,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-doctor-conformance"
-version = "0.7.8"
+version = "0.7.9"
 dependencies = [
  "cortexkit-causes",
  "cortexkit-doctor",
@@ -1324,7 +1324,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-routing"
-version = "0.10.33"
+version = "0.10.34"
 dependencies = [
  "cortexkit-role-budget 0.1.29",
  "cortexkit-role-llm-runner 0.10.115",
@@ -1338,7 +1338,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-routing-conformance"
-version = "0.12.40"
+version = "0.12.41"
 dependencies = [
  "async-trait",
  "cortexkit-role-llm-runner 0.10.115",

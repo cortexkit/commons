@@ -749,7 +749,8 @@ Placement no longer reads these, but `route.account_for`, a runner's
   admits the account itself; it passes `auth.pool` as `account_for.pool` (or
   omits the pool), and `auth.credential_id` only as
   `requested_account.credential_id`. The account admission answer, not the
-  select hint, names the credential used. Unlisted methods and runners without
+  select hint, names the credential used. A router sends such a runner `auth.pool`
+  alone, never a `credential_id` of its own choice: the runner would pass it on as a fixed account. Unlisted methods and runners without
   the group keep the original rule unchanged.
 - [pinned] `runner.harness` is the exact program the answered runner hosts
   the session in. With a requested `harness`, the runner must list it in its
@@ -1475,6 +1476,7 @@ the routing provider allocates (subscription logins).
   override this eligibility rule.
 - [pinned] `requested_account` (optional): `{account_id?, credential_id?}`,
   a hint from an explicit pin; `account_id` wins when both are present.
+  It's a caller's or a person's fixed choice, and a later `account_continue` answers `caller_pinned`.
 - [pinned] `warm_credential` (optional): a public vault credential id, using
   the non-empty opaque string rule of §9.2's `credential_id`. It is valid
   only in `mode: "admit"` (including the default mode); in any other mode it
