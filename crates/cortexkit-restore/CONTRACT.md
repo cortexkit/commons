@@ -173,6 +173,11 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
     file moves and stays at least 30 days after the last swap. After a swap the module answers a repeated request from the store's own receipt if there is
     one. If only the list knows it, the outcome is unknown: it says so for good, and neither does it again nor asks for another try.
 
+  **This is about requests whose effect lies outside of the data that the exchange replaces**, such as a paid request, a message to another computer
+  or service, or something new that others already know. A request whose whole effect was in the store that left, such as a message in an inbox
+  of this module, may be done again: its effect left with it, and answering "unknown" would lose it for good. A module that can't tell the two apart
+  treats a request as the first kind.
+
   Ordinary work writes nothing for this.
 
   **If the store that leaves can't be read, the exchange goes on all the same**: a place after the person confirmed the row `unreadable` (section 4), and an undo,
