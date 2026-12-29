@@ -1,5 +1,6 @@
 {
   "group": "pinnable_models",
+  "unknown": [],
   "describes": [
     {
       "name": "legacy",
