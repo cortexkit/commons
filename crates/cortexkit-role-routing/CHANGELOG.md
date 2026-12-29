@@ -4,6 +4,7 @@
 
 - Contract: another key for a media job (§9.1.5) says what a renewal keeps, which admission
   every later message names, and when the affinity moves. No change in the types.
+- Contract: `route.pinnable_models` refuses a consumer of another kind than `llm` (§11.8).
 
 ## 0.10.32
 
