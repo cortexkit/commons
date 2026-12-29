@@ -171,8 +171,9 @@ strings -a - /System/Library/PrivateFrameworks/TCC.framework/Support/tccd | grep
   `NSUserTrackingUsageDescription`. Also left out: `NSAppBundlesUsageDescription`,
   for changing other apps.
 
-`CortexKit.icns` is the picture of CortexKit's menu bar icon, scaled with `sips`
-to every size that macOS wants and packed with `iconutil`.
+`CortexKit.icns` is CortexKit's icon for its programs, the coloured brain on night
+blue, in every size that macOS wants. The Windows programs have the same one
+(`crates/cortexkit-windows-program-info/assets/cortexkit.ico`).
 
 ## Test the action
 
