@@ -4,6 +4,7 @@
 
 - **A host that compacted by itself gets back to the provider's view** (M3). When a host's own summary stands in place of earlier messages, a runner names the newest of them in `host_compacted_through`, in Setup and in every notice, until a view applies again. The provider then writes the missing summaries at once and hands over a view whose cut reaches at least that far. A view that doesn't is refused as `cut_before_host_compaction`. Only for providers declaring `compaction-host-compacted/v1`; without it nothing changes.
 - **A forked chat can keep its history** (M2, M4, M5). A runner names the origin and the last shared entry in Setup's `forked_from`, and the provider gives the fork a copy of its summaries and edits up to there. Only for providers declaring `compaction-forks/v1`; for others a runner still refuses to enroll a fork.
+- **A person can leave compaction to the host** (S8). A runner whose host can compact by itself says `host_can_compact: true` in Setup, and the provider may answer `host_compacts` instead of `ready`: with `head: true` it only inserts messages at the start, with `head: false` it sends no view. A runner that doesn't say it never gets this answer.
 
 ## 0.5.9
 

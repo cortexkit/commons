@@ -659,6 +659,13 @@ fn samples() -> Vec<(&'static str, Value)> {
             }),
         ),
         (
+            "setup-host-can-compact-request.json",
+            request(
+                ops::COMPACTION_SETUP,
+                setup.clone().with_host_can_compact(true),
+            ),
+        ),
+        (
             "setup-forked-from-request.json",
             request(ops::COMPACTION_SETUP, {
                 let mut fork = setup.clone().with_forked_from(
@@ -685,6 +692,10 @@ fn samples() -> Vec<(&'static str, Value)> {
         ),
         ("setup-request.json", request(ops::COMPACTION_SETUP, setup)),
         ("setup-answer.json", value(SetupAnswer::Ready)),
+        (
+            "setup-answer-host-compacts.json",
+            value(SetupAnswer::HostCompacts { head: true }),
+        ),
         (
             "notice-request.json",
             request(ops::COMPACTION_NOTICE, notice),

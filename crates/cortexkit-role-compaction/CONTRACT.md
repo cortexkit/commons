@@ -63,6 +63,7 @@ The request, answer and refusal examples in `test-vectors/compaction-v2` round-t
 | S5 | The provider sets no ceiling or percentage on the runner. |
 | S6 | A runner that has asked for Setup during a notice pass does not ask again in that pass; it waits out its existing backoff. This is runner-side scheduling, not a new provider obligation. |
 | S7 | `view_in_setup: true` (W5.1) says something about this one Setup: before the runner renders the first request after it, it takes the newest view that it accepted before the answer `ready`, and applies it under the usual boundary rules. So a view can still be refused there, and a newer one can replace it. The flag holds only when the session had no view in force, and never for a retry whose bytes are frozen. A provider that has a first view in time sends it with `session.apply_view`, waits for `accepted`, and only then answers `ready`, all within the time the runner gives a Setup. It never holds `ready` back for a view that isn't ready: it answers, and the view comes later like any other. A view accepted after `ready` may miss that request. Without the flag, a provider doesn't delay `ready` for a view. |
+| S8 | A person can leave compaction to the host. The provider then answers Setup with `host_compacts` instead of `ready`, but only to a runner that said `host_can_compact: true` in that Setup (W5.1); to any other runner it answers as if the person had not. From this answer on until the next Setup the host compacts by itself, and the runner neither switches that off nor writes a marker for this provider. With `head: true` the provider sends views that only insert messages at the start: no cut, no drop, no replacement. The runner refuses any other edit as `unsupported_edit`. With `head: false` it sends no view at all. When the host's own summary takes the place of the first messages, inserted messages stay in front of it. `host_compacted_through` (M3) isn't sent, because no view waits for it. Notices go on as always, so that the provider can still search and recall the transcript. When a Setup changes from `ready` to `host_compacts`, the runner drops the applied view; the host's next request holds what the host itself loads. |
 
 ## A5. Notices
 
@@ -1020,6 +1021,7 @@ Request:
 | `sealed_through` | `SealedThrough`, optional | `{ordinal, mid, tag_checkpoint}`: the last sealed entry (SH1). Only to providers declaring `compaction-sealed-history/v1`. |
 | `host_compacted_through` | `Cursor`, optional | The newest message that the host's own summary replaces, as long as no view applies because of it (M3). Only to providers declaring `compaction-host-compacted/v1`. |
 | `forked_from` | `ForkedFrom`, optional | `{harness, session, through, origin_mid}`: the session this one was split off from. `through` is this session's `Cursor` of the last shared entry, `origin_mid` the same entry's message id in the origin (M4). Only to providers declaring `compaction-forks/v1`. |
+| `host_can_compact` | boolean, optional | Whether this session's host can compact by itself, so that the provider may leave it to the host (S8). Only `true` says so. |
 | `now` | integer | The runner's clock. |
 
 The provider never derives `child_harness` from runner or host names. A Setup that changes it applies to the next child; a running child keeps the harness it was created with.
@@ -1046,7 +1048,7 @@ member and seals the checksum over `version` and `edits` only, exactly as in
 view field that enters the checksum needs its own Setup opt-in; lenient field
 decoding alone cannot make an older runner verify a new checksum shape.
 
-Answer: `{"answer": "ready"}`. Refusals: `unknown_preset`, `invalid_params`.
+Answer: `{"answer": "ready"}`, or `{"answer": "host_compacts", "head": boolean}` when the person left compaction to the host (S8), only after `host_can_compact: true`. Refusals: `unknown_preset`, `invalid_params`.
 
 ### W5.2 `compaction.notice` (provider)
 
