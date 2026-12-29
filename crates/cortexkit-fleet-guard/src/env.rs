@@ -31,6 +31,11 @@ pub struct Env<'a> {
     /// The same fleet with another membership says that this computer was removed and came back.
     /// A module that was stopped meanwhile can't see that in any other way.
     pub membership: Option<&'a str>,
+    /// The last known hold. Permissions stay paused while it stands and until a new catch-up.
+    pub hold: Option<&'a str>,
+    /// Whether this run is still waiting for its first readable book. This pauses permissions
+    /// without clearing the saved catch-up.
+    pub awaits_first_book: bool,
     /// This computer: 32 lowercase hex characters.
     pub machine_id: &'a str,
     /// The trusted keys, or `None` while they can't be read. What was proven before stays in
@@ -54,6 +59,8 @@ impl<'a> Env<'a> {
         Self {
             fleet_id,
             membership: None,
+            hold: None,
+            awaits_first_book: false,
             machine_id,
             keys,
             now_ms,

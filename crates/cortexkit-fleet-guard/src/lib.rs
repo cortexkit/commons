@@ -149,8 +149,8 @@ pub struct Row {
     pub grants: Vec<GrantRef>,
     /// When the last of `grants` ends, or `None` when one of them has no end.
     pub expires_at_ms: Option<u64>,
-    /// The guard hasn't caught up with this fleet, so a removal may be missing. The module
-    /// decides whether it asks the person or says no. It must not simply allow.
+    /// Permissions are paused until the first book, during a hold, or until catch-up. A
+    /// removal may be missing. The module must not simply allow.
     pub paused: bool,
 }
 
@@ -201,6 +201,20 @@ pub struct Page {
     pub containers: Vec<Vec<u8>>,
     /// Pass it on to get the next page, also after a restart. `None` at the end.
     pub next_cursor: Option<String>,
+}
+
+/// One page of the recovery inventory, see [`Guard::inventory`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[non_exhaustive]
+pub struct InventoryPage {
+    /// The lowercase hex SHA-256 of the entire inventory, not just this page.
+    pub snapshot: String,
+    /// The exact bytes that were delivered.
+    pub containers: Vec<Vec<u8>>,
+    /// Pass it on with `snapshot` to get the next page. `None` at the end.
+    pub next_cursor: Option<String>,
+    /// Own removals and denies whose signed containers have not come back yet.
+    pub to_sign: usize,
 }
 
 /// One signed grant or deny, see [`Guard::record`].

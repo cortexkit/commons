@@ -1,11 +1,12 @@
 use cortexkit_fleet_records::{self as records, Kind, Refusal as WireRefusal};
+use sha2::{Digest, Sha256};
 
 use crate::{
     effect::{evaluate, Evaluation},
     held::{Grant, Held, SignedBy, KINDS},
-    state::{CaughtUp, Container, Entry, Phase, Place, Room, State, Wait},
-    Answer, Env, InEffect, Mark, OwnKind, Page, PageLimit, Record, RecordToSign, Refusal, Step,
-    Waiting,
+    state::{CaughtUp, Container, Entry, OwnRecord, Phase, Place, Room, State, Wait},
+    Answer, Env, InEffect, InventoryPage, Mark, OwnKind, Page, PageLimit, Record, RecordToSign,
+    Refusal, Step, Waiting,
 };
 
 /// What only the module can say about a grant.
@@ -145,45 +146,86 @@ impl<R: Rules> Guard<R> {
             None => (0, 0),
             Some(cursor) => position(cursor).ok_or(Refusal::CursorInvalid)?,
         };
-        let handed_out = KINDS
-            .iter()
-            .enumerate()
-            .skip(first_kind)
-            .flat_map(|(at, kind)| {
-                let from = if at == first_kind { from } else { 0 };
-                state
-                    .containers
-                    .range(from..)
-                    .filter(move |(_, container)| {
-                        state.records.get(&container.id).is_some_and(|entry| {
-                            entry.held.kind() == *kind
-                                && entry.held.counts_here(env)
-                                && entry
-                                    .held
-                                    .grant()
-                                    .is_none_or(|grant| env.now_ms <= grant.deliver_until_ms)
-                        })
-                    })
-                    .map(move |(arrival, container)| (at, arrival, container))
-            });
-        let mut page = Page {
-            containers: Vec::new(),
-            next_cursor: None,
+        Ok(page(
+            handed_out(state, env, first_kind, from),
+            limit,
+            |(kind, arrival)| cursor_after(kind, arrival),
+        ))
+    }
+
+    /// A page of the recovery inventory, with the snapshot of the whole answer. Pass that
+    /// snapshot and the returned cursor to read the next page. Callers authorize the request
+    /// and check the hold and fleet before calling this method.
+    ///
+    /// The snapshot is SHA-256. Each input field starts with its byte length as an eight-byte
+    /// big-endian integer. The fields are the fleet (empty for none) and computer, then each
+    /// container in page order as `container`, kind, id, and the lowercase hex SHA-256 of its
+    /// exact bytes. After these comes each own removal or deny still awaiting its signed
+    /// container, in id order, as `own`, kind, id, and the lowercase hex digest of the record.
+    /// The kind is the signed record's kind string.
+    pub fn inventory(
+        &self,
+        state: &State,
+        snapshot: Option<&str>,
+        cursor: Option<&str>,
+        limit: PageLimit,
+        env: &Env<'_>,
+    ) -> Result<InventoryPage, Refusal> {
+        let all = || handed_out(state, env, 0, 0);
+        let mut hash = Sha256::new();
+        let mut field = |text: &str| {
+            hash.update((text.len() as u64).to_be_bytes());
+            hash.update(text);
         };
-        let mut bytes = 0;
-        let mut last = None;
-        for (at, arrival, container) in handed_out {
-            bytes += container.text.len();
-            if !page.containers.is_empty()
-                && (page.containers.len() >= limit.containers || bytes > limit.bytes)
-            {
-                page.next_cursor = last;
-                break;
-            }
-            page.containers.push(container.text.as_bytes().to_vec());
-            last = Some(cursor_after(at, *arrival));
+        field(env.fleet().unwrap_or_default());
+        field(env.machine_id);
+        let mut count = 0;
+        for ((at, _), container) in all() {
+            field("container");
+            field(kind_name(KINDS[at]));
+            field(&container.id);
+            field(&records::fingerprint(container.text.as_bytes()));
+            count += 1;
         }
-        Ok(page)
+        let mut to_sign = 0;
+        for own in own_in_fleet(state, env) {
+            field("own");
+            field(kind_name(own.held.kind()));
+            field(&own.held.id);
+            field(&own.held.digest);
+            to_sign += 1;
+        }
+        let current = format!("{:x}", hash.finalize());
+        if snapshot.is_some_and(|previous| previous != current) {
+            return Err(Refusal::SnapshotChanged);
+        }
+        let from = match cursor {
+            None => 0,
+            Some(cursor) => cursor
+                .strip_prefix("inventory.")
+                .and_then(|text| text.parse::<usize>().ok())
+                .filter(|&from| from != 0 && from < count && inventory_cursor(from) == cursor)
+                .ok_or(Refusal::CursorInvalid)?,
+        };
+        // The cursor addresses the ordered answer, not the state's arrival slots. The same
+        // containers can occupy different slots after a restore without changing the snapshot.
+        let Page {
+            containers,
+            next_cursor,
+        } = page(
+            all()
+                .enumerate()
+                .skip(from)
+                .map(|(index, (_, container))| (index, container)),
+            limit,
+            |index| inventory_cursor(index + 1),
+        );
+        Ok(InventoryPage {
+            snapshot: current,
+            containers,
+            next_cursor,
+            to_sign,
+        })
     }
 
     /// The signed container of one grant or one deny of the current fleet, as it was delivered.
@@ -226,10 +268,10 @@ impl<R: Rules> Guard<R> {
 
     /// Everything that the fleet had for this computer has been delivered.
     ///
-    /// Ends the pause when `fleet_id` is the current fleet. A message about another fleet can
-    /// still be on its way while the fleet changes, and one without an id could be about any:
-    /// both change nothing. `through` is the carrier's own position. The guard doesn't compare
-    /// it, because positions of different fleets have nothing in common.
+    /// Ends the pause when `fleet_id` is the current fleet and there's no hold. A message about
+    /// another fleet can still be on its way while the fleet changes, and one without an id
+    /// could be about any: neither ends the pause. `through` is the carrier's own position. The
+    /// guard doesn't compare it, because positions of different fleets have nothing in common.
     pub fn records_caught_up(
         &self,
         old: &State,
@@ -238,7 +280,10 @@ impl<R: Rules> Guard<R> {
         env: &Env<'_>,
     ) -> Result<Step<()>, Refusal> {
         let mut next = begin(old, env);
-        if let Some(fleet) = env.fleet().filter(|current| fleet_id == Some(current)) {
+        if let Some(fleet) = env
+            .fleet()
+            .filter(|current| env.hold.is_none() && fleet_id == Some(current))
+        {
             let known = next.caught_up.take().and_then(|last| last.membership);
             next.caught_up = Some(CaughtUp {
                 fleet: fleet.into(),
@@ -265,8 +310,9 @@ impl<R: Rules> Guard<R> {
 
     /// Whether permissions from records are paused, so that a catch-up is still needed.
     /// `false` without a current fleet: there's nobody to catch up with.
+    /// This does not include the pause until the first book of this run.
     pub fn paused(&self, state: &State, env: &Env<'_>) -> bool {
-        env.fleet().is_some() && !state.has_caught_up(env)
+        env.fleet().is_some() && (env.hold.is_some() || !state.has_caught_up(env))
     }
 
     /// Has to be the first step after a start. `mark` is the content of the mark file, or
@@ -320,12 +366,11 @@ impl<R: Rules> Guard<R> {
 
     /// The own removals, and then the own denies, that the carrier hasn't taken over yet, for
     /// the current fleet. Send the bytes exactly as they are, again and again, until
-    /// [`Self::signed`] is called.
+    /// [`Self::signed`] is called. During a hold, send even the ones taken over before: the
+    /// carrier may have lost its queue, so keep sending until the signed container comes back.
     pub fn records_to_sign(&self, state: &State, env: &Env<'_>) -> Vec<RecordToSign> {
-        let mut records: Vec<_> = state
-            .own
-            .values()
-            .filter(|own| !own.signed && own.held.counts_here(env))
+        let mut records: Vec<_> = own_in_fleet(state, env)
+            .filter(|own| env.hold.is_some() || (!own.signed && own.held.counts_here(env)))
             .map(|own| RecordToSign {
                 kind: match own.held.kind() {
                     Kind::Deny => OwnKind::Deny,
@@ -348,11 +393,14 @@ impl<R: Rules> Guard<R> {
         reply: T,
         env: &Env<'_>,
     ) -> Step<T> {
-        // Away from the fleet, its removals may be missed. So it counts as caught up only for
-        // as long as this computer stays in it.
-        if next.caught_up.is_some() && !next.has_caught_up(env) {
+        // A hold and time away from the fleet both mean that removals may be missing.
+        if next.caught_up.is_some() && (env.hold.is_some() || !next.has_caught_up(env)) {
             next.caught_up = None;
-            next.leave_mark();
+            next.pause_mark(if env.hold.is_some() {
+                "held"
+            } else {
+                "left the fleet"
+            });
         }
         // The first membership that is heard of. Whether it's the one during which the guard
         // caught up can't be known, and pausing for that would stop every computer once.
@@ -384,6 +432,82 @@ impl<R: Rules> Guard<R> {
             reply,
         }
     }
+}
+
+/// Both reads hand back the same containers, even when a hold pauses their grants.
+fn handed_out<'a>(
+    state: &'a State,
+    env: &'a Env<'a>,
+    first_kind: usize,
+    from: u64,
+) -> impl Iterator<Item = ((usize, u64), &'a Container)> {
+    KINDS
+        .iter()
+        .enumerate()
+        .skip(first_kind)
+        .flat_map(move |(at, kind)| {
+            let from = if at == first_kind { from } else { 0 };
+            state
+                .containers
+                .range(from..)
+                .filter(move |(_, container)| {
+                    state.records.get(&container.id).is_some_and(|entry| {
+                        entry.held.kind() == *kind
+                            && entry.held.counts_here(env)
+                            && entry
+                                .held
+                                .grant()
+                                .is_none_or(|grant| env.now_ms <= grant.deliver_until_ms)
+                    })
+                })
+                .map(move |(&arrival, container)| ((at, arrival), container))
+        })
+}
+
+fn page<'a, T>(
+    containers: impl Iterator<Item = (T, &'a Container)>,
+    limit: PageLimit,
+    cursor_after: impl Fn(T) -> String,
+) -> Page {
+    let mut page = Page {
+        containers: Vec::new(),
+        next_cursor: None,
+    };
+    let mut bytes = 0;
+    let mut last = None;
+    for (at, container) in containers {
+        bytes += container.text.len();
+        if !page.containers.is_empty()
+            && (page.containers.len() >= limit.containers || bytes > limit.bytes)
+        {
+            page.next_cursor = last.map(cursor_after);
+            break;
+        }
+        page.containers.push(container.text.as_bytes().to_vec());
+        last = Some(at);
+    }
+    page
+}
+
+fn own_in_fleet<'a>(state: &'a State, env: &'a Env<'a>) -> impl Iterator<Item = &'a OwnRecord> {
+    state
+        .own
+        .values()
+        .filter(move |own| own.held.in_current_fleet(env))
+}
+
+fn kind_name(kind: Kind) -> &'static str {
+    match kind {
+        Kind::Revoke => "fleet-revoke/v1",
+        Kind::Deny => "fleet-deny/v1",
+        Kind::DenyLift => "fleet-deny-lift/v1",
+        Kind::Grant => "fleet-grant/v1",
+        _ => unreachable!("the guard holds no other kinds"),
+    }
+}
+
+fn inventory_cursor(from: usize) -> String {
+    format!("inventory.{from}")
 }
 
 /// The cursor of a page whose last container has this kind and this place in the arrivals.

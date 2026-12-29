@@ -296,8 +296,10 @@ came back, also to the same fleet. A module that was stopped meanwhile sees only
 - An empty text or another type is an error, like an empty `fleet_id`.
 
 **The hold.** While the member `hold` stands in the book, permissions from records stand still on this
-computer, see "The hold". It's an opaque text of 1 to 64 bytes. Missing or `null` means that there is none.
-An empty text, a longer one or another type is an error, and the hold that was known before stays.
+computer, see "The hold". It's an opaque text of 1 to 64 bytes. A book that has `fleet_id` says for sure
+whether there's a hold: missing or `null` means that there is none. A book without it may name one, but its
+silence proves nothing: a hold that was known before stays. An empty text, a longer one or another type is
+an error, and the hold that was known before stays.
 
 **The keys** are there from the first message that can be read until the watch ends (`lost`). Before and
 after, `Env::keys` is `None`: what was proven stays, and new containers wait. The last book isn't
@@ -366,8 +368,8 @@ if book.answered(message_request) {            // `request` in fleet.records_cau
 }
 ```
 
-- `question` gives the same id until the fleet, the membership or the hold changes, the watch ends or the
-  module starts again.
+- `question` gives the same id until the fleet, the hold or a known membership changes, the watch ends or the
+  module starts again (the first membership that is named changes nothing).
   So a module may ask twice, and the answer to either ends the pause.
 - While nothing is paused, a catch-up needs no question, and passing it on changes nothing.
 - An older `callosum` refuses a member that it doesn't know with `fed_bad_request`. Then ask
@@ -379,8 +381,9 @@ while the records are still coming never lets a slow delivery end.
 
 **Until the first book of this run, every row is paused, too.** What happened while the module was
 stopped, such as a removal of the computer or a hold, stands in the book. So after a start nothing
-from records counts before `CarrierBook::take` has read one message without an error. Denies count all
-the time, and so do the module's own local permissions. This pause ends by itself with that message;
+from records counts before `CarrierBook::take` has read one message without an error that says which fleet
+this computer belongs to, or that it belongs to none. Denies count all the time, and so do the module's own
+local permissions. This pause ends by itself with that message;
 it isn't in the state, needs no catch-up, and `Guard::paused` says nothing about it
 (`CarrierBook::awaits_first_book` does). A book that was read before counts on after `lost`.
 
@@ -397,9 +400,11 @@ the manifest capability `record-hold/v1`: a module that declares it does everyth
 - **A step whose `Env` has a hold pauses every row at once**, also when this is the first that the
   guard hears of it. It clears the same value as another fleet does (section before), and the mark
   changes, so the pause outlasts a restart, a restored backup and the end of the watch.
-- **Denies and lifts work as always, and so does everything that takes records in or hands them back**:
-  `record_deliver`, `records_held`, `records_to_sign`, `remove`, `forbid`. That's how the lost ones come back.
-- **While the hold stands, `records_caught_up` changes nothing**, whatever question it answers.
+- **Denies and lifts work as always, and so do `record_deliver`, `records_held`, `remove` and `forbid`.**
+  During the hold, `records_to_sign` also lists the own removals and denies that the carrier had already
+  taken over but whose signed containers have not come back. Its queue may have been lost. Send them again.
+- **While the hold stands, `records_caught_up` doesn't end the pause**, whatever question it answers.
+  Like every step, it still saves the pause if it's the first one to see the hold.
 - **When it ends, nothing counts yet.** The rows stay paused until a catch-up that answers a question
   asked after the end. `question` gives another id whenever the hold in the book changes, comes or goes.
 - Two holds one after the other are two changes, also without a book in between that has none.
@@ -411,9 +416,11 @@ the manifest capability `record-hold/v1`: a module that declares it does everyth
 ```
 
 and Connected Devices takes that as: "nothing from records counts in this module, and it stays so". It
-delivers nothing for it. The module sends it for every change of the hold and once after each start in
-which the first book has one, and repeats it when no reply came. It never sends the member without a hold
-in the book, and it never sends it before the state is on the disk. `Taken::hold_changed` says when.
+delivers nothing for it. The module sends it whenever a hold comes or changes (`Taken::hold_changed`), and
+when the first book after each opening of the watch has a hold, even if it is the same hold. A restarted
+carrier may have forgotten the acknowledgment. Repeat it when no reply came. Never send the member without
+a hold in the book or before the state and its mark are on disk.
+With a hold but no known fleet, `question` still provides an id for the acknowledgment, not for catch-up.
 
 **The inventory.** Connected Devices has to know when it has seen everything that a module holds.
 `records_held` can't tell it, because the state may change between two pages. So the module answers,
@@ -426,12 +433,13 @@ only for `reserved:callosum` and only while a hold stands:
 ```
 
 - `snapshot` and `cursor` are missing in the first call. Each further call has the `snapshot` of the first
-  answer and the last `next_cursor`. The last page has no `next_cursor`.
+  answer and the last `next_cursor`. The last page has no `next_cursor`. The inventory and `records_held`
+  have different cursors that cannot be used in place of each other.
 - `Guard::inventory` makes the page: the same containers in the same order and with the same page limits as
   `records_held`. `snapshot` is the SHA-256 over the current fleet, this computer, and the kind, id and
-  digest of every container that belongs into the whole answer, and of every own removal and deny that waits for its
-  signature. `to_sign` counts these. Saving something else, an answer that was taken over, or a page more or
-  less doesn't change it.
+  digest of every container that belongs into the whole answer, and of every own removal and deny whose signed
+  container hasn't come back yet. `to_sign` counts these, also the ones that the carrier has taken over already.
+  Saving something else, taking over an answer or an own record, or asking for a page more or less doesn't change it.
 - If the snapshot isn't that of the state any more, the call is refused as `snapshot_changed` (retry), and the
   caller starts again without `snapshot` and `cursor`. A grant whose delivery time ends in between does that, too.
 - **The answer is complete when the last page came and `to_sign` is 0 in it.** All pages had the same snapshot, so
@@ -523,8 +531,10 @@ If any row has a time, offer only what counts on this computer and say from when
 works. This changes nothing in the state and doesn't stop `prepare`. Ask `denied` separately: a
 deny doesn't end on its own.
 
-`records_to_sign` lists the own removals and denies that nobody has signed yet, removals first,
-each with its kind, its record and, for a deny, its payload. `signed` takes the id of either.
+`records_to_sign` lists the own removals and denies that the carrier hasn't taken over, removals first,
+each with its kind, its record and, for a deny, its payload. `signed` takes the id of either and marks
+it taken over. During a hold, even ones marked taken over are listed until their signed containers
+come back. An unchecked copy isn't proof that a signed container has come back.
 
 **One deny for each choice of the person.** A deny is lifted whole, so rows that a person could
 want back one by one belong into denies of their own.

@@ -798,7 +798,8 @@ fn a_permission_stays_while_the_carrier_cant_tell() {
     // The module stops and starts again, before the first message.
     let book = CarrierBook::new(book.fleet_id().map(str::to_owned));
     recheck(&mut module, &book);
-    assert_eq!(module.allowed().len(), 2);
+    assert_eq!(module.in_effect.rows.len(), 2);
+    assert!(module.in_effect.rows.iter().all(|row| row.paused));
 }
 
 /// The stored state as a later start of the module reads it.
@@ -826,7 +827,7 @@ fn a_module_that_was_stopped_while_the_computer_was_removed_pauses() {
         stored_and_read(&mut module);
         book = CarrierBook::new(Some(FLEET.into()));
         recheck(&mut module, &book);
-        assert_eq!(module.allowed(), counts);
+        assert_eq!(module.allowed(), paused);
         told_by_carrier(&mut module, &mut book, &first);
         assert_eq!(module.allowed(), counts);
     }
@@ -941,4 +942,296 @@ fn a_membership_that_isnt_a_text_is_an_error() {
         );
         assert!(!has_keys(&book));
     }
+}
+
+fn holding(id: &str) -> Value {
+    with(message(), "hold", json!(id))
+}
+
+#[test]
+fn a_hold_on_the_first_book_keeps_proven_rows_paused() {
+    let mut module = Module::new();
+    module.deliver(&hammer(1).sign());
+    let mut book = CarrierBook::new(Some(FLEET.into()));
+    let first = take(&mut book, &holding("recovery-one")).unwrap();
+    assert!(first.hold_changed && first.changed());
+    assert_eq!(book.hold(), Some("recovery-one"));
+    assert!(!book.awaits_first_book());
+    assert!(module.guard.paused(&module.state, &book.env(HERE, NOW)));
+    recheck(&mut module, &book);
+    assert_eq!(module.allowed(), [paused_hammer()]);
+}
+
+fn paused_hammer() -> String {
+    format!("{} tool.look (paused)", row_key(HAMMER))
+}
+
+#[test]
+fn a_hold_is_bounded_by_bytes_and_survives_an_error_or_an_unknown_fleet() {
+    let mut book = CarrierBook::new(Some(FLEET.into()));
+    let hold = "é".repeat(32);
+    let partial = without(holding(&hold), "fleet_id");
+    assert!(take(&mut book, &partial).unwrap().hold_changed);
+    assert!(
+        book.awaits_first_book(),
+        "the partial book did not name the fleet"
+    );
+    for unknown in [
+        without(message(), "fleet_id"),
+        with(without(message(), "fleet_id"), "hold", Value::Null),
+    ] {
+        assert!(!take(&mut book, &unknown).unwrap().hold_changed);
+        assert_eq!(book.hold(), Some(&*hold));
+        assert!(book.awaits_first_book());
+    }
+    for bad in [json!(""), json!(format!("{hold}a")), json!(1), json!([])] {
+        assert_eq!(
+            take(&mut book, &with(message(), "hold", bad)),
+            Err(BookError::MemberInvalid { member: "hold" })
+        );
+        assert_eq!(book.hold(), Some(&*hold));
+        assert!(book.awaits_first_book());
+        assert!(!has_keys(&book));
+    }
+    assert!(
+        take(&mut book, &with(message(), "hold", Value::Null))
+            .unwrap()
+            .hold_changed
+    );
+    assert_eq!(book.hold(), None);
+    assert!(!book.awaits_first_book());
+}
+
+#[test]
+fn opened_pauses_proven_rows_until_a_readable_book_names_the_fleet() {
+    let mut module = Module::new();
+    module.deliver(&hammer(1).sign());
+    let counting = module.allowed();
+    let saved = module.state.clone();
+    let mut book = CarrierBook::new(Some(FLEET.into()));
+    let env = book.env(HERE, NOW);
+    let step = module.guard.opened(
+        &saved,
+        module.mark_file.as_ref(),
+        &env,
+        &mut module.random(),
+    );
+    assert!(step.state.is_none(), "this wait is not stored");
+    module.save(step);
+    let paused = [paused_hammer()];
+    assert_eq!(module.allowed(), paused);
+    assert!(!module.guard.paused(&saved, &env), "no catch-up needed");
+
+    assert!(book.take(b"not a book").is_err());
+    assert!(book.awaits_first_book());
+    assert!(take(&mut book, &without(message(), "fleet_id"))
+        .unwrap()
+        .changed());
+    assert!(has_keys(&book));
+    assert!(book.awaits_first_book());
+    recheck(&mut module, &book);
+    assert_eq!(module.allowed(), paused);
+
+    let taken = take(&mut book, &message()).unwrap();
+    assert!(
+        taken.changed(),
+        "the fleet answer alone calls for a recheck"
+    );
+    assert!(!taken.fleet_changed && !taken.keys_changed);
+    assert!(!book.awaits_first_book());
+    recheck(&mut module, &book);
+    assert_eq!(module.allowed(), counting);
+    assert_eq!(module.state, saved);
+
+    assert!(book.lost());
+    assert!(!book.awaits_first_book());
+    recheck(&mut module, &book);
+    assert_eq!(module.allowed(), counting);
+    let none = with(message(), "fleet_id", Value::Null);
+    assert!(!read(&none).0.awaits_first_book());
+}
+
+#[test]
+fn each_hold_and_its_end_invalidate_the_previous_question() {
+    let (mut book, _) = read(&message());
+    let mut draw = 0;
+    let mut random = |bytes: &mut [u8]| {
+        draw += 1;
+        bytes.fill(draw);
+    };
+    let mut previous = book.question(&mut random).unwrap().to_owned();
+    for id in ["one", "two"] {
+        let changed = take(&mut book, &holding(id)).unwrap();
+        assert!(changed.changed() && changed.hold_changed && !changed.keys_changed);
+        let current = book.question(&mut random).unwrap().to_owned();
+        assert_ne!(current, previous);
+        assert!(!book.answered(Some(&previous)));
+        assert!(!book.answered(Some(&current)));
+        assert!(!take(&mut book, &holding(id)).unwrap().changed());
+        assert_eq!(book.question(&mut random), Some(&*current));
+        previous = current;
+    }
+    assert!(take(&mut book, &message()).unwrap().hold_changed);
+    let current = book.question(&mut random).unwrap().to_owned();
+    assert_ne!(current, previous);
+    assert!(!book.answered(Some(&previous)));
+    assert!(book.answered(Some(&current)));
+}
+
+#[test]
+fn a_hold_ends_only_after_the_answer_to_a_new_question() {
+    let mut module = Module::new();
+    module.deliver(&hammer(1).sign());
+    let counting = module.allowed();
+    let (mut book, _) = read(&message());
+    let before = book.question(&mut module.random()).unwrap().to_owned();
+    told_by_carrier(&mut module, &mut book, &holding("recovery"));
+    let acknowledgment = book.question(&mut module.random()).unwrap().to_owned();
+    told_by_carrier(&mut module, &mut book, &message());
+    let after = book.question(&mut module.random()).unwrap().to_owned();
+    for (request, allowed) in [(&before, false), (&acknowledgment, false), (&after, true)] {
+        assert_eq!(book.answered(Some(request)), allowed);
+        let env = book.env(HERE, NOW);
+        if book.answered(Some(request)) {
+            let step = module
+                .guard
+                .records_caught_up(&module.state, 1, Some(FLEET), &env)
+                .unwrap();
+            module.save(step);
+            assert_eq!(module.allowed(), counting);
+        } else {
+            assert!(module.guard.paused(&module.state, &env));
+            assert_eq!(module.allowed(), [paused_hammer()]);
+        }
+    }
+}
+
+#[test]
+fn a_hold_without_a_fleet_has_an_acknowledgment_but_not_a_catch_up() {
+    let mut module = Module::new();
+    let mut book = CarrierBook::new(None);
+    assert_eq!(book.question(&mut module.random()), None);
+    let message = with(
+        without(holding("recovery"), "fleet_id"),
+        "membership",
+        json!("known"),
+    );
+    told_by_carrier(&mut module, &mut book, &message);
+    assert_eq!(book.fleet_id(), None);
+    let request = book.question(&mut module.random()).unwrap().to_owned();
+    assert!(!book.answered(Some(&request)));
+    let env = book.env(HERE, NOW);
+    assert_eq!(env.membership, Some("known"));
+    let step = module
+        .guard
+        .records_caught_up(&module.state, 1, None, &env)
+        .unwrap();
+    assert!(step.state.is_none());
+    assert_eq!(book.env(HERE, NOW).membership, Some("known"));
+}
+
+#[test]
+fn a_hold_saves_a_pause_and_notices_a_backup_from_before_it() {
+    let mut module = Module::new();
+    module.deliver(&hammer(1).sign());
+    let before = module.state.clone();
+    let before_mark = before.mark();
+    let (mut book, _) = read(&holding("recovery"));
+    recheck(&mut module, &book);
+    let held_mark = module.state.mark();
+    assert_ne!(before_mark, held_mark);
+    let mut expected = serde_json::to_value(&before).unwrap();
+    let old_number = expected["mark_base"].as_str().unwrap();
+    let new_number = fingerprint(format!("held{old_number}").as_bytes());
+    expected["mark_base"] = json!(&new_number[..32]);
+    expected
+        .as_object_mut()
+        .unwrap()
+        .remove("caught_up")
+        .unwrap();
+    assert_eq!(serde_json::to_value(&module.state).unwrap(), expected);
+
+    // Neither another hold nor losing the watch needs a second save while already paused.
+    assert!(
+        take(&mut book, &holding("recovery-again"))
+            .unwrap()
+            .hold_changed
+    );
+    assert!(module
+        .guard
+        .recheck(&module.state, &book.env(HERE, NOW))
+        .state
+        .is_none());
+    assert!(book.lost());
+    assert_eq!(book.hold(), Some("recovery-again"));
+    assert!(module
+        .guard
+        .recheck(&module.state, &book.env(HERE, NOW))
+        .state
+        .is_none());
+
+    stored_and_read(&mut module);
+    module.start();
+    assert_eq!(
+        module.state.mark(),
+        held_mark,
+        "a saved pause needs no new mark"
+    );
+    let paused = [paused_hammer()];
+    assert_eq!(module.allowed(), paused);
+
+    module.state = before;
+    module.start();
+    assert_eq!(module.allowed(), paused);
+    assert_ne!(
+        module.state.mark(),
+        held_mark,
+        "a restored backup starts another pause"
+    );
+}
+
+#[test]
+fn a_catch_up_during_a_hold_cannot_keep_or_set_caught_up() {
+    let mut module = Module::new();
+    module.deliver(&hammer(1).sign());
+    let before = module.state.mark();
+    let (book, _) = read(&holding("recovery"));
+    let env = book.env(HERE, NOW);
+    let step = module
+        .guard
+        .records_caught_up(&module.state, 1, Some(FLEET), &env)
+        .unwrap();
+    assert!(
+        step.state.is_some(),
+        "the first step with the hold still saves the pause"
+    );
+    module.save(step);
+    assert_ne!(module.state.mark(), before);
+    let step = module
+        .guard
+        .records_caught_up(&module.state, 2, Some(FLEET), &env)
+        .unwrap();
+    assert!(
+        step.state.is_none(),
+        "a catch-up must not change an already saved pause"
+    );
+    assert!(module.guard.paused(&module.state, &module.env()));
+}
+
+#[test]
+fn denies_count_before_the_first_book_and_during_a_hold_and_can_be_lifted() {
+    let mut module = Module::new();
+    let deny = DenySpec::new(2, vec![no_tools(SAW, None)]);
+    module.deliver(&hammer(1).sign());
+    module.deliver(&deny.sign());
+    let mut book = CarrierBook::new(Some(FLEET.into()));
+    recheck(&mut module, &book);
+    assert!(module.in_effect.rows[0].paused);
+    assert_eq!(module.denies(), [2]);
+    told_by_carrier(&mut module, &mut book, &holding("recovery"));
+    assert!(module.in_effect.rows[0].paused);
+    assert_eq!(module.denies(), [2]);
+    deliver(&mut module, &book, &lift(3, &[&deny], NOW));
+    assert!(module.denies().is_empty());
+    assert!(module.in_effect.rows[0].paused);
 }

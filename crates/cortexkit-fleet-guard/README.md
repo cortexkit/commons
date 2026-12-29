@@ -98,23 +98,46 @@ assert_eq!(refused.code(), "record_undecodable");
 | --- | --- |
 | The module starts, before anything else | `opened` |
 | The module has started, and whenever the watch has ended | Open the watch `callosum.fleet_keybook_watch` of Connected Devices. It tells the module when its computer leaves the fleet. |
-| The watch sends a message | `CarrierBook::take`, and `recheck` at once if something changed |
+| The watch sends a message | `CarrierBook::take`, and `recheck` at once if `Taken::changed` is true |
 | The watch has ended | `CarrierBook::lost` |
+| A hold comes or changes, or the first book after each opening of the watch has a hold | `recheck`, save the state, effect and mark if changed, then acknowledge the hold with `callosum.fleet_resync` |
+| Connected Devices asks for `fleet.recovery_inventory` during a hold | Check the caller, hold and fleet, then call `inventory` |
 | The carrier delivers a container, asks for the held ones, or says that all were delivered | `record_deliver`, `records_held`, `records_caught_up` |
 | An installation, an update, new keys, another fleet, another setting for taps, or the time from `next_expiry` | `recheck` |
 | A card asks for a permission | `prepare`, then the person approves, and the signed grant is delivered |
 | An agent wants to do something | `InEffect::denied` first, for every target, and only then the permissions |
-| A person takes a permission away | `remove`, and send `records_to_sign` until `signed` |
-| A person says "Don't allow" | `forbid`, and send `records_to_sign` until `signed` |
+| A person takes a permission away | `remove`, then send `records_to_sign` |
+| A person says "Don't allow" | `forbid`, then send `records_to_sign` |
 | The carrier has taken an answer over | `answered` |
 | A device asks for one signed grant or deny, for example to sign the same permission anew | `record` |
 | A person wants to see what doesn't count yet, and why | `waiting` |
 
 **Make the `Env` of every step with `CarrierBook::env`,** which gives the keys and the fleet of the
-same message. A module that takes only the keys from Connected Devices doesn't notice that its
+same message, the hold and whether the first book is still awaited. A module that takes only the keys from Connected Devices doesn't notice that its
 computer was removed from the account, and the shared permissions go on counting there. If
 `take` names rows in `unread`, say in the module's health that a device can't be checked and that the
 module needs a newer version.
+
+After `opened`, rows stay paused until `take` reads a book that names a fleet or says there is none.
+An unreadable book or one without `fleet_id` does not end this wait. The wait doesn't need a catch-up
+and doesn't start again when the watch ends. If a prompt would be shown only because of this pause,
+wait up to five seconds for the book first. Use `CarrierBook::awaits_first_book` to tell, not
+`Guard::paused`. Denies and the module's own local permissions still count.
+
+Declare `record-hold/v1` only if the module does everything in [The hold](CONTRACT.md#the-hold):
+
+- After saving a step with the hold, acknowledge it with `callosum.fleet_resync`: send the `request`
+  from `CarrierBook::question` and the `hold` from `CarrierBook::hold`. Do this on a new or changed hold,
+  and when the first book after reopening the watch has a hold, even if `Taken::hold_changed` is false.
+  Repeat if no reply came. Don't send `hold` when there is none. This acknowledgment asks for no delivery.
+- After the hold ends, ask for a new catch-up. Do not pass an old catch-up to the guard; only an answer
+  to the new question can end the pause.
+- Expose `fleet.recovery_inventory` only to `reserved:callosum` during a hold. Check that the request's
+  `hold` and `fleet_id` match the book, or refuse as `hold_unknown` (retry). Encode the page's containers
+  as base64url. Pass the snapshot and cursor back for later pages; start again if `snapshot_changed`.
+  The inventory is complete only at the last page and with `to_sign` at zero.
+- Send `records_to_sign` until the carrier has taken the records over (`signed`). During a hold, send
+  even the records it already took over, until their signed containers come back.
 
 An answer is repeated in every step until `answered` is called. That's how a carrier that was
 stopped gets it later.
