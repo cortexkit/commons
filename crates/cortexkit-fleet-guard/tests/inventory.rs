@@ -354,3 +354,72 @@ fn inventory_snapshot_names_the_exact_container_and_the_computer() {
         Err(Refusal::SnapshotChanged)
     );
 }
+
+/// A state that was copied to another computer has removals of the old one. They never count
+/// there, but a recovery has to end all the same.
+#[test]
+fn an_own_removal_for_another_computer_leaves_once_its_signature_is_seen() {
+    let mut module = Module::new();
+    let mut hold = held_env(module.env());
+    hold.machine_id = ELSEWHERE;
+    let removal = module
+        .guard
+        .remove(
+            &module.state,
+            vec![whole_grant(9)],
+            Scope::ThisComputer,
+            &hold,
+            &mut module.random(),
+        )
+        .unwrap();
+    module.save(removal);
+    let to_sign = module
+        .guard
+        .records_to_sign(&module.state, &held_env(module.env()));
+    assert_eq!(to_sign.len(), 1);
+    let container = by_computer(&to_sign[0]);
+    let to_sign_here = |module: &Module| {
+        module
+            .guard
+            .inventory(&module.state, None, None, ONE, &held_env(module.env()))
+            .unwrap()
+            .to_sign
+    };
+    assert_eq!(to_sign_here(&module), 1);
+
+    // Without the keys nobody can tell, and the carrier has to bring it again.
+    let mut no_keys = held_env(module.env());
+    no_keys.keys = None;
+    let early = module
+        .guard
+        .record_deliver(&module.state, &container, &no_keys);
+    assert!(matches!(early, Err(Refusal::RecordUnsettled)));
+    // A record with another signature is somebody's invention.
+    let mut broken = String::from_utf8(container.clone()).unwrap();
+    let at = broken.find("\"signature\"").unwrap() + 14;
+    let other = if &broken[at..=at] == "A" { "B" } else { "A" };
+    broken.replace_range(at..=at, other);
+    let refused =
+        module
+            .guard
+            .record_deliver(&module.state, broken.as_bytes(), &held_env(module.env()));
+    assert!(refused.is_err());
+    assert_eq!(to_sign_here(&module), 1);
+
+    let step = module
+        .guard
+        .record_deliver(&module.state, &container, &held_env(module.env()))
+        .unwrap();
+    module.save(step);
+    assert_eq!(to_sign_here(&module), 0);
+    let left = module
+        .guard
+        .inventory(&module.state, None, None, ONE, &held_env(module.env()))
+        .unwrap();
+    assert!(left.containers.is_empty());
+    // Once it's gone, the same container is only another computer's.
+    let again = module
+        .guard
+        .record_deliver(&module.state, &container, &held_env(module.env()));
+    assert!(matches!(again, Err(Refusal::WrongComputer)));
+}

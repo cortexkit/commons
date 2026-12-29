@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.33
+
+- Contract: another key for a media job (§9.1.5) says what a renewal keeps, which admission
+  every later message names, and when the affinity moves. No change in the types.
+
 ## 0.10.32
 
 - Add the optional `pinnable_models` group (`route.pinnable_models`), with

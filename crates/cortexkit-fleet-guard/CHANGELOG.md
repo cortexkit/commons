@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.11
+
+- A removal or a deny of a state that came from another computer no longer keeps a recovery
+  waiting for ever: its signed container is taken when the carrier brings it back.
+
 ## 0.3.10
 
 - Shared permission rows are paused after a start until the first readable key book that names the

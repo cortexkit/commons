@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.39
+
+- Uses `cortexkit-role-routing` 0.10.33. No change in the cases.
+
 ## 0.12.38
 
 - Follow `cortexkit-role-routing` 0.10.32. Check the optional `pinnable_models`

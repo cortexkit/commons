@@ -395,7 +395,8 @@ allowed already.
 
 Connected Devices sets a hold when it can't say for a while which removals exist, for example because
 the shared history of the person's computers was damaged and lost some of its last entries. It needs
-the manifest capability `record-hold/v1`: a module that declares it does everything in this section.
+the manifest capability `record-hold/v1`: a module that declares it does everything in this section. With this
+crate, declare it from 0.3.11 on.
 
 - **A step whose `Env` has a hold pauses every row at once**, also when this is the first that the
   guard hears of it. It clears the same value as another fleet does (section before), and the mark
@@ -403,6 +404,11 @@ the manifest capability `record-hold/v1`: a module that declares it does everyth
 - **Denies and lifts work as always, and so do `record_deliver`, `records_held`, `remove` and `forbid`.**
   During the hold, `records_to_sign` also lists the own removals and denies that the carrier had already
   taken over but whose signed containers have not come back. Its queue may have been lost. Send them again.
+- **An own removal or deny that names other computers only** can stand in a state that came from another computer (a copy, a
+  restored backup). During a hold it's in `records_to_sign` as well. The carrier signs it and brings the container back to this
+  module like any other. If it's the signed form of that very record and the signature stands, the guard lets go of its own
+  one, keeps no container and answers without a refusal; as long as the keys can't tell, `record_unsettled` (retry). Every other
+  container for other computers is refused as `wrong_computer`, as always. Before 0.3.11 this one was, too, and `to_sign` stayed above 0.
 - **While the hold stands, `records_caught_up` doesn't end the pause**, whatever question it answers.
   Like every step, it still saves the pause if it's the first one to see the hold.
 - **When it ends, nothing counts yet.** The rows stay paused until a catch-up that answers a question
@@ -535,6 +541,9 @@ deny doesn't end on its own.
 each with its kind, its record and, for a deny, its payload. `signed` takes the id of either and marks
 it taken over. During a hold, even ones marked taken over are listed until their signed containers
 come back. An unchecked copy isn't proof that a signed container has come back.
+
+**A final refusal to sign such a record changes nothing here.** It goes on counting, and it stays in `to_sign`: an earlier attempt, or another computer with the
+same state, may have signed it. The module only stops offering it outside a hold. A recovery that can't end because of it names it.
 
 **One deny for each choice of the person.** A deny is lifted whole, so rows that a person could
 want back one by one belong into denies of their own.

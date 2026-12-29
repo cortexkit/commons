@@ -1,4 +1,4 @@
-use cortexkit_fleet_records::{self as records, Kind, Refusal as WireRefusal};
+use cortexkit_fleet_records::{self as records, Computers, Kind, Refusal as WireRefusal};
 use sha2::{Digest, Sha256};
 
 use crate::{
@@ -62,7 +62,10 @@ impl<R: Rules> Guard<R> {
         env: &Env<'_>,
     ) -> Result<Step<()>, Refusal> {
         let text = std::str::from_utf8(container).map_err(|_| Refusal::RecordUndecodable)?;
-        let held = Held::from_delivery(text, R::ISSUER, env)?;
+        let held = match Held::from_delivery(text, R::ISSUER, env) {
+            Err(Refusal::WrongComputer) => return self.own_signed_for_others(old, text, env),
+            read => read?,
+        };
         let signed_by = SignedBy::read(text)?;
         let id = held.id.clone();
         // Stored lifts are looked at before the container, or a good container of a lift would
@@ -127,6 +130,43 @@ impl<R: Rules> Guard<R> {
             release_own(&mut next, &id);
         }
         Ok(self.finish(old, next, Some(&id), (), env))
+    }
+
+    /// The signed form of an own removal or deny that names other computers only.
+    ///
+    /// The guard has such a record when its state came from another computer. It never counts
+    /// here, so its container isn't kept either. Without this, the record would wait for ever
+    /// for a signature that is refused as another computer's, and a recovery would never see
+    /// the end of [`Self::records_to_sign`].
+    fn own_signed_for_others(
+        &self,
+        old: &State,
+        text: &str,
+        env: &Env<'_>,
+    ) -> Result<Step<()>, Refusal> {
+        let held = Held::from_stored(text)?;
+        let Computers::Listed(computers) = &held.computers else {
+            return Err(Refusal::WrongComputer);
+        };
+        let own = old.own.get(&held.id);
+        let (true, Some(addressed)) = (
+            own.is_some_and(|own| own.held.digest == held.digest),
+            computers.first(),
+        ) else {
+            return Err(Refusal::WrongComputer);
+        };
+        let there = Env {
+            machine_id: addressed,
+            ..*env
+        };
+        match check(text, &held, &there)?.phase {
+            Phase::Accepted => {}
+            // Nobody can say yet whether the signature is good, so the record goes on waiting.
+            _ => return Err(Refusal::RecordUnsettled),
+        }
+        let mut next = begin(old, env);
+        next.own.remove(&held.id);
+        Ok(self.finish(old, next, None, (), env))
     }
 
     /// The containers that this computer can hand back, as they came: all removals, then all
