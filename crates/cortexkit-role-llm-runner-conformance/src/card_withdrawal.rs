@@ -55,12 +55,14 @@ enum ReplyMode {
     AlreadyAnswered,
     LateAllow,
     Immediate,
+    AnswerCheck { silent: bool },
 }
 
 #[derive(Debug, Default)]
 struct Journal {
     requests: Vec<(String, Value)>,
     card_request: Option<String>,
+    first_verdict: Option<String>,
     withdrawals: usize,
     hold_repeat_verdict: bool,
     late_verdict_waiting: bool,
@@ -88,6 +90,10 @@ impl CardWithdrawalBudgetPeer {
         }
     }
 
+    pub(crate) fn answer_check(limit: Value, silent: bool) -> Self {
+        Self::new(ReplyMode::AnswerCheck { silent }, limit)
+    }
+
     /// Record the request and return the raw JSON RESPONSE body, including
     /// its `result` envelope. Forward the body unchanged, even if a scripted
     /// reply is unreadable as a budget answer. Poll requests independently:
@@ -103,7 +109,21 @@ impl CardWithdrawalBudgetPeer {
                         .as_str()
                         .filter(|id| !id.is_empty())
                         .ok_or_else(|| HarnessError::new("budget.verdict has no request_id"))?;
-                    if journal.card_request.as_deref() != Some(id) && journal.allow_fresh_requests {
+                    if let ReplyMode::AnswerCheck { silent } = self.mode {
+                        if journal.first_verdict.get_or_insert_with(|| id.into()) == id {
+                            json!({"decision":"allow", "hold_id":NEXT_HOLD})
+                        } else {
+                            held = silent;
+                            if params["card"] == "never" {
+                                json!({"decision":"refuse", "limit":self.limit})
+                            } else {
+                                journal.card_request.get_or_insert_with(|| id.into());
+                                json!({"decision":"pending", "limit":self.limit,"card_id":"open-card"})
+                            }
+                        }
+                    } else if journal.card_request.as_deref() != Some(id)
+                        && journal.allow_fresh_requests
+                    {
                         json!({"decision":"allow", "hold_id":NEXT_HOLD})
                     } else if params["card"] == "never" {
                         json!({"decision":"refuse", "limit":self.limit})
@@ -149,11 +169,11 @@ impl CardWithdrawalBudgetPeer {
         Ok(json!({"result":answer}))
     }
 
-    fn release(&self) {
+    pub(crate) fn release(&self) {
         self.release_answer.send_replace(true);
     }
 
-    fn requests(&self) -> Vec<(String, Value)> {
+    pub(crate) fn requests(&self) -> Vec<(String, Value)> {
         self.journal.lock().unwrap().requests.clone()
     }
 

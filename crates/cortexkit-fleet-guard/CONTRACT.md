@@ -358,8 +358,9 @@ for the records again. So the module asks first, and until then it doesn't pass 
 on to the guard.
 
 **Name the question.** A "caught up" can already be on its way while the module asks, and it looks
-like the answer. If the manifest of `callosum` has `fleet-resync-request/v1` in
-`capabilities.provides`:
+like the answer. So only an answer that names the question counts. Every public version of
+Connected Devices since 0.1.0 names it (`fleet-resync-request/v1` in the manifest's
+`capabilities.provides`):
 
 ```rust
 let request = book.question(&mut random);      // `request` in callosum.fleet_resync
@@ -372,8 +373,8 @@ if book.answered(message_request) {            // `request` in fleet.records_cau
   module starts again (the first membership that is named changes nothing).
   So a module may ask twice, and the answer to either ends the pause.
 - While nothing is paused, a catch-up needs no question, and passing it on changes nothing.
-- An older `callosum` refuses a member that it doesn't know with `fed_bad_request`. Then ask
-  without `request`, and go by the order in which question and message came, as above.
+- If `callosum` doesn't provide it, stay paused. Never go by the order in which question and
+  message came: the message can be the late answer to an earlier question.
 
 **When no answer comes, ask again, and count the time from the last record that was delivered, not
 from the question.** Each question starts the delivery from the beginning. A module that asks again

@@ -116,6 +116,8 @@ pub enum Capability {
     RunCancel,
     /// Withdraws open spending cards after their runs end (runner contract §6.2).
     CardWithdrawal,
+    /// One reminder when the person's message went unanswered.
+    AnswerCheck,
     /// Withdraw a submission before it starts.
     Retract,
     /// The `dispatch_attribution` group: per-call fields on a page.
@@ -388,6 +390,7 @@ impl Capability {
         Self::RunStatus,
         Self::RunCancel,
         Self::CardWithdrawal,
+        Self::AnswerCheck,
         Self::Retract,
         Self::DispatchAttribution,
         Self::Streaming,
@@ -509,6 +512,7 @@ impl Capability {
             Self::RunStatus => groups::RUN_STATUS,
             Self::RunCancel => groups::RUN_CANCEL,
             Self::CardWithdrawal => groups::CARD_WITHDRAWAL,
+            Self::AnswerCheck => groups::ANSWER_CHECK,
             Self::Retract => groups::RETRACT,
             Self::DispatchAttribution => groups::DISPATCH_ATTRIBUTION,
             Self::Streaming => groups::STREAMING,
@@ -2744,7 +2748,7 @@ pub trait LlmRunnerSubject: Harness {
     /// [`Capability::Temperature`] and
     /// [`Capability::RenderedModelInput`].
     /// Also required, with `tool_results` populated, for
-    /// `tool_outcome_continues_turn`.
+    /// `tool_outcome_continues_turn` and the `answer_check` call cases.
     async fn model_requests(
         &self,
         _session: &str,
@@ -3575,6 +3579,26 @@ pub trait LlmRunnerSubject: Harness {
     /// the verdict names them. Any other error fails them.
     async fn hold_next_model_step(&self, _session: &str) -> Result<(), HarnessError> {
         Err(HarnessError::new(NO_MODEL_HOLD))
+    }
+
+    /// Hold the answer to a particular model request, numbered from one in
+    /// receipt order for the scripted session. Arm before its first send so
+    /// the provider cannot race the case to that request. Use the ordinary
+    /// `await_model_step` and `release_model_step` hooks for the resulting hold.
+    /// `false` means this fixture is unavailable.
+    async fn hold_model_request(
+        &self,
+        _session: &str,
+        _request: usize,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
+    }
+
+    /// Whether this scripted route accepts turn-scoped system text directly
+    /// after an ordinary assistant reply. Support after user/tool-result
+    /// turns alone does not count. `None` leaves authority unobserved.
+    fn answer_check_system_after_reply(&self, _session: &str) -> Option<bool> {
+        None
     }
 
     /// Resolve after the scripted model receives the held request, not merely

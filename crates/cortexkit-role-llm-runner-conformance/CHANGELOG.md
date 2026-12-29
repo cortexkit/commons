@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.123
+
+- Exercise `answer_check`: one durable reminder in the same run for an
+  unanswered person, with cases for joining messages, failed calls, spending
+  and provider failures, crash recovery, stable model input, and plan refusal.
+  See the README for adapter setup and optional crash cuts.
+
 ## 0.19.122
 
 - `card_withdrawal_next_run` also takes the second model from the owner's plan (`session.refresh` with the first model of `head_selection_models`), for runners whose host can't switch the model itself.

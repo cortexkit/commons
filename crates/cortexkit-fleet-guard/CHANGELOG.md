@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.12
+
+- The contract no longer lets a module go by the order of messages when a "caught up" names no question.
+
 ## 0.3.11
 
 - A removal or a deny of a state that came from another computer no longer keeps a recovery

@@ -194,6 +194,19 @@ where
                     crate::mid_run_model::restart(subject, work_dir, &declared, &mint).await
                 } else if spec.name == "session_hold_restart" {
                     crate::session_hold::restart(subject, work_dir, &declared, &mint).await
+                } else if matches!(
+                    spec.name,
+                    crate::answer_check::RESTART | crate::answer_check::RESTART_FAILURE
+                ) {
+                    crate::answer_check::restart(
+                        subject,
+                        &mut driver,
+                        work_dir,
+                        &declared,
+                        &mint,
+                        spec.name,
+                    )
+                    .await
                 } else if spec.name == crate::card_withdrawal::RESTART {
                     crate::card_withdrawal::restart(
                         subject,
@@ -771,6 +784,7 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
                     | "immediate_idle_start_turn_receipt"
                     | "steer_list_receipt_waits_for_step"
             )
+            || spec.name.starts_with("answer_check_")
             || spec.name == "delivery_order_datetime_samples"
             || spec.name == "delivery_deadline_retry_keeps_original_expiry"
         {
