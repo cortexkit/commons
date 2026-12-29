@@ -1,6 +1,6 @@
 # Fleet guard core v1
 
-This contract describes `cortexkit-fleet-guard` 0.3.7. It builds on the contract of
+This contract describes `cortexkit-fleet-guard` 0.3.10. It builds on the contract of
 `cortexkit-fleet-records`, which defines records, signatures, what a removal reaches and which
 denies are in force, and on `cingulate-grant`, which defines the payload of a grant and of a
 deny.
@@ -32,7 +32,7 @@ and whether a tap is enough here) and gives a `Step`: the new state, everything 
   carrier restarts would take every permission away for that moment. It keeps passing the last
   known fleet.
 - `keys: None` means that the keys can't be read now. What was proven stays in effect, and new
-  containers wait for their check.
+  containers wait for their check. Only before the first book of a run it's paused, see "Fleets and the pause".
 - `tap` says what this computer asks for before a permission counts. The module reads it anew for
   each step from the computer's own setting: `Allowed` if a tap is enough for an everyday
   permission, `NeedsCheck` if the person has to be checked, and `Unknown` if the setting can't be
@@ -295,6 +295,10 @@ came back, also to the same fleet. A module that was stopped meanwhile sees only
   0.1.8 doesn't send it.
 - An empty text or another type is an error, like an empty `fleet_id`.
 
+**The hold.** While the member `hold` stands in the book, permissions from records stand still on this
+computer, see "The hold". It's an opaque text of 1 to 64 bytes. Missing or `null` means that there is none.
+An empty text, a longer one or another type is an error, and the hold that was known before stays.
+
 **The keys** are there from the first message that can be read until the watch ends (`lost`). Before and
 after, `Env::keys` is `None`: what was proven stays, and new containers wait. The last book isn't
 used beyond the end of its watch, because a device could have been removed meanwhile.
@@ -343,6 +347,7 @@ value for that, the fleet that it last caught up with and the `membership` durin
   pauses by itself, and so does coming back to a fleet, also from no fleet at all. While the
   computer was away, nobody brought it that fleet's removals.
 - Each step whose `Env` has another `membership` than the kept one clears it for the same reason.
+- Each step whose `Env` has a hold clears it, see "The hold".
 
 **After `opened` paused, and after a change of fleet, only a catch-up that answers a question
 asked since then ends the pause.** The carrier doesn't know that the state came back from a backup.
@@ -361,7 +366,7 @@ if book.answered(message_request) {            // `request` in fleet.records_cau
 }
 ```
 
-- `question` gives the same id until the fleet or the membership changes, the watch ends or the
+- `question` gives the same id until the fleet, the membership or the hold changes, the watch ends or the
   module starts again.
   So a module may ask twice, and the answer to either ends the pause.
 - While nothing is paused, a catch-up needs no question, and passing it on changes nothing.
@@ -371,6 +376,70 @@ if book.answered(message_request) {            // `request` in fleet.records_cau
 **When no answer comes, ask again, and count the time from the last record that was delivered, not
 from the question.** Each question starts the delivery from the beginning. A module that asks again
 while the records are still coming never lets a slow delivery end.
+
+**Until the first book of this run, every row is paused, too.** What happened while the module was
+stopped, such as a removal of the computer or a hold, stands in the book. So after a start nothing
+from records counts before `CarrierBook::take` has read one message without an error. Denies count all
+the time, and so do the module's own local permissions. This pause ends by itself with that message;
+it isn't in the state, needs no catch-up, and `Guard::paused` says nothing about it
+(`CarrierBook::awaits_first_book` does). A book that was read before counts on after `lost`.
+
+A module that would ask the person about something only because of this pause waits first, up to five
+seconds, for the first book. Otherwise each of its starts would show cards about things that are
+allowed already.
+
+## The hold
+
+Connected Devices sets a hold when it can't say for a while which removals exist, for example because
+the shared history of the person's computers was damaged and lost some of its last entries. It needs
+the manifest capability `record-hold/v1`: a module that declares it does everything in this section.
+
+- **A step whose `Env` has a hold pauses every row at once**, also when this is the first that the
+  guard hears of it. It clears the same value as another fleet does (section before), and the mark
+  changes, so the pause outlasts a restart, a restored backup and the end of the watch.
+- **Denies and lifts work as always, and so does everything that takes records in or hands them back**:
+  `record_deliver`, `records_held`, `records_to_sign`, `remove`, `forbid`. That's how the lost ones come back.
+- **While the hold stands, `records_caught_up` changes nothing**, whatever question it answers.
+- **When it ends, nothing counts yet.** The rows stay paused until a catch-up that answers a question
+  asked after the end. `question` gives another id whenever the hold in the book changes, comes or goes.
+- Two holds one after the other are two changes, also without a book in between that has none.
+
+**The acknowledgment.** Once the step with the hold is saved, or needed no saving, the module calls
+
+```json
+{"method": "callosum.fleet_resync", "params": {"request": "<question>", "hold": "<the hold of the book>"}}
+```
+
+and Connected Devices takes that as: "nothing from records counts in this module, and it stays so". It
+delivers nothing for it. The module sends it for every change of the hold and once after each start in
+which the first book has one, and repeats it when no reply came. It never sends the member without a hold
+in the book, and it never sends it before the state is on the disk. `Taken::hold_changed` says when.
+
+**The inventory.** Connected Devices has to know when it has seen everything that a module holds.
+`records_held` can't tell it, because the state may change between two pages. So the module answers,
+only for `reserved:callosum` and only while a hold stands:
+
+```json
+{"method": "fleet.recovery_inventory",
+ "params": {"hold": "…", "fleet_id": "…", "snapshot": "…", "cursor": "…"}}
+{"result": {"snapshot": "<64 hex>", "containers_b64url": ["…"], "next_cursor": "…", "to_sign": 0}}
+```
+
+- `snapshot` and `cursor` are missing in the first call. Each further call has the `snapshot` of the first
+  answer and the last `next_cursor`. The last page has no `next_cursor`.
+- `Guard::inventory` makes the page: the same containers in the same order and with the same page limits as
+  `records_held`. `snapshot` is the SHA-256 over the current fleet, this computer, and the kind, id and
+  digest of every container that belongs into the whole answer, and of every own removal and deny that waits for its
+  signature. `to_sign` counts these. Saving something else, an answer that was taken over, or a page more or
+  less doesn't change it.
+- If the snapshot isn't that of the state any more, the call is refused as `snapshot_changed` (retry), and the
+  caller starts again without `snapshot` and `cursor`. A grant whose delivery time ends in between does that, too.
+- **The answer is complete when the last page came and `to_sign` is 0 in it.** All pages had the same snapshot, so
+  they are one picture. With more than 0, the module's own records come first to their signature.
+- With another `hold` or another `fleet_id` than those of the module's book it's refused as `hold_unknown` (retry).
+
+**A module that was stopped for the whole time of a hold** never hears of it. So Connected Devices names another
+`membership` in the first book after a hold ended, and such a module pauses at its start and catches up.
 
 ## The mark
 
@@ -389,7 +458,7 @@ While there is no deny and no lift, and nothing unchecked of these three kinds, 
 as in 0.2. A state that holds something unchecked was marked differently by 0.3.2 and older, so
 the first `opened` after the update pauses such a computer once. The random number is new after
 each pause that `opened` starts. When a change of fleet pauses, the SHA-256 of `left the fleet` and
-of the number before takes its place, cut to 32 characters. So a state from before the change
+of the number before takes its place, cut to 32 characters. A hold does the same with `held`. So a state from before the change
 doesn't fit the file either, and restoring it starts a pause, too. Store the mark in `fleet-guard.mark` beside the state, after the
 state itself, and keep the file out of every backup.
 
