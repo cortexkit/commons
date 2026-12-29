@@ -4,6 +4,7 @@
 
 - The contract allows the receipts of keyed requests to go along into the store that takes the place, instead of a list beside it.
 - A repeated request may be done again when its whole effect was in the store that left.
+- The contract says how work goes on after an undo: as after a restart, without catching up what was due in between.
 - The contract says that no id from before an exchange may name something new after it, for modules whose ids come from a counter.
 - A store that can't be read stops the exchange only for a module whose repeated request could run a command or cost money, such as a runner. For the others a
   place with a confirmed row `unreadable` goes on, and so does an undo.

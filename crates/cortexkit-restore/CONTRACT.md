@@ -191,6 +191,10 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
   a request to the Spending Tracker. A counter in the older store starts again at a number that the store which left has used since. So a module whose
   ids come from a counter mints something unique at each exchange and puts it into every id that it makes from then on, or takes random ids. It never tries to go on
   from the highest number, because a store that can't be read doesn't tell it.
+- **After an undo the module goes on as after an ordinary restart**, with the work that it had before the restore: that is what the person took back.
+  Two limits hold if it admitted any work on the restored data in between:
+  - It does nothing that its receipts or its list name as accepted in that time. A runner starts no waiting send by itself (`llm-runner/v1` §9.8).
+  - It catches up nothing that was due in that time, such as a timer: the restored one may have done it. The next one is the first after the undo.
 - **An undo may finish at the next start in the same way.** `--undo` then checks the open step (section 4), moves the old files out of the undo folder into a
   place of the module's own, writes a receipt that names the run and both stores, and answers `undone` with `pending_start` (section 4). What the module has now stays where it is until that start makes the exchange; before it, the module admits no work. The start goes by the receipt and doesn't ask for the run again, which may be
   over. Called again before that, `--undo` changes nothing and answers `undone`. As long as the exchange is open, `--here` refuses, so no other restore begins, and the
