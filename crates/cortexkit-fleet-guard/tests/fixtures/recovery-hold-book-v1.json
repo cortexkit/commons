@@ -1,0 +1,133 @@
+{
+  "cases": [
+    {
+      "caller": "reserved:claustrum",
+      "name": "before_fleet_list",
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "d12fb2a6953f71ca1db2bb3853709e1afa1835b83c0dd113b64eeadeddeb4913",
+            "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc",
+            "registered_at_ms": 500000
+          }
+        ],
+        "membership": "11111111111111111111111111111111"
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_watch",
+        "params": {}
+      }
+    },
+    {
+      "caller": "reserved:claustrum",
+      "name": "after_fleet_list",
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "d12fb2a6953f71ca1db2bb3853709e1afa1835b83c0dd113b64eeadeddeb4913",
+            "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc",
+            "registered_at_ms": 500000
+          }
+        ],
+        "fleet_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "hold": "33333333333333333333333333333333",
+        "membership": "22222222222222222222222222222222"
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_watch",
+        "params": {}
+      }
+    },
+    {
+      "caller": "reserved:test-guard",
+      "name": "held_fleet",
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "d12fb2a6953f71ca1db2bb3853709e1afa1835b83c0dd113b64eeadeddeb4913",
+            "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc",
+            "registered_at_ms": 500000
+          }
+        ],
+        "fleet_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "hold": "33333333333333333333333333333333",
+        "membership": "22222222222222222222222222222222"
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    },
+    {
+      "caller": "reserved:cingulate",
+      "name": "held_fleet",
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "d12fb2a6953f71ca1db2bb3853709e1afa1835b83c0dd113b64eeadeddeb4913",
+            "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc",
+            "registered_at_ms": 500000
+          }
+        ],
+        "fleet_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "hold": "33333333333333333333333333333333",
+        "membership": "22222222222222222222222222222222"
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    },
+    {
+      "caller": "reserved:entorhinal",
+      "name": "held_fleet",
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "d12fb2a6953f71ca1db2bb3853709e1afa1835b83c0dd113b64eeadeddeb4913",
+            "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc",
+            "registered_at_ms": 500000
+          }
+        ],
+        "fleet_id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "hold": "33333333333333333333333333333333",
+        "membership": "22222222222222222222222222222222"
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_read",
+        "params": {}
+      }
+    },
+    {
+      "caller": "reserved:claustrum",
+      "name": "outside_account",
+      "reply": {
+        "box_id": "0000000000000000000000000000000a",
+        "computers": [],
+        "devices": [
+          {
+            "fingerprint": "d12fb2a6953f71ca1db2bb3853709e1afa1835b83c0dd113b64eeadeddeb4913",
+            "public_key_b64url": "BPaLHeD1zmhhkvS9D9NBY4Y_LonThfi8-4WXlTOlesmwTwIqtrCWyL9CgE2OZ9OLP4iGaYDMkD9o_enS4UPZMmc",
+            "registered_at_ms": 500000
+          }
+        ],
+        "fleet_id": null
+      },
+      "request": {
+        "method": "callosum.fleet_keybook_watch",
+        "params": {}
+      }
+    }
+  ],
+  "version": 1
+}

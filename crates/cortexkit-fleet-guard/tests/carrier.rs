@@ -1235,3 +1235,39 @@ fn denies_count_before_the_first_book_and_during_a_hold_and_can_be_lifted() {
     assert!(module.denies().is_empty());
     assert!(module.in_effect.rows[0].paused);
 }
+
+/// The books that Connected Devices sends around a recovery of the permission history.
+#[test]
+fn the_books_of_a_recovery_bring_the_hold_and_end_it_outside_the_account() {
+    let cases: Value =
+        serde_json::from_str(include_str!("fixtures/recovery-hold-book-v1.json")).unwrap();
+    let mut book = CarrierBook::default();
+    let mut names = Vec::new();
+    for case in cases["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        names.push(name);
+        let taken = take(&mut book, &case["reply"]).unwrap();
+        match name {
+            "before_fleet_list" => {
+                assert!(!taken.first_book);
+                assert_eq!((book.fleet_id(), book.hold()), (None, None));
+            }
+            "after_fleet_list" => {
+                assert!(taken.first_book && taken.fleet_changed && taken.hold_changed);
+                assert_eq!(book.fleet_id(), Some(&*"b".repeat(32)));
+                assert_eq!(book.hold(), Some(&*"3".repeat(32)));
+                // The answer to a question can't end the pause while the hold stands.
+                let id = book.question(&mut random).unwrap().to_owned();
+                assert!(!book.answered(Some(&id)));
+            }
+            // Every reader gets the same book.
+            "held_fleet" => assert!(!taken.changed()),
+            "outside_account" => {
+                assert!(taken.fleet_changed && taken.hold_changed);
+                assert_eq!((book.fleet_id(), book.hold()), (None, None));
+            }
+            other => panic!("no reader for {other}"),
+        }
+    }
+    assert_eq!(names.len(), 6);
+}
