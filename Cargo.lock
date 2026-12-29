@@ -789,6 +789,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "cortexkit-cli-output"
+version = "0.1.0"
+
+[[package]]
 name = "cortexkit-compaction-view"
 version = "0.7.1"
 dependencies = [
@@ -822,10 +826,11 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-doctor"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "chrono",
  "cortexkit-causes",
+ "cortexkit-cli-output",
  "cortexkit-lease",
  "cortexkit-log",
  "cortexkit-store",
@@ -847,7 +852,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-doctor-conformance"
-version = "0.7.7"
+version = "0.7.8"
 dependencies = [
  "cortexkit-causes",
  "cortexkit-doctor",

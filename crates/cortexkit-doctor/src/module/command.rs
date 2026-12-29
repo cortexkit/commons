@@ -3,6 +3,8 @@ use std::fmt;
 use std::io::{self, Write};
 use std::path::Path;
 
+use cortexkit_cli_output::Report;
+
 use crate::{is_digest, secrets::secret_free, FindingId, Mode};
 
 fn diagnostic_program() -> String {
@@ -54,6 +56,7 @@ impl Help {
         format!("{} doctor{level} --help", diagnostic_program())
     }
 
+    /// Help is a report: a reader that stopped early has all it wanted.
     pub(super) fn write(self, stdout: &mut impl Write) -> io::Result<()> {
         let usage = match self {
             Self::Doctor => concat!(
@@ -75,7 +78,7 @@ impl Help {
             ),
         };
         writeln!(
-            stdout,
+            Report::new(stdout),
             "Usage: {} doctor {usage}\n  -h, --help  Print this help.\nThese are the commands that ck doctor runs.",
             diagnostic_program()
         )
@@ -182,6 +185,30 @@ impl fmt::Display for UsageError<'_> {
                 Some(arg) => write!(f, "unknown argument {arg:?}"),
                 None => f.write_str("unknown argument (value omitted)"),
             },
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct NobodyReads;
+
+    impl Write for NobodyReads {
+        fn write(&mut self, _: &[u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Err(io::ErrorKind::BrokenPipe.into())
+        }
+    }
+
+    #[test]
+    fn help_is_fine_without_its_reader() {
+        for help in [Help::Doctor, Help::Manifest, Help::Check, Help::Fix] {
+            help.write(&mut NobodyReads).unwrap();
         }
     }
 }
