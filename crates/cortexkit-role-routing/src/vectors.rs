@@ -128,6 +128,9 @@ pub const ROUTE_CONSUMER_MODELS_JSON: &str =
 /// Available media engines, request and admission refusals, and malformed billing.
 pub const ROUTE_MEDIA_CHOICES_JSON: &str =
     include_str!("../test-vectors/routing-v1/route-media-choices.json");
+/// Model pin discovery, query matches, pagination and field refusals.
+pub const ROUTE_PINNABLE_MODELS_JSON: &str =
+    include_str!("../test-vectors/routing-v1/route-pinnable-models.json");
 /// Run-attributed usage and field-path validation with and without discovery.
 pub const ROUTE_REPORT_USAGE_RUN_ID_JSON: &str =
     include_str!("../test-vectors/routing-v1/route-report-usage-run-id.json");
@@ -208,6 +211,7 @@ pub const FILES: &[(&str, &str)] = &[
         "route-observe-credential-refused.json",
         ROUTE_OBSERVE_CREDENTIAL_REFUSED_JSON,
     ),
+    ("route-pinnable-models.json", ROUTE_PINNABLE_MODELS_JSON),
     ("route-report-optional.json", ROUTE_REPORT_OPTIONAL_JSON),
     ("route-report-outcomes.json", ROUTE_REPORT_OUTCOMES_JSON),
     (

@@ -78,6 +78,7 @@ const FILES: &[&str] = &[
     "route-media-choices.json",
     "route-observe-backoff.json",
     "route-observe-credential-refused.json",
+    "route-pinnable-models.json",
     "route-report-optional.json",
     "route-report-outcomes.json",
     "route-report-usage-run-id.json",

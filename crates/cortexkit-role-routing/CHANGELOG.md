@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.32
+
+- Add the optional `pinnable_models` group (`route.pinnable_models`), with
+  request and answer types, shared Unicode query matching, page validation and
+  wire samples.
+
 ## 0.10.31
 
 - **For routers:** a plan's own key that the vault marks `subscription_included` counts as covered for `cost: "nothing_extra"`, like a plan's sign-in. Text only.

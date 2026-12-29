@@ -190,6 +190,7 @@ their group.
 | `account_release` / `route.account_release` | `parse_account_release_request`, `check_account_release`; admission echo, and a lease that ended only where an admission was released |
 | `head_choices` / `route.head_choices` | `check_head_choices`; runner echo, sorted unique choices and valid default variants; withheld key groups only beside `keys_withheld`; optional `pin_only` and closed `billing::Billing` metadata |
 | `consumer_models` / `route.consumer_models` | `check_consumer_models`; consumer echo, sorted unique pairs, finite `f64` scores and closed billing; select's consumer admission |
+| `pinnable_models` / `route.pinnable_models` | `check_pinnable_models`; a page of pins for a consumer, with matching blocked models and their select refusal when a query has words |
 | `select` additions | `check_answer` now checks `available_routes`, slot-pin outcomes and `project_settings` presence; `SelectSettings::check_project_stamp` rejects mismatched trusted project stamps; serving parsers gate harness-capability requirements and panel seats propagate them |
 | `report` additions | `parse_report_request_serving`, `Outcome::effect`; four group-gated outcomes with no availability penalty and the prior route preference (affinity) kept; optional `usage.run_id` with `report_usage_run_id` |
 | `observe` additions | `parse_account_observe_request_serving`, `check_observe_authorization` and `ObserveArm`; account-local backoff and admission-bound decision-owner wall observations |

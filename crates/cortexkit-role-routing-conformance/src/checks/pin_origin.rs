@@ -1,6 +1,6 @@
 use super::*;
 
-const ENROLLED: &str = "reserved:prefrontal-core";
+pub(super) const ENROLLED: &str = "reserved:prefrontal-core";
 
 impl<S: RoutingSubject> Suite<'_, S> {
     pub(super) async fn pin_origin_check(&self, name: &str) -> Result<Ending, String> {

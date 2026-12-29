@@ -19,6 +19,7 @@ mod model_retired;
 mod nothing_extra;
 mod observe_success;
 mod pin_origin;
+mod pinnable_models;
 mod placement;
 mod pool_block;
 mod pool_reset;
@@ -336,6 +337,9 @@ impl<'a, S: RoutingSubject> Suite<'a, S> {
         }
         if name.starts_with("select_pin_origin_") {
             return self.pin_origin_check(name).await;
+        }
+        if name.starts_with("pinnable_models_") {
+            return self.pinnable_models_check(name).await;
         }
         if name.starts_with("select_media_") {
             return self.select_media_check(name).await;

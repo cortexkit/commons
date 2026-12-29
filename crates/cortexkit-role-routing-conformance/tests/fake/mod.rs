@@ -25,6 +25,7 @@ mod model_retired;
 mod nothing_extra;
 mod observe_success;
 mod pin_origin;
+mod pinnable_models;
 mod placement;
 mod pool_reset;
 mod select_engine;
@@ -308,6 +309,7 @@ type ObserveRetest = (ObserveScope, ObserveBlock);
 
 #[derive(Default)]
 struct State {
+    rejected_pinnable_cursor: bool,
     key_search: Option<key_search::Budget>,
     paid_overage: Option<String>,
     restricted_decisions: BTreeSet<String>,
@@ -500,6 +502,7 @@ pub struct FakeSubject {
     policy_control: bool,
     model_input_hook: bool,
     extensions: bool,
+    pinnable_models: bool,
     panel_calls: Arc<std::sync::atomic::AtomicUsize>,
     /// Reopens an exhausted account once a later reading proves a reset.
     pub uses_saved_resets: bool,
@@ -592,6 +595,7 @@ impl FakeSubject {
             policy_control: false,
             model_input_hook: true,
             extensions: true,
+            pinnable_models: true,
             panel_calls: Arc::default(),
             uses_saved_resets: false,
             usage_reading_hook: true,
@@ -614,7 +618,16 @@ impl FakeSubject {
     pub fn without_extensions(defects: Defects) -> Self {
         Self {
             extensions: false,
+            pinnable_models: false,
             ..Self::new(defects)
+        }
+    }
+
+    #[allow(dead_code)] // Not every integration test uses this fixture.
+    pub fn with_pinnable_models() -> Self {
+        Self {
+            pinnable_models: true,
+            ..Self::without_extensions(Defects::default())
         }
     }
 
@@ -1058,6 +1071,7 @@ impl RoutingSubject for FakeSubject {
             media_control: self.media_control,
             media_preferred_control: self.media_preferred_control,
             extensions: self.extensions,
+            pinnable_models: self.pinnable_models,
             panel_calls: Arc::clone(&self.panel_calls),
             uses_saved_resets: self.uses_saved_resets,
             continue_control: self.continue_control,
@@ -1190,6 +1204,7 @@ pub struct FakeRoute {
     media_preferred_control: bool,
     policy_control: bool,
     extensions: bool,
+    pinnable_models: bool,
     panel_calls: Arc<std::sync::atomic::AtomicUsize>,
     uses_saved_resets: bool,
     continue_control: bool,
@@ -1249,6 +1264,9 @@ impl RoutingRoute for FakeRoute {
                     self.select_media_route(&mut state, params)
                 }
                 ops::ROUTE_SELECT => self.select_pin_origin(&mut state, params),
+                ops::ROUTE_PINNABLE_MODELS if self.pinnable_models => {
+                    self.pinnable_models(&mut state, params)
+                }
                 ops::ROUTE_SELECT_PANEL => self.panel(&mut state, params),
                 ops::ROUTE_BUDGET_QUOTE
                 | ops::ROUTE_EXPLAIN
@@ -1576,6 +1594,12 @@ impl FakeRoute {
             describe
                 .ops
                 .extend(extensions::OPS.iter().map(|op| (*op).to_owned()));
+        }
+        if self.pinnable_models {
+            describe = describe.with_capability(
+                cortexkit_role_routing_conformance::wire::capabilities::PINNABLE_MODELS,
+            );
+            describe.ops.push(ops::ROUTE_PINNABLE_MODELS.into());
         }
         if self.continue_control {
             describe = describe.with_capability("account_continue");
