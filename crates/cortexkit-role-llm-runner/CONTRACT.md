@@ -7227,10 +7227,16 @@ re-send their bodies.
   session since. Only `unknown_send` from that runner lets the caller give the message to the
   present chat, under the same `send_id`. A chat that is missing there, a refused access and a
   runner that doesn't answer don't: then the message may have arrived, and nobody repeats it by itself.
-- [pinned] For a head whose record from an older version doesn't name the Fonso, the list holds
-  the digest over the `session_ref`. A repeat under the original `session_ref` finds it, so a
-  send of a head is looked up by both. The list may hold every head's send under both names, so
-  that a reader who knows only the original `session_ref` gets the same answer.
+- [pinned] The list holds every send of a head under both names: the Fonso of that chat, as the
+  chat's own record says it at the exchange, and the `session_ref`. A record from an older
+  version that doesn't name the Fonso has only the second one. A repeat is looked up under the
+  `session_ref` that it names, under the Fonso of that chat's record if the chat is here, and,
+  if its own stamp says that it's a head, under that stamp's Fonso. A hit under any of them is
+  `outcome_unknown`. So the sender's stamp decides only what is looked up, never whose chat it
+  is, and a sender without a head's stamp finds the send, too.
+- [pinned] A merge can give one Fonso's chat to another one: the same `session_ref`, another
+  `agent_id`. It's still the same conversation, so a repeat of a send from before the merge is
+  answered by its receipt, or by the list, and is never delivered a second time.
 - [pinned] A caller whose own store came back from before a handover doesn't know that there was
   one. It starts none of the messages that waited in that copy by itself; the person can.
 - [pinned] A Fonso's own chat is known only by a stamped scope that says it's one. An
