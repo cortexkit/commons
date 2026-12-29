@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.31
+
+- **For routers:** a plan's own key that the vault marks `subscription_included` counts as covered for `cost: "nothing_extra"`, like a plan's sign-in. Text only.
+
 ## 0.10.30
 
 - **For routers and media providers:** `media_other_key` lets a media provider ask for the next key when the first one's own limit refused a job that hasn't started. Text and the group's name; the types are those of `other_key`.

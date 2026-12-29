@@ -1097,8 +1097,8 @@ person chose is never replaced.
   stands on `route.select`, on `route.select_panel` with and without `estimate`, and on a
   `route.account_for` that names no `decision_id`. A caller sends it only to a router that declares the
   group. A router without it refuses the member by name, and the caller then waits at the limit, as before.
-- [pinned] **What counts as nothing extra:** a subscription sign-in within its allowance, and a model that
-  runs on this computer. Never a pay-per-use key, also not a free tier that can start to cost, and never a
+- [pinned] **What counts as nothing extra:** a subscription sign-in within its allowance (also a plan's own
+  key, if the vault marks it `subscription_included`), and a model that runs on this computer. Never a pay-per-use key, also not a free tier that can start to cost, and never a
   plan's sign-in that would pay beyond the plan (`paid_credits`, §9.1.3). What the router doesn't know counts
   as a cost.
 - [pinned] **It only narrows.** Requirements, exclusions, policy, project settings and the quality floor hold as

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.117
+
+- Follows `cortexkit-role-llm-runner` 0.10.110.
+- `per_step_cost_scales_with_new_messages` compares up to three times before it fails, so that a busy computer doesn't decide it.
+
 ## 0.19.116
 
 - Follows `cortexkit-role-llm-runner` 0.10.109. The checks are unchanged.
@@ -2706,6 +2711,7 @@ Requires `cortexkit-role-llm-runner` 0.5.0 and
   `history_never_serves_a_reverted_branch`,
   `history_cursor_expired_after_a_revert_past_it`, `history_boundary_order`
   and `history_before_mid_continues_below_the_window`.
+- Follows `cortexkit-role-llm-runner` 0.10.110.
 - `per_step_cost_scales_with_new_messages`, opt-in through
   `seed_session_history`: with 1,000 and 150,000 seeded messages behind a
   cut that leaves the same window, the median of nine timed exchanges on

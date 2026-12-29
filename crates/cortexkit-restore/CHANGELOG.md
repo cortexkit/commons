@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.11
+
+- **For modules with `copy`:** receipts of keyed requests can lie in a file of their own that isn't exchanged. Text only.
+
 ## 0.1.10
 
 - The contract allows the receipts of keyed requests to go along into the store that takes the place, instead of a list beside it.
