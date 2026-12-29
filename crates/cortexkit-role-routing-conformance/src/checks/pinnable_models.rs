@@ -267,6 +267,7 @@ impl<S: RoutingSubject> Suite<'_, S> {
         request: PinnableModelsRequest,
         user_pin: bool,
     ) -> Check {
+        let listed_at = std::time::Instant::now();
         let answer = page(route, &request).await?;
         if !answer.models.iter().any(|row| row.pinnable)
             || !answer.models.iter().any(|row| {
@@ -286,7 +287,12 @@ impl<S: RoutingSubject> Suite<'_, S> {
             ) {
                 (None, Ok(selected)) if selected.route.route_key() == pin => {}
                 (Some(cause), Err(refusal))
-                    if cause.code == refusal.code && cause.detail == refusal.detail => {}
+                    if cause.code == refusal.code
+                        && same_detail(
+                            &json!(cause.detail),
+                            &json!(refusal.detail),
+                            listed_at.elapsed(),
+                        ) => {}
                 (Some(cause), Err(refusal)) => {
                     return Err(format!(
                     "blocked pin {pin} changed refusal: listed {} {:?}, select returned {} {:?}",
@@ -371,5 +377,77 @@ impl<S: RoutingSubject> Suite<'_, S> {
             );
         }
         Ok(statuses)
+    }
+}
+
+/// Durations that a router counts down to a moment, so a later call reads less.
+const COUNTDOWNS: [(&str, u64); 3] = [("delay", 1), ("retry_after_ms", 1), ("retry_after_s", 1000)];
+
+/// Whether two refusals say the same, when the second one came `later`. Only a countdown
+/// may differ: it may be lower by the time that passed, and by one unit for rounding.
+fn same_detail(listed: &Value, selected: &Value, later: std::time::Duration) -> bool {
+    match (listed, selected) {
+        (Value::Object(listed), Value::Object(selected)) => {
+            listed.len() == selected.len()
+                && listed.iter().all(|(name, listed)| {
+                    selected.get(name).is_some_and(|selected| {
+                        same_detail(listed, selected, later)
+                            || counted_down(name, listed, selected, later)
+                    })
+                })
+        }
+        (Value::Array(listed), Value::Array(selected)) => {
+            listed.len() == selected.len()
+                && listed
+                    .iter()
+                    .zip(selected)
+                    .all(|(listed, selected)| same_detail(listed, selected, later))
+        }
+        _ => listed == selected,
+    }
+}
+
+fn counted_down(name: &str, listed: &Value, selected: &Value, later: std::time::Duration) -> bool {
+    let Some((_, unit_ms)) = COUNTDOWNS.iter().find(|(known, _)| *known == name) else {
+        return false;
+    };
+    let (Some(listed), Some(selected)) = (listed.as_u64(), selected.as_u64()) else {
+        return false;
+    };
+    let passed = u64::try_from(later.as_millis()).unwrap_or(u64::MAX) / unit_ms + 1;
+    listed
+        .checked_sub(selected)
+        .is_some_and(|less| less <= passed)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[test]
+    fn only_a_countdown_may_differ_and_only_by_the_time_that_passed() {
+        let refusal = |delay: Value, reset: u64| json!({"causes": [{"code": "model_paused", "values": {"delay": delay}}], "reset_at_ms": reset});
+        let later = Duration::from_millis(80);
+        let listed = refusal(json!(599_992), 7);
+        for (selected, same) in [
+            (refusal(json!(599_992), 7), true),
+            (refusal(json!(599_911), 7), true),
+            (refusal(json!(599_910), 7), false),
+            (refusal(json!(599_993), 7), false),
+            (refusal(json!("599992"), 7), false),
+            (refusal(json!(599_992), 6), false),
+            (
+                json!({"causes": [{"code": "model_paused", "values": {}}], "reset_at_ms": 7}),
+                false,
+            ),
+        ] {
+            assert_eq!(same_detail(&listed, &selected, later), same, "{selected}");
+        }
+        let seconds = |left: u64| json!({ "retry_after_s": left });
+        assert!(same_detail(&seconds(10), &seconds(9), later));
+        assert!(!same_detail(&seconds(10), &seconds(8), later));
+        assert!(!same_detail(&seconds(9), &seconds(10), later));
     }
 }
