@@ -175,8 +175,9 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
 
   **This is about requests whose effect lies outside of the data that the exchange replaces**, such as a paid request, a message to another computer
   or service, or something new that others already know. A request whose whole effect was in the store that left, such as a message in an inbox
-  of this module, may be done again: its effect left with it, and answering "unknown" would lose it for good. A module that can't tell the two apart
-  treats a request as the first kind.
+  of this module, may be done again: its effect left with it, and answering "unknown" would lose it for good. Something that may already have been handed to another module, such as a message
+  to a runner, is of the first kind, also if no answer came: whoever sends it again keeps the sender and the id, and takes the other module's "unknown" as final.
+  A module that can't tell the two apart treats a request as the first kind.
 
   Ordinary work writes nothing for this.
 
