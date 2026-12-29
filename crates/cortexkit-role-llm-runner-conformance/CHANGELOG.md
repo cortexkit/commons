@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.122
+
+- `card_withdrawal_next_run` also takes the second model from the owner's plan (`session.refresh` with the first model of `head_selection_models`), for runners whose host can't switch the model itself.
+
 ## 0.19.121
 
 - Runner contract 0.10.114.

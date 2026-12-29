@@ -6,7 +6,10 @@ use std::{
 };
 
 use cortexkit_role_harness::{CrashDriver, HarnessError, KillPoint};
-use cortexkit_role_llm_runner::{capabilities, ops, run::states, send::SendReply};
+use cortexkit_role_llm_runner::{
+    capabilities, ops, read::HeadModel, run::states, send::SendReply,
+    session_change::RefreshRequest,
+};
 use serde_json::{json, Value};
 use tokio::{sync::watch, time::timeout};
 
@@ -535,6 +538,30 @@ async fn check_late_answer<S: LlmRunnerSubject<Route: RunnerRoute>>(
     Ok(())
 }
 
+/// Change the session's model with `session.refresh` and `plan.model`.
+async fn refresh_to_second_model<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    session: &Session<S::Route>,
+) -> Check<Option<HeadModel>> {
+    let Some([model, _]) = case
+        .subject
+        .head_selection_models(&session.name)
+        .await
+        .map_err(|e| e.message)?
+    else {
+        return Ok(None);
+    };
+    // Only the parameters of the session's first send carry the adapter's plan.
+    let first = session.first.as_ref().map_or("", |(send_id, _)| send_id);
+    let params = case.params(session, "unused", first, None);
+    let mut plan = params["plan"].as_object().cloned().unwrap_or_default();
+    plan.insert("model".into(), json!(model));
+    let request = RefreshRequest::new(plan, "immediately", 1);
+    let reply = call(&session.route, ops::SESSION_REFRESH, json!(request)).await?;
+    expect_ok("refresh to the second model", reply)?;
+    Ok(Some(HeadModel::new(model.provider, model.model)))
+}
+
 async fn next_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
     case: &Case<'_, S>,
     session: &mut Session<S::Route>,
@@ -543,13 +570,18 @@ async fn next_run<S: LlmRunnerSubject<Route: RunnerRoute>>(
     card: &str,
 ) -> Check<Ending> {
     let old_model = head(&session.route).await?.model;
-    let Some(next_model) = case
+    let next_model = match case
         .subject
         .switch_head_model(&session.name)
         .await
         .map_err(|e| e.message)?
-    else {
-        return Ok(unavailable("a second model selectable by the owner"));
+    {
+        Some(model) => model,
+        // A runner whose host can't switch the model takes it from the owner's plan.
+        None => match refresh_to_second_model(case, session).await? {
+            Some(model) => model,
+            None => return Ok(unavailable("a second model selectable by the owner")),
+        },
     };
     let old_model = old_model.ok_or("the paused session has no model")?;
     if next_model.provider == old_model.provider && next_model.model == old_model.model {

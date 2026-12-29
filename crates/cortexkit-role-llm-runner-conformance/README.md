@@ -533,8 +533,9 @@ the missing budget fixture rather than passing its cases.
 The routing case reuses `routed_account_fixture`, `install_routing_peer` and
 `routing_peer_error_replies`; preserve the authenticated caller and emit the
 scripted spending refusal as an ERROR. The late-answer case uses the existing
-model and tool counters, and the next-run case uses `switch_head_model` and
-`model_requests`. For the restart case, declare `CARD_WITHDRAWAL_CUT` through
+model and tool counters, and the next-run case uses `model_requests` and
+changes the model with `switch_head_model`, or through `session.refresh` with the
+first model of `head_selection_models` when the host can't switch. For the restart case, declare `CARD_WITHDRAWAL_CUT` through
 `Harness::declared_points` and implement it with `kill_at` and `restart`. Without
 that cut (or without a way to select the second model), the respective case
 reports N/A. No case orders the cancel reply against the withdrawal request.

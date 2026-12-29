@@ -15,6 +15,7 @@ use cortexkit_role_harness::{
 use cortexkit_role_llm_runner::{
     capabilities as groups,
     describe::{Major, RoleDescribe},
+    head_selection::PlanModel,
     ops,
     read::{HeadMeta, HeadModel},
     run::RunResult,
@@ -85,6 +86,8 @@ struct Fake {
     group: bool,
     budget: bool,
     cut: bool,
+    /// Only the owner's plan can change the model, as on a runner without a host of its own.
+    owner_model: bool,
 }
 
 impl Fake {
@@ -95,6 +98,7 @@ impl Fake {
             group: true,
             budget: true,
             cut: true,
+            owner_model: false,
         }
     }
 
@@ -307,6 +311,13 @@ impl RunnerRoute for Route {
                 }
                 ack(run)
             }
+            ops::SESSION_REFRESH => {
+                let model = &params["plan"]["model"];
+                let part = |name: &str| model[name].as_str().unwrap().to_owned();
+                self.state.lock().unwrap().model =
+                    Some(HeadModel::new(part("provider"), part("model")));
+                ack(json!({"accepted_generation": params["generation"]}))
+            }
             ops::SESSION_HEAD => {
                 let mut head = HeadMeta::empty(0, "fake-incarnation");
                 head.model = Some(HeadModel::new("fixture", "first"));
@@ -477,9 +488,21 @@ impl LlmRunnerSubject for Fake {
     }
 
     async fn switch_head_model(&self, name: &str) -> Result<Option<HeadModel>, HarnessError> {
+        if self.owner_model {
+            return Ok(None);
+        }
         let next = HeadModel::new("fixture", "second");
         self.session(name).lock().unwrap().model = Some(next.clone());
         Ok(Some(next))
+    }
+
+    async fn head_selection_models(&self, _: &str) -> Result<Option<[PlanModel; 2]>, HarnessError> {
+        Ok(self.owner_model.then(|| {
+            [
+                PlanModel::new("fixture", "second"),
+                PlanModel::new("fixture", "none"),
+            ]
+        }))
     }
 
     async fn install_card_withdrawal_budget_peer(
@@ -555,6 +578,27 @@ async fn card_withdrawal_faithful_runner_passes_all_seven_cases() {
             report.render()
         );
     }
+}
+
+#[tokio::test]
+async fn card_withdrawal_next_model_may_come_from_the_owners_plan() {
+    let mut subject = Fake::new(None);
+    subject.owner_model = true;
+    let report = run(subject).await;
+    assert_eq!(
+        report.outcome(NEXT),
+        Some(&CaseOutcome::Passed),
+        "{}",
+        report.render()
+    );
+    let mut subject = Fake::new(Some(Fault::ReuseOldCard));
+    subject.owner_model = true;
+    let report = run(subject).await;
+    assert!(
+        matches!(report.outcome(NEXT), Some(CaseOutcome::Failed { .. })),
+        "{}",
+        report.render()
+    );
 }
 
 #[tokio::test]
