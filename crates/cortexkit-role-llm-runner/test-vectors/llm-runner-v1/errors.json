@@ -151,6 +151,10 @@
       "retryable": false
     },
     {
+      "code": "outcome_unknown",
+      "retryable": false
+    },
+    {
       "code": "context_ceiling",
       "retryable": false
     },

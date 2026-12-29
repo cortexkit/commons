@@ -415,6 +415,7 @@ Placement no longer reads these, but `route.account_for`, a runner's
     `cost` (§5.7).
   - `account_for_other_key`: `route.account_for` reads `other_key` (§9.1.5). Only together with
     `account_for_card`.
+  - `media_other_key`: `route.account_for` reads `other_key` for a media job that hasn't started (§9.1.5).
   - `select_media_preferred`: `route.select` puts the engines first that a media
     provider lists as `preferred`, and follows `select_media.local_engine` and
     `select_media.local_bias` (§16.4.1). Needs `select_media`. Without the group a
@@ -2141,6 +2142,16 @@ may be sent on it.
 - [pinned] **At admission, too, `keys_exhausted: true`** stands beside `limit` in `spend_limit_reached`, on a route that named `spend-keys-exhausted/v1`, when
   each usable key was refused by its own limit. If the request could use only one key, that one refusal is complete. The `limit` is the first
   key's.
+- [pinned] **For a media job that hasn't started — group `media_other_key`** (added in 0.10.30, needs `select_media`). The media provider asks the
+  budget owner itself and files the card ("No card" of `budget/v1`), so the search is its own; the router only names the next key. After a `refuse` by the
+  key's own limit it sends `route.account_for` with a new `admission_id`, the same decision and engine, and `other_key` as above, with these differences:
+  - Only the module that got the admission named in `other_key.admission_id` may ask, and only before it reports `admission_started` for it and before it sends
+    anything to the engine's provider. Later the refusal is `invalid_request {field: "other_key.admission_id"}`: a job that has begun never changes its key.
+  - `limited_keys` are the keys whose own limit refused this very job.
+  - The router asks no budget owner, and no hold comes with the grant. It grants the next usable key of the same provider and engine that isn't on the list, in its
+    usual order. If there is none, it answers `no_other_key`, with `keys_exhausted: true` exactly when every key that the job could use is on the list.
+  - The media provider releases the admission that it doesn't use (`route.account_release`). On `pending` and `ask` the card stands, and it asks for no other key.
+  - A provider without the group keeps its first key, and the refusal of that key stands.
 
 ### 9.2 `route.account_observe`
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.116
+
+- Follows `cortexkit-role-llm-runner` 0.10.109. The checks are unchanged.
+
 ## 0.19.115
 
 - **For runners:** use the exact `cortexkit-role-llm-runner` 0.10.108 contract. Connect the spending-key fixture to check that a refused step can switch keys without duplicating work, and that a decision-backed run never uses a previous account while routing is unavailable.

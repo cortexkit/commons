@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.36
+
+- Follows `cortexkit-role-routing` 0.10.30. The checks are unchanged.
+
 ## 0.12.35
 
 - **For routers:** `select_search_key_reports` checks that a report about one refused or used-up key leaves the search route selectable.

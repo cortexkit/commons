@@ -209,7 +209,7 @@ pub struct AccountForRequest {
     /// Cost restriction on an admission with no decision id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost: Option<crate::cost::Cost>,
-    /// Send only with `account_for_other_key`. Compare this member when a
+    /// Send only with `account_for_other_key` or `media_other_key`. Compare this member when a
     /// request repeats an admission id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub other_key: Option<OtherKey>,
@@ -734,11 +734,14 @@ fn parse_other_key<C: AsRef<str>>(
     let Some(value) = members.object.get("other_key").filter(|v| !v.is_null()) else {
         return Ok(None);
     };
+    let declared = |group: &str| capabilities.iter().any(|cap| cap.as_ref() == group);
+    // A router with only the media group looks at the decision and refuses the member for a run.
+    let media = declared(crate::capabilities::MEDIA_OTHER_KEY);
     for group in [
         crate::capabilities::ACCOUNT_FOR_OTHER_KEY,
         crate::capabilities::ACCOUNT_FOR_CARD,
     ] {
-        if !capabilities.iter().any(|cap| cap.as_ref() == group) {
+        if !media && !declared(group) {
             return Err(members.refuse("other_key", format!("other_key requires {group}")));
         }
     }

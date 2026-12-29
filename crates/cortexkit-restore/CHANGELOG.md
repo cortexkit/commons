@@ -3,7 +3,7 @@
 ## 0.1.10
 
 - The contract allows the receipts of keyed requests to go along into the store that takes the place, instead of a list beside it.
-- With a confirmed row `unreadable`, a place goes on although the store that leaves can't be read. 0.1.9 forbade it by mistake.
+- A store that can't be read stops neither a place with a confirmed row `unreadable` nor an undo. 0.1.9 forbade both by mistake.
 
 ## 0.1.9
 

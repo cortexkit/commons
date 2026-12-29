@@ -173,9 +173,13 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
     file moves and stays at least 30 days after the last swap. After a swap the module answers a repeated request from the store's own receipt if there is
     one. If only the list knows it, the outcome is unknown: it says so for good, and neither does it again nor asks for another try.
 
-  Ordinary work writes nothing for this. If the store that leaves can't be read, an undo exchanges nothing, and neither does a place without the person's
-  confirmation. With a confirmed row `unreadable` (section 4) the place goes on without the receipts, because a damaged store is a good reason for a restore;
-  a list that is kept notes that it's incomplete.
+  Ordinary work writes nothing for this.
+
+  **If the store that leaves can't be read, the exchange goes on all the same**: a place after the person confirmed the row `unreadable` (section 4), and an undo,
+  because a store that came back damaged is the best reason for one, and without it the person would have no way back. The unreadable files stay with the
+  others that left. The `sentence` of the answer says that it isn't known what was sent in the meantime, and a list that is kept notes that it's
+  incomplete. What the module finds in no receipt and in no list it treats as new, as ever: after a restore and after its undo all work
+  is at rest, so only a request that another module repeats by itself can be done twice. A place without that confirmation exchanges nothing.
 - **An undo may finish at the next start in the same way.** `--undo` then checks the open step (section 4), moves the old files out of the undo folder into a
   place of the module's own, writes a receipt that names the run and both stores, and answers `undone` with `pending_start` (section 4). What the module has now stays where it is until that start makes the exchange; before it, the module admits no work. The start goes by the receipt and doesn't ask for the run again, which may be
   over. Called again before that, `--undo` changes nothing and answers `undone`. As long as the exchange is open, `--here` refuses, so no other restore begins, and the

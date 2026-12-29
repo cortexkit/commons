@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.30
+
+- **For routers and media providers:** `media_other_key` lets a media provider ask for the next key when the first one's own limit refused a job that hasn't started. Text and the group's name; the types are those of `other_key`.
+
 ## 0.10.29
 
 - **For modules that call search services:** a report that one key was refused or is used up is recorded and never pauses the route (§16.4.2 `select_search.key_reports`). The caller keeps track of its keys itself. Public routers behave this way already.
