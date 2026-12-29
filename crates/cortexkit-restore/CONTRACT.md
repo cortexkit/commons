@@ -181,11 +181,12 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
 
   Ordinary work writes nothing for this.
 
-  **If the store that leaves can't be read, the exchange goes on all the same**: a place after the person confirmed the row `unreadable` (section 4), and an undo,
-  because a store that came back damaged is the best reason for one, and without it the person would have no way back. The unreadable files stay with the
-  others that left. The `sentence` of the answer says that it isn't known what was sent in the meantime, and a list that is kept notes that it's
-  incomplete. What the module finds in no receipt and in no list it treats as new, as ever: after a restore and after its undo all work
-  is at rest, so only a request that another module repeats by itself can be done twice. A place without that confirmation exchanges nothing.
+  **If the store that leaves can't be read**, it depends on what a repeat would do:
+  - **A module whose repeated request could run a command or cost money exchanges nothing**, neither at a place nor at an undo, and says so. A runner is such a
+    module (`llm-runner/v1` §9.8). The confirmed row `unreadable` (section 4) doesn't change that.
+  - For every other module a place goes on after the person confirmed the row `unreadable`, and an undo goes on, because a store that came back damaged is the best
+    reason for one. The unreadable files stay with the others that left. The `sentence` of the answer says that it isn't known what was sent in the
+    meantime, a list that is kept notes that it's incomplete, and what is in no receipt and in no list counts as new. Without that confirmation a place exchanges nothing.
 - **No old id for something new.** Ids that other modules store must never name a second thing, also not after a swap: a tool call's `call_key`, a run, a card,
   a request to the Spending Tracker. A counter in the older store starts again at a number that the store which left has used since. So a module whose
   ids come from a counter mints something unique at each exchange and puts it into every id that it makes from then on, or takes random ids. It never tries to go on

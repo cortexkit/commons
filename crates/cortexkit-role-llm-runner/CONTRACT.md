@@ -7212,10 +7212,9 @@ re-send their bodies.
   harness gives that chat a new `session_ref`. So a caller uses a `send_id` once in
   that chat, across all its sessions. For any other session, such as a worker's or a
   quick session, it names the `session_ref`, whatever `agent_id` it carries. The list is taken
-  from the store that leaves before it's exchanged. If that store can't be read, the
-  exchange goes on where `cortexkit-restore` allows it, and the list notes that it's
-  incomplete; a send that neither a receipt nor the list knows is then a new one, as
-  ever. Accepting a send
+  from the store that leaves before it's exchanged. If that store can't be read, there
+  is no exchange, neither for the restore nor for its undo: a repeated send could run a
+  command twice. Accepting a send
   writes nothing for this. A re-send or `session.send_status` is
   answered from the store's own receipt first. When only the list has the send,
   both are refused with the terminal `outcome_unknown` (§12.1), on a `guaranteed`

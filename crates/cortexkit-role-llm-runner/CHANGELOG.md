@@ -3,7 +3,7 @@
 ## 0.10.109
 
 - **For runners and callers:** `outcome_unknown` is a terminal refusal of a send whose receipt left with an exchanged store (§9.8, `errors::SEND_OUTCOME_UNKNOWN`). A caller uses a `send_id` once in a Fonso's own chat, across all its sessions.
-- **For runners whose store can be restored:** the list of accepted sends knows a Fonso's own chat by the Fonso's id and any other session by its `session_ref`. An unreadable store no longer stops the exchange; the list says that it's incomplete.
+- **For runners whose store can be restored:** the list of accepted sends knows a Fonso's own chat by the Fonso's id and any other session by its `session_ref`. An unreadable store still stops the exchange.
 
 ## 0.10.108
 
