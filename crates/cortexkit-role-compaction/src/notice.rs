@@ -47,6 +47,11 @@ pub struct NoticeRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub sealed_through: Option<crate::SealedThrough>,
+    /// The newest message that the host's own summary replaces, as long as
+    /// no view applies because of it (CONTRACT.md M3). Send only to providers
+    /// declaring `compaction-host-compacted/v1`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_compacted_through: Option<Cursor>,
     pub conditions: Conditions,
     /// Opaque count family, required when this notice carries W4.11 counts.
     /// Adopt each response's family in receipt order and discard held counts
@@ -205,6 +210,7 @@ impl NoticeRequest {
             conditions,
             applied_view: None,
             sealed_through: None,
+            host_compacted_through: None,
             token_family: None,
             token_family_exact: None,
             events: Vec::new(),
@@ -224,6 +230,13 @@ impl NoticeRequest {
 
     pub fn with_sealed_through(mut self, through: crate::SealedThrough) -> Self {
         self.sealed_through = Some(through);
+        self
+    }
+
+    /// Name the host's own compaction only when the provider declares its
+    /// capability (CONTRACT.md M3).
+    pub fn with_host_compacted_through(mut self, through: Cursor, declared: bool) -> Self {
+        self.host_compacted_through = declared.then_some(through);
         self
     }
 

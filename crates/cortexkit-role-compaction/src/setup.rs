@@ -18,6 +18,40 @@ use crate::ride::RideCause;
 use crate::rules::ProviderRules;
 use crate::view::AppliedView;
 
+/// The session a fork was split off from, and the last entry both share
+/// (CONTRACT.md M4). The origin is served by the same runner, so no runner is
+/// named: the provider takes it from the route.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct ForkedFrom {
+    /// The host the origin lives in.
+    pub harness: String,
+    /// The origin's own session id.
+    pub session: String,
+    /// The last shared entry, as this session names it.
+    pub through: Cursor,
+    /// The same entry's message id in the origin. A provider whose origin has
+    /// another message at that ordinal copies nothing.
+    pub origin_mid: String,
+}
+
+impl ForkedFrom {
+    /// Build the value with its required fields.
+    pub fn new(
+        harness: impl Into<String>,
+        session: impl Into<String>,
+        through: Cursor,
+        origin_mid: impl Into<String>,
+    ) -> Self {
+        Self {
+            harness: harness.into(),
+            session: session.into(),
+            through,
+            origin_mid: origin_mid.into(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[non_exhaustive]
 pub struct SetupRequest {
@@ -88,6 +122,16 @@ pub struct SetupRequest {
     /// The last entry served with sealed part ids, only with sealed history.
     #[serde(default, deserialize_with = "crate::optional_sealed_through")]
     pub sealed_through: Option<crate::SealedThrough>,
+    /// The newest message that the host's own summary replaces, as long as
+    /// no view applies because of it (M3). Send only to providers declaring
+    /// `compaction-host-compacted/v1`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_compacted_through: Option<Cursor>,
+    /// Where this session was split off from another one, until a view of its
+    /// own has applied (M4). Send only to providers declaring
+    /// `compaction-forks/v1`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forked_from: Option<ForkedFrom>,
     /// The runner's clock, in milliseconds since the Unix epoch.
     #[serde(deserialize_with = "crate::integer::required")]
     pub now: u64,
@@ -243,6 +287,8 @@ impl SetupRequest {
             applied_view: None,
             newest: None,
             sealed_through: None,
+            host_compacted_through: None,
+            forked_from: None,
         }
     }
 
@@ -316,6 +362,20 @@ impl SetupRequest {
         self
     }
 
+    /// Name the host's own compaction only when the provider declares its
+    /// capability (M3).
+    pub fn with_host_compacted_through(mut self, through: Cursor, declared: bool) -> Self {
+        self.host_compacted_through = declared.then_some(through);
+        self
+    }
+
+    /// Name a fork's origin only when the provider declares its capability
+    /// (M4). Without it the runner doesn't enroll the fork (M2).
+    pub fn with_forked_from(mut self, origin: ForkedFrom, declared: bool) -> Self {
+        self.forked_from = declared.then_some(origin);
+        self
+    }
+
     pub fn with_sealed_through(mut self, through: crate::SealedThrough) -> Self {
         self.sealed_through = Some(through);
         self
@@ -331,7 +391,8 @@ impl Serialize for SetupRequest {
                 optional view_in_setup, optional limits,
                 required context_window, required output_reserve, required rules,
                 required detects, optional applied_view, optional newest,
-                optional sealed_through, required now])
+                optional sealed_through, optional host_compacted_through,
+                optional forked_from, required now])
     }
 }
 

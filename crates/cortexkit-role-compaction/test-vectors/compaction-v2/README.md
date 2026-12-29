@@ -38,6 +38,14 @@ the view retains the 0.2.9 shape and checksum.
 `setup-view-in-setup-request.json` is the Setup of a new chat whose runner puts a
 view it accepts before the answer into the first request (S7).
 
+`setup-host-compacted-request.json` and `notice-host-compacted-request.json` are
+from a runner whose host compacted by itself up to `message-b`: no view applies,
+and the provider owes one whose cut reaches at least that message (M3).
+`view-cut-before-host-compaction.json` refuses one that doesn't.
+
+`setup-forked-from-request.json` is the Setup of a fork that shares its first two
+entries with the session `example-origin` (M4).
+
 `delivered-rides.json` shows legacy and new ride entries with optional
 `send_id` and ordered `forms`, plus a later ride-text `tokens` count that
 leaves part and entry digests unchanged.

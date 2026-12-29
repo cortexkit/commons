@@ -11,7 +11,7 @@ use cortexkit_role_compaction::{
     },
     ride::{RideAnswer, RideCause, RideRequest},
     rules::{EditCost, ProviderRules, RuleBreak, SignedParts},
-    setup::{Limits, ModelRef, PageLimits, SetupAnswer, SetupRequest, WindowLimits},
+    setup::{ForkedFrom, Limits, ModelRef, PageLimits, SetupAnswer, SetupRequest, WindowLimits},
     view::{
         AppliedViewAnswer, AppliedViewRequest, ApplyViewAnswer, ApplyViewRequest, Edit, EditOp,
         InsertAt, InsertedImage, InsertedMessage, View, ViewRefusal,
@@ -551,6 +551,12 @@ fn samples() -> Vec<(&'static str, Value)> {
             }),
         ),
         (
+            "view-cut-before-host-compaction.json",
+            value(ViewRefusal::CutBeforeHostCompaction {
+                compacted_through: "message-b".into(),
+            }),
+        ),
+        (
             "view-edit-before-cut.json",
             value(ViewRefusal::EditBeforeCut {
                 index: 2,
@@ -640,6 +646,41 @@ fn samples() -> Vec<(&'static str, Value)> {
                     Some("message-b".into()),
                     Some("strip".into()),
                 )),
+            ),
+        ),
+        (
+            "setup-host-compacted-request.json",
+            request(ops::COMPACTION_SETUP, {
+                let mut compacted = setup
+                    .clone()
+                    .with_host_compacted_through(cursor.clone(), true);
+                compacted.applied_view = None;
+                compacted
+            }),
+        ),
+        (
+            "setup-forked-from-request.json",
+            request(ops::COMPACTION_SETUP, {
+                let mut fork = setup.clone().with_forked_from(
+                    ForkedFrom::new(
+                        "example-harness",
+                        "example-origin",
+                        cursor.clone(),
+                        "origin-message-b",
+                    ),
+                    true,
+                );
+                fork.applied_view = None;
+                fork
+            }),
+        ),
+        (
+            "notice-host-compacted-request.json",
+            request(
+                ops::COMPACTION_NOTICE,
+                NoticeRequest::new(3, conditions.clone())
+                    .with_newest(cursor.clone())
+                    .with_host_compacted_through(cursor.clone(), true),
             ),
         ),
         ("setup-request.json", request(ops::COMPACTION_SETUP, setup)),
