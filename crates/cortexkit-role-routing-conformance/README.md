@@ -464,6 +464,23 @@ those provider or runner policies.
 Parent checks use fresh admissions; they do not establish priority against an
 existing child pin, `requested_account`, `renew` or `reassign`.
 
+`pinnable_models` checks a known blocked route using the fixture's cooldown, and
+compares each row on the first page with a select at `iq: 0`, with no other
+requirements, effort, service tier or pin fallback. The check compares a
+blocked row's code and complete detail, not the refusal's message. It does not
+establish that a task with additional needs or a particular variant/tier
+combination will be admitted, or check catalog-paired model IDs (§5.5). The
+fixture's long cooldown on a per-token route does not exercise admission by a
+recovery probe (§9.2) or a saved reset (§5.3.1). Pagination checks stable order and uniqueness,
+not the router's ranking policy. The kit checks cross-query cursor rejection
+and restarts once on a stale cursor; it does not force changes in the catalog,
+consumer, project or admission state partway through a read.
+
+The before/after check compares select apart from its per-call id, expiry and
+prose, and compares account-limit state and existing placement counters or
+spending questions when the subject exposes them. It cannot inspect private
+usage totals, provider calls, or what the router learned.
+
 ## The kit's own tests
 
 `tests/suite.rs` runs the kit against the fake: a faithful fake passes every

@@ -158,6 +158,17 @@ pub const CHECKS: &[CheckSpec] = &[
     check("consumer_models_unknown_consumer", "consumer_models: an unknown consumer gets unknown_consumer naming consumer"),
     check("media_choices_valid", "media_choices: the answer echoes consumer and kind, is bytewise sorted with unique engine pairs, and decodes with closed billing"),
     check("media_choices_unknown_member_refused", "media_choices: an unknown request member is refused invalid_request naming that member"),
+    check("pinnable_models_valid", "pinnable_models: check_pinnable_models validates the echo, page size, halves, unique pairs, options and causes"),
+    check("pinnable_models_unknown_consumer", "pinnable_models: an unknown consumer gets unknown_consumer naming consumer"),
+    check("pinnable_models_unknown_member_refused", "pinnable_models: an unknown project member, even null, is refused by field"),
+    check("pinnable_models_bad_query_refused", "pinnable_models: malformed queries are refused by field"),
+    check("pinnable_models_bad_limit_refused", "pinnable_models: invalid limits are refused by field"),
+    check("pinnable_models_query_matches", "pinnable_models: the query finds a known match and returns no non-matching rows"),
+    check("pinnable_models_without_query", "pinnable_models: no query or a blank query lists usable pins but no blocked model"),
+    check("pinnable_models_paging", "pinnable_models: small pages, including a changed limit, give every pair once in large-page order; retry once on a stale cursor"),
+    check("pinnable_models_cursor_query_refused", "pinnable_models: a cursor used with another query is refused by field"),
+    check("pinnable_models_select_agreement", "pinnable_models: the first page agrees with the least-demanding select for each pin, including the code and detail for a cooled model"),
+    check("pinnable_models_read_only", "pinnable_models: a read does not change select or leave observable account or spending effects"),
     check("report_usage_run_id_repeat_accepted", "report_usage_run_id: different runs and a repeated decision/run pair with changed usage are accepted"),
     check("report_usage_run_id_overlong_refused", "report_usage_run_id: a 129-character id is invalid_request naming usage.run_id"),
     check("pin_slot_configured_pinned", "select_pin_slot: a configured slot answers pinned on its configured route"),
@@ -472,6 +483,7 @@ pub const CHECKS: &[CheckSpec] = &[
 /// Where the kit checks less than the contract says, and why. Every report
 /// prints these.
 pub const NARROWINGS: &[&str] = &[
+    "pinnable_models: cursor binding is checked against a different query, not a catalog, consumer, project or admission change. First-page select comparison uses a long cooldown, not recovery probes or saved resets; the kit does not verify each variant/tier combination, catalog-paired IDs or the router's ranking policy. The read-only check can compare public account state and existing adapter counters or spending questions when exposed, not private usage totals, provider calls or learning.",
     "placement_*: health-warning text, settings-file placement overrides, real one_off/fork_answer/output_cap/submit_tool/final_text/plans execution, catalog context-tier resolution, pressure-derived pricing, and internal scoring/cooldown counters are not inspected. Attempt safety is observed through nondefault affinity; price fixtures supply list rates, not live catalog or billing data. Numeric iq-to-catalog mapping remains provider policy, so explicit-value precedence is pinned by contract helper tests rather than a required route at iq 100.",
     "Warm credential checks use candidates as one hard filter and observe resulting admissions and affinity. Internal rejection records, reserve counts, explicit-pin priority and other hard-filter or quota conditions are not inspected.",
     "Fork checks observe exact allocation, affinity, whole-account refusal-backed holds, principal privacy, exclusions and replay. The better-sibling case is NotApplicable if a fresh admission also chooses the busy parent's account, so it never passes without a scoring control. One-hour parent retention, expired/refused/other-provider parents, sign-in and pool-specific blocks, grant-list independence, reserve exemption and fork concurrency/head-turn accounting are not independently exercised.",

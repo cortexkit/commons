@@ -1,0 +1,105 @@
+{
+  "group": "pinnable_models",
+  "describes": [
+    {
+      "name": "legacy",
+      "answer": {
+        "role": "routing", "version": 1,
+        "ops": ["role.describe", "route.select", "route.report", "route.account_for", "route.account_observe"],
+        "consumers": [{"id": "example", "priced_only": false}],
+        "requirement_fields": ["iq", "eq", "context_window", "max_output_tokens", "tools", "tool_capabilities", "modalities", "structured_output"],
+        "detail_supported": true
+      }
+    },
+    {
+      "name": "standalone_group",
+      "answer": {
+        "role": "routing", "version": 1,
+        "ops": ["role.describe", "route.select", "route.report", "route.account_for", "route.account_observe", "route.pinnable_models"],
+        "consumers": [{"id": "example", "priced_only": false}],
+        "requirement_fields": ["iq", "eq", "context_window", "max_output_tokens", "tools", "tool_capabilities", "modalities", "structured_output"],
+        "detail_supported": true,
+        "capabilities": ["pinnable_models"]
+      }
+    },
+    {
+      "name": "op_without_group",
+      "answer": {
+        "role": "routing", "version": 1,
+        "ops": ["role.describe", "route.select", "route.report", "route.account_for", "route.account_observe", "route.pinnable_models"],
+        "consumers": [{"id": "example", "priced_only": false}],
+        "requirement_fields": ["iq", "eq", "context_window", "max_output_tokens", "tools", "tool_capabilities", "modalities", "structured_output"],
+        "detail_supported": true
+      },
+      "problem": {"kind": "OpGroupMismatch", "group": "pinnable_models"}
+    },
+    {
+      "name": "group_without_op",
+      "answer": {
+        "role": "routing", "version": 1,
+        "ops": ["role.describe", "route.select", "route.report", "route.account_for", "route.account_observe"],
+        "consumers": [{"id": "example", "priced_only": false}],
+        "requirement_fields": ["iq", "eq", "context_window", "max_output_tokens", "tools", "tool_capabilities", "modalities", "structured_output"],
+        "detail_supported": true,
+        "capabilities": ["pinnable_models"]
+      },
+      "problem": {"kind": "OpGroupMismatch", "group": "pinnable_models"}
+    }
+  ],
+  "answers": [
+    {
+      "name": "without_query",
+      "params": {"consumer": "example"},
+      "answer": {
+        "catalog_version": "catalog-1", "consumer": "example",
+        "models": [{"provider": "birch-lab", "model": "elm.1", "display_name": "Northern Elm", "pinnable": true, "variants": ["low", "medium"], "default_variant": "medium", "service_tiers": ["fast", "standard"], "billing": "per_token"}]
+      }
+    },
+    {
+      "name": "words_first_page",
+      "params": {"consumer": "example", "query": "BirchLab / ELM", "limit": 1},
+      "answer": {
+        "catalog_version": "catalog-1", "consumer": "example",
+        "models": [{"provider": "birch-lab", "model": "elm.1", "display_name": "Northern Elm", "pinnable": true, "variants": ["low", "medium"], "default_variant": "medium", "service_tiers": ["fast", "standard"], "billing": "per_token"}],
+        "next_cursor": "opaque-example-cursor"
+      }
+    },
+    {
+      "name": "words_second_page_blocked",
+      "params": {"consumer": "example", "query": "BirchLab / ELM", "limit": 2, "cursor": "opaque-example-cursor"},
+      "answer": {
+        "catalog_version": "catalog-1", "consumer": "example",
+        "models": [
+          {
+            "provider": "birch-lab", "model": "elm.2", "pinnable": false,
+            "variants": [], "service_tiers": [],
+            "cause": {"code": "pin_unavailable", "detail": {"pin": "birch-lab/elm.2", "reason": "cooldown", "reset_at_ms": 1790000000000, "causes": [{"code": "cooldown", "detail": {"reset_at_ms": 1790000000000}}]}}
+          }
+        ]
+      }
+    },
+    {
+      "name": "catalog_paired_id_is_not_a_separate_model",
+      "params": {"consumer": "example", "query": "elm.1-fast"},
+      "answer": {"catalog_version": "catalog-1", "consumer": "example", "models": []}
+    }
+  ],
+  "refused": [
+    {
+      "name": "query_without_words", "params": {"consumer": "example", "query": "/-_.:"},
+      "refusal": {"code": "invalid_request", "detail": {"field": "query"}, "message": "Invalid request member"}
+    },
+    {
+      "name": "limit_too_large", "params": {"consumer": "example", "limit": 101},
+      "refusal": {"code": "invalid_request", "detail": {"field": "limit"}, "message": "Invalid request member"}
+    },
+    {
+      "name": "empty_cursor", "params": {"consumer": "example", "cursor": ""},
+      "refusal": {"code": "invalid_request", "detail": {"field": "cursor"}, "message": "Invalid request member"}
+    },
+    {
+      "name": "unknown_project_member", "params": {"consumer": "example", "project": "spruce"},
+      "refusal": {"code": "invalid_request", "detail": {"field": "project"}, "message": "Invalid request member"}
+    }
+  ]
+}

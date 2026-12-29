@@ -1,7 +1,7 @@
 use super::*;
 use cortexkit_role_routing::{
     account_release, account_status, budget, consumer_models, describe, explain, head_choices,
-    media_choices, observe, panel, report, select,
+    media_choices, observe, panel, pinnable_models, report, select,
 };
 
 const GROUP_FILES: &[&str] = &[
@@ -13,6 +13,7 @@ const GROUP_FILES: &[&str] = &[
     "route-head-choices.json",
     "route-consumer-models.json",
     "route-media-choices.json",
+    "route-pinnable-models.json",
     "route-report-usage-run-id.json",
     "route-select-pin-slot.json",
     "route-select-available-routes.json",
@@ -51,7 +52,34 @@ fn new_group_vectors_describe_pairs() {
             }
         }
     }
-    assert_eq!(GROUP_FILES.len(), 16);
+    assert_eq!(GROUP_FILES.len(), 17);
+}
+
+#[test]
+fn pinnable_models_vectors() {
+    let vectors = load("route-pinnable-models.json");
+    for case in cases(&vectors, "answers") {
+        let request = pinnable_models::parse_pinnable_models_request(&case["params"]).unwrap();
+        assert_eq!(json!(request), case["params"], "{}", name(case));
+        let answer: pinnable_models::PinnableModelsAnswer =
+            round_trip(name(case), &case["answer"], &case["answer"]);
+        pinnable_models::check_pinnable_models(&request, &answer).unwrap();
+        let words = pinnable_models::query_words(request.query.as_deref().unwrap_or(""));
+        for row in answer.models {
+            assert!(pinnable_models::matches(
+                &words,
+                &row.provider,
+                &row.model,
+                row.display_name.as_deref()
+            ));
+        }
+    }
+    for case in cases(&vectors, "refused") {
+        check_refusal(
+            case,
+            pinnable_models::parse_pinnable_models_request(&case["params"]).unwrap_err(),
+        );
+    }
 }
 
 fn check_refusal(case: &Value, refusal: Refusal) {

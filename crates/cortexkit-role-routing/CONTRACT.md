@@ -3039,10 +3039,18 @@ learns beforehand why a model can't be used.
   `invalid_request {field}`.
 - [pinned] **The answer says what `route.select` would do now** if the same caller, under
   the same scope, pinned this model with `pin_origin: "user"`, or with a plain `pin` where the
-  caller may not send that member, and named no effort and no service tier. `pinnable: true` means that it would be admitted. With `pinnable: false`
+  caller may not send that member, and named no effort and no service tier.
+  The job is taken as the least demanding one: `requirements` with `iq: 0` and nothing
+  else, and no `pin_fallback`.
+  So a job that needs more, such as pictures as input or a larger context, can still be
+  refused for a model that is `pinnable`. `pinnable: true` means that the
+  least demanding job would be admitted. With `pinnable: false`
   there is always a `cause`, and never otherwise: `{code, detail}`, the refusal that
   select would answer, with the same members, `detail.causes` included when select gives
   them. A caller shows it like that refusal and never reads a `message` for its meaning.
+- [pinned] A model that select would admit now only as a recovery probe (§9.2), or
+  only after using up a saved reset (§5.3.1), is `pinnable: false`, with the refusal
+  that stands before that probe or reset. The read doesn't promise that it would work.
 - [pinned] It's a picture, not a promise. All rows of one answer come from one state of the
   router. The caller still handles the refusal of the real select. The read changes
   nothing: it takes no place in a limit, counts no use, holds no account, asks no
@@ -3057,19 +3065,26 @@ learns beforehand why a model can't be used.
   the caller learns the reason. A model that the router doesn't know isn't listed.
 - [pinned] Models that can be pinned come first. Within both halves the order is the
   router's (the better one for this consumer first, and then by `(provider, model)`), and
-  it is the same on every page. No pair comes twice, also not on another page.
+  it holds over all pages of one read: following `next_cursor` to the end gives every
+  pair once. If what can be pinned changed in between, for example because an account
+  reached its limit, the router refuses the cursor as below instead of repeating or
+  leaving out a pair.
 - [pinned] `variants` and `service_tiers` hold what a pin of this model may name for this
   consumer, bytewise sorted and unique. A tier is listed only when every listed variant
-  can take it. `default_variant` is in `variants` and has §11.5's meaning. Select refuses
-  a pin with another effort or tier, although the model itself is `pinnable`. A blocked
-  model may have empty lists.
+  can take it. `default_variant` is in `variants` and has §11.5's meaning. Another effort
+  is refused by select although the model itself is `pinnable`; another tier is treated
+  as §5.5 says, so one that only some efforts can take isn't listed here and may still
+  work. A blocked model may have empty lists.
+- [pinned] A catalog-paired model ID (§5.5) that the router serves as its base model
+  with a service tier isn't a row of its own: the base model's row lists that tier
+  in `service_tiers`.
 - [pinned] `billing` has §11.5's closed set and absence rule. A model that can be pinned
   carries it whenever the router knows it. `display_name` is absent when the router has none.
 - [pinned] `limit` is a whole number from 1 to 100, 25 when absent. `next_cursor` stands
   only when more models follow. It is opaque, and belongs to its catalog version,
-  consumer, query and project: used with another one it is refused as
-  `invalid_request {field: "cursor"}`, and the caller starts again without it. `limit` may
-  change between pages.
+  consumer, query and project. A change to any of them or to what can be pinned is
+  refused as `invalid_request {field: "cursor"}`, and the caller starts again without
+  it. `limit` may change between pages.
 - [pinned] `check_pinnable_models(request, answer)` checks the echo of `consumer`, the
   number of rows, the halves, uniqueness, the sorted lists, the default variant, that
   `cause` stands exactly beside `pinnable: false`, and that a request without words gets no

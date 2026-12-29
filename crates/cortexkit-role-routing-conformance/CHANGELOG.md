@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.38
+
+- Follow `cortexkit-role-routing` 0.10.32. Check the optional `pinnable_models`
+  read for request refusals, matching, pagination, agreement with select, and
+  observable side effects. Existing subject hooks suffice.
+
 ## 0.12.37
 
 - Follows `cortexkit-role-routing` 0.10.31. The checks are unchanged.

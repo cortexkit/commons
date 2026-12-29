@@ -23,6 +23,8 @@ mod model_retired_contract;
 mod observe_success_contract;
 #[path = "suite/pin_origin.rs"]
 mod pin_origin_contract;
+#[path = "suite/pinnable_models.rs"]
+mod pinnable_models_contract;
 #[path = "suite/pool_block.rs"]
 mod pool_block_contract;
 #[path = "suite/spending_limits.rs"]
