@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.109
+
+- **For runners and callers:** `outcome_unknown` is a terminal refusal of a send whose receipt left with an exchanged store (§9.8, `errors::SEND_OUTCOME_UNKNOWN`). A caller uses a `send_id` once among all chats of one Fonso.
+- **For runners whose store can be restored:** the list of accepted sends knows a chat by its Fonso's id. An unreadable store no longer stops the exchange; the list says that it's incomplete.
+
 ## 0.10.108
 
 - **For runners and callers:** use `decision_accounts_only` to ensure a run under the caller's decision never pays with an account that routing did not grant for that run; require it before starting restricted work.

@@ -148,6 +148,17 @@ fn spending_limit_rules_other_key_parses_and_remains_part_of_the_question() {
             "other_key",
         );
     }
+    // The media group reads the member, too; its router judges by the decision.
+    account::parse_account_for_request_serving(raw, &[caps::MEDIA_OTHER_KEY]).unwrap();
+    assert_eq!(
+        describe::check_describe(
+            &RoleDescribe::new(vec![], false).with_capability(caps::MEDIA_OTHER_KEY)
+        ),
+        Err(DescribeProblem::MissingCapabilityDependency {
+            group: caps::MEDIA_OTHER_KEY,
+            requires: caps::SELECT_MEDIA
+        })
+    );
     let describe = RoleDescribe::new(vec![], false).with_capability(caps::ACCOUNT_FOR_OTHER_KEY);
     assert_eq!(
         describe::check_describe(&describe),

@@ -239,6 +239,8 @@ pub mod capabilities {
     pub const ACCOUNT_FOR_CARD: &str = "account_for_card";
     /// `route.account_for` searches for a replacement key for the current step.
     pub const ACCOUNT_FOR_OTHER_KEY: &str = "account_for_other_key";
+    /// `route.account_for` reads `other_key` for a media job that hasn't started (§9.1.5).
+    pub const MEDIA_OTHER_KEY: &str = "media_other_key";
     /// Selection, panels and account admission read `cost`.
     pub const COST_NOTHING_EXTRA: &str = "cost_nothing_extra";
     /// Taking back an account question whose run never started.
@@ -357,6 +359,7 @@ pub mod capabilities {
         ACCOUNT_FORK_OF,
         ACCOUNT_FOR_CARD,
         ACCOUNT_FOR_OTHER_KEY,
+        MEDIA_OTHER_KEY,
         COST_NOTHING_EXTRA,
         ACCOUNT_RELEASE,
         SERVICE_TIER,

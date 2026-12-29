@@ -7206,10 +7206,16 @@ re-send their bodies.
 - [pinned] After its store was exchanged for another copy (a restore or its
   undo, `cortexkit-restore`, section 3), a runner may hold no record of a send
   that it had accepted. It keeps those sends in a list beside
-  the store: per send one digest over the stable chat, the attested sender and
-  the `send_id`, for at least 30 days after the last exchange. The list is taken
-  from the store that leaves before it's exchanged; if that store can't be read, there
-  is no exchange. Accepting a send
+  the store: per send one digest over the chat, the attested sender and
+  the `send_id`, for at least 30 days after the last exchange. The chat is the
+  `agent_id` that the session has frozen (§9) or, for a session without one, its
+  `session_ref`, because a move or another harness gives a Fonso's chat a new
+  `session_ref`. So a caller uses a `send_id` only once among all chats of one
+  Fonso. The list is taken
+  from the store that leaves before it's exchanged. If that store can't be read, the
+  exchange goes on where `cortexkit-restore` allows it, and the list notes that it's
+  incomplete; a send that neither a receipt nor the list knows is then a new one, as
+  ever. Accepting a send
   writes nothing for this. A re-send or `session.send_status` is
   answered from the store's own receipt first. When only the list has the send,
   both are refused with the terminal `outcome_unknown` (§12.1), on a `guaranteed`
@@ -11552,6 +11558,7 @@ treats it as a terminal refusal of that one request.
 | `too_large` | the complete encoded `session.plan_view` reply exceeds the 4,194,304-byte transport frame limit, including its 21-byte header (§4.9) | — | no: never truncate the plan |
 | `template_part_gone` | a template send whose `part_tag` slot names a part the request that would carry it does not show (§9.7); a queued send meeting it later ends in the send state of the same name instead | `{slot}` (`errors::TemplatePartGoneDetail`) | no |
 | `unknown_send` | `session.send_status` names a `send_id` the session has no record of for the caller (§9.8) | — | no |
+| `outcome_unknown` | the send was accepted once, and the store with its receipt was exchanged since (a restore or its undo): nobody can say what became of it, and it is never delivered again (§9.8). In a tool's result the same word is a reason, not this refusal | — | no |
 | `replaced_send_unproven` | the runner cannot prove the earlier send named by `selected_turn` was never delivered in the same session and sender's space, or that send names itself (§9.39) | `{send_id}` (the earlier send's ID as supplied) | no |
 | `selection_changed` | `selected_turn` does not match the model chosen for the session (§9.39) | — | no |
 | `unknown_session` | an upload into a session that does not exist (§9.12), or a `notice: true` send to a name with no session (§9.7.3) | — | no |

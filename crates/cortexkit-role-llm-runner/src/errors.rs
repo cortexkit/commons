@@ -416,6 +416,12 @@ impl TemplatePartGoneDetail {
 /// request is `invalid_params` instead.
 pub const UNKNOWN_SEND: &str = "unknown_send";
 
+/// The runner accepted this send once, and the store that held its receipt was
+/// exchanged since, by a restore or its undo. Nobody can say what became of the
+/// send. Terminal: it is never delivered again under the same `send_id`.
+/// `tool_result_reasons::OUTCOME_UNKNOWN` is the same word in a tool's result.
+pub const SEND_OUTCOME_UNKNOWN: &str = "outcome_unknown";
+
 /// The session's context is at or over its ceiling, so the runner will not
 /// send the request. It refuses a `session.send` that would start or join a
 /// run, writing nothing; a run already in progress that reaches the ceiling
@@ -973,6 +979,7 @@ pub const CODES: &[&str] = &[
     UNKNOWN_RUN,
     TEMPLATE_PART_GONE,
     UNKNOWN_SEND,
+    SEND_OUTCOME_UNKNOWN,
     CONTEXT_CEILING,
     EXPIRED,
     SEND_ID_REUSE,
@@ -2032,6 +2039,8 @@ mod tag_code_tests {
     fn unknown_send_is_named_and_terminal() {
         assert!(CODES.contains(&UNKNOWN_SEND));
         assert!(!is_retryable(UNKNOWN_SEND));
+        assert!(CODES.contains(&SEND_OUTCOME_UNKNOWN));
+        assert!(!is_retryable(SEND_OUTCOME_UNKNOWN));
     }
 }
 

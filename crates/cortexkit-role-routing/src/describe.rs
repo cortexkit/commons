@@ -256,6 +256,10 @@ pub fn check_describe(describe: &RoleDescribe) -> Result<(), DescribeProblem> {
             crate::capabilities::ACCOUNT_FOR_OTHER_KEY,
             crate::capabilities::ACCOUNT_FOR_CARD,
         ),
+        (
+            crate::capabilities::MEDIA_OTHER_KEY,
+            crate::capabilities::SELECT_MEDIA,
+        ),
     ] {
         if describe.serves(group) && !describe.serves(requires) {
             return Err(DescribeProblem::MissingCapabilityDependency { group, requires });
