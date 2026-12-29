@@ -304,6 +304,54 @@ both use `kind: "embedding"`.
   decodes `card` before any spender sends it. A spender sends it only after
   the owner on its computer runs a build that decodes it.
 
+### Another key at a key's own limit
+
+A person can give each paid key a limit of its own. When one key has reached its limit and another
+one still has room, the work goes on with the other key, and nobody is asked. It stops, or asks,
+only when no key has room. (Added in 0.1.29.)
+
+- **[pinned]** A `refuse` is **the key's own limit** when `limit.scope` is `sign_in`, `limit.id` is the
+  `credential_id` of this very question, and `reason` is absent or `limit_reached`. The id matters: a hold
+  counts toward every key that it ever named, so an extension that names key B can be refused by
+  the limit of key A.
+- **[pinned]** Every other limit is a **wider** one here. It holds for each key alike, so it ends the search for another key,
+  and the key that was asked about doesn't count as full. The owner names only the first limit that a request
+  crosses, a key's own before those of the agent, the project and the computer. So the first key can be
+  refused by its own limit and the next one by a wider limit.
+- **[pinned]** `totals_unsynced`, `wait`, `pending` and an owner that is away say nothing about a key's own limit. The
+  spender keeps to their own rules and to its key, and looks for no other one.
+- **[pinned]** A spender that may use another key for the same work asks with `card: "never"` first. Otherwise the at-limit
+  setting "card" would ask the person although the work can go on. An approval that the person gave for the run lets such a step through
+  as ever, because `card` only turns a new card into a `refuse`. While a card of this work is open, it looks for no other key; it waits
+  for the answer or withdraws the card first.
+- **[pinned]** When a key is refused by its own limit, the spender asks for the next one. When the search ends without a key, it asks
+  once more, without `card`: for the key that a wider limit refused, because its own limit isn't in the way, or, when every key was
+  refused by its own limit, for the one that it would have used first. A run that is already going asks for its present key in both
+  cases (`llm-runner/v1` §9.41). That answer counts: `allow`, `refuse`, or `pending`
+  with one card. The card names the `limit` of the answer and may name further ones that the request crosses; an owner that names only one can
+  ask about the next one afterwards. A spender that wants no card at all leaves this question
+  out. For it the refusal stands that ended the search: the wider limit's, or the first key's when every key was full.
+- **[pinned]** Which keys are "for the same work" is up to the spender's own contract. A key that a person or a caller
+  has pinned is never left. For a model it is another key of the same provider for the same model and service
+  tier (`routing/v1` §9.1.5). For a search, a key usually belongs to another search service, and the next service of the
+  person's order counts, unless the request names one.
+- **[pinned]** `card: "never"` isn't accepted for media ("No card"). A media provider with a second key goes to it only
+  after a `refuse`; on `pending` and `ask` the card stands.
+- **[pinned]** After a `refuse` the same `request_id` may name another `credential_id` ("Whose terms count on a repeat"). After an `allow` or a
+  `pending` it stands for that key: asked with another one it can answer `allow` with the earlier key's hold. So before each
+  question the spender stores which key it asks about and whether a card was allowed, and after a lost answer
+  or a restart it repeats exactly that question before it asks anything else. Asking for several placements under one `request_id` is
+  allowed only with `strict_placement: true`, at an owner that lists `budget-strict-placement/v1`. Without that a spender gives each key a
+  `request_id` of its own, or doesn't look for another one. An extension of a hold carries another `request_id` for each key.
+- **[pinned]** A `refuse` to a question with `card: "never"` doesn't say whether a card is open. Only what the spender stored says that.
+- **[pinned]** What the first key's hold still reserves counts toward the wider limits until its release has taken effect, up to two
+  minutes. A search can therefore end at a wider limit although the work would just have fitted, never the other way round.
+- **[pinned]** `keys_exhausted: true` beside `limit` in the `detail` of `spend_limit_reached` says that every key that the
+  request could have used was refused by its own limit. Only a module that knows the answers for all of them says it, or one that passes such
+  a statement on. Nobody says it after a wider limit, or after an answer that didn't come, couldn't be read or was `wait`. Its
+  absence means "not known", never "there is another key". It is sent only on a route that named `spend-keys-exhausted/v1` in its
+  `consumer_capabilities`, because some published readers drop a detail with a member that they don't know.
+
 ### No estimate
 
 **[pinned]** A spender leaves `est_cost_nanos` out when it can't know the
@@ -872,7 +920,7 @@ its next time.
 with the code `spend_limit_reached` and this `detail`:
 
 ```
-{ limit: SpendLimit, card_id?: string }
+{ limit: SpendLimit, card_id?: string, keys_exhausted?: true }  // keys_exhausted: see "Another key at a key's own limit"
 ```
 
 **[pinned]** A spender relays the owner's `limit` unchanged, including any

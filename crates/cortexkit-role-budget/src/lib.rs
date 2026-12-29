@@ -59,6 +59,8 @@ pub const SPENDING_UNSETTLED_CONSUMER: &str = "spending-unsettled/v1";
 /// readers drops a [`SpendLimit`] because of a member that it doesn't know. The owner
 /// sends `held_nanos` and later optional members only to such a spender.
 pub const OPEN_SPEND_LIMIT_CONSUMER: &str = "open-spend-limit/v1";
+/// Named in `consumer_capabilities` by readers of [`SpendLimitReached::keys_exhausted`].
+pub const SPEND_KEYS_EXHAUSTED_CONSUMER: &str = "spend-keys-exhausted/v1";
 pub const VERDICT: &str = "budget.verdict";
 pub const RELEASE: &str = "budget.release";
 pub const WITHDRAW: &str = "budget.withdraw";
@@ -348,6 +350,15 @@ pub enum Verdict {
 }
 
 impl Verdict {
+    /// Whether this refusal is the limit of the credential in the question.
+    /// A hold can still count toward another credential that it named earlier.
+    pub fn is_own_key_limit(&self, credential_id: &str) -> bool {
+        matches!(self, Self::Refuse { limit }
+            if limit.scope == Scope::SignIn
+                && limit.id.as_deref() == Some(credential_id)
+                && *limit.effective_reason() == RefuseReason::LimitReached)
+    }
+
     /// Permission without a recorded hold does not prove there is no limit.
     pub fn allow() -> Self {
         Self::Allow {
@@ -438,6 +449,13 @@ pub struct SpendLimitReached {
     /// Present while the person's card is open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub card_id: Option<String>,
+    /// Every eligible key was refused by its own limit. `false` means unknown.
+    #[serde(
+        default,
+        deserialize_with = "read_true",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub keys_exhausted: bool,
     /// Why, in the shared form of `cortexkit-causes`. Kept as sent, so that a
     /// program that stores this detail gives back what it got, and a list that
     /// nobody can read never costs the limit.
@@ -450,6 +468,7 @@ impl SpendLimitReached {
         Self {
             limit,
             card_id: None,
+            keys_exhausted: false,
             causes: None,
         }
     }
@@ -463,6 +482,17 @@ impl SpendLimitReached {
         self.card_id = Some(card_id.into());
         self
     }
+
+    /// Mark known exhaustion. Send it only to readers that named
+    /// [`SPEND_KEYS_EXHAUSTED_CONSUMER`].
+    pub fn with_keys_exhausted(mut self) -> Self {
+        self.keys_exhausted = true;
+        self
+    }
+}
+
+fn read_true<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)? == serde_json::Value::Bool(true))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]

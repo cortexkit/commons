@@ -164,12 +164,24 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
   if `taken-back/` is already there, that part of this undo is done. `ck` says before the person's yes that what was done here since is taken back,
   too, and that it's kept for 30 days. So no program refuses an undo because of newer data, and there's no flag for it. A program needs nothing
   from the new files, which the module may have converted. It opens them only to carry over what must never be lost, such as usage records.
+- **What was sent once isn't sent again after a swap.** A place and an undo both exchange a store for one that is older in part, and the
+  modules around it may still repeat a request that the other store had accepted. So whoever makes the exchange, the stopped program or the
+  module at its next registered start, first reads the store that leaves and writes what is needed to know its keyed requests again (a runner's
+  `send_id`, for example), never their content, into a list beside the store that no swap exchanges. The list is on disk before the first file moves and stays at
+  least 30 days after the last swap. If the store that leaves can't be read, nothing is exchanged. Ordinary work writes nothing for this. After a
+  swap the module answers a repeated request from the store's own receipt if there is one. If only the list knows it, the outcome is unknown: it says
+  so for good, and neither does it again nor asks for another try.
 - **[pinned] Every try to place starts with an empty undo folder.** A `place` that was cut off is undone and then called again with the same undo folder. In
   between, `ck` empties it: it holds half-restored data that no module ever ran with. So a `taken-back/` that a program finds is always from the undo that it is finishing.
   After an answer of `undone`, `ck` never calls `--undo` again unless another `place` came in between.
 - **A program may finish at its module's first start,** for example because a stopped program gets no keys: it places the data where no old version
   of it would start anything, and leaves `restored.json` in its data folder. Then the same rule holds as for `copy` (section 2): the module
   deletes the file when it has taken the data over, or refuses with `restored-refused.json`, and until then opens nothing of it.
+- **An undo may finish at the next start in the same way.** `--undo` then checks the open step (section 4), moves the old files out of the undo folder into a
+  place of the module's own, writes a receipt that names the run and both stores, and answers `undone` with `pending_start` (section 4). What the module has now stays where it is until that start makes the exchange; before it, the module admits no work. The start goes by the receipt and doesn't ask for the run again, which may be
+  over. Called again before that, `--undo` changes nothing and answers `undone`. As long as the exchange is open, `--here` refuses, so no other restore begins, and the
+  module says in its health what it waits for. Such a module keeps what leaves out of use in its own folder, outside its backups, and deletes it 30 days after the
+  exchange itself, by its own receipt; a missing path is never a reason to delete anything.
 - After a restore nothing runs, sends, asks or rings by itself. What was under way is marked as "may have been done".
 
 **[pinned]** Exit codes: 0 when it answered `placed`, `would_place`, `nothing` or `undone`; 1 when it answered `refused`; 2 for a wrong
@@ -194,6 +206,8 @@ call, with the reason on standard error and no answer. Everything else counts as
   most every ten seconds. `ck` ends a program that says nothing for five minutes. `total` may be missing. Waiting for another module is no
   progress, here and in `restored-progress.json`: after five minutes the run stops with that reason, and the person can go on later.
 - `result` is `would_place` (only with `--check`), `placed`, `undone` (only with `--undo`), `nothing` or `refused`.
+  `undone` can carry `"pending_start": true`: the module makes the exchange at its next start (section 3), and `sentence` says so. A reader that
+  doesn't know the member treats the undo as done, which is right for its order of steps, because the module admits no work before that.
 - `code` is 1 to 64 characters of `a-z`, `0-9` and `_`, the first a letter; its meaning never changes, and apps word it. For the
   four good results it's the result's own name. Shared codes for `refused`: `update_required` (the backup is from a newer
   version), `other_module`, `folder_unreadable` (the folder breaks a rule of section 2), `in_use` (the module still runs), `no_room`,

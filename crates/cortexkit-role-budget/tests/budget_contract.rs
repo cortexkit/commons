@@ -387,6 +387,7 @@ const REFUSALS: &[&str] = &[
     UNAVAILABLE_REFUSAL,
     APPROVAL_PENDING_REFUSAL,
     MALFORMED_EST_COVERS,
+    "refusal-spend-limit-reached-keys-exhausted.json",
 ];
 const MALFORMED_EST_COVERS: &str = "refusal-malformed-est-covers.json";
 
@@ -1099,6 +1100,65 @@ fn budget_sample_checksums_cover_every_file() {
         );
     }
     assert_eq!(paths, expected);
+}
+
+#[test]
+fn budget_exhaustion_and_own_key_limit() {
+    let name = "refusal-spend-limit-reached-keys-exhausted.json";
+    let refusal: ErrorBody<SpendLimitReached> = round_trip(name);
+    let detail = refusal.detail.unwrap();
+    assert!(detail.keys_exhausted);
+    let key = "example-key-a";
+    assert_eq!(
+        detail,
+        SpendLimitReached::new(detail.limit.clone()).with_keys_exhausted()
+    );
+    assert_eq!(
+        cortexkit_role_budget::SPEND_KEYS_EXHAUSTED_CONSUMER,
+        "spend-keys-exhausted/v1"
+    );
+    for bad in [
+        json!(false),
+        json!(null),
+        json!(1),
+        json!("true"),
+        json!({}),
+        json!([]),
+    ] {
+        let body: Value = serde_json::from_slice(&sample(name)).unwrap();
+        let mut wire = body["detail"].clone();
+        wire["keys_exhausted"] = bad;
+        let decoded: SpendLimitReached = serde_json::from_value(wire).unwrap();
+        assert_eq!(decoded.limit, detail.limit);
+        assert!(!decoded.keys_exhausted);
+        assert!(serde_json::to_value(decoded)
+            .unwrap()
+            .get("keys_exhausted")
+            .is_none());
+    }
+    let limit = detail.limit;
+    let refusal = |limit| Verdict::Refuse { limit };
+    assert!(refusal(limit.clone()).is_own_key_limit(key));
+    assert!(refusal(limit.clone().with_reason(RefuseReason::LimitReached)).is_own_key_limit(key));
+    assert!(!refusal(limit.clone()).is_own_key_limit("example-key-b"));
+    assert!(
+        !refusal(limit.clone().with_reason(RefuseReason::TotalsUnsynced)).is_own_key_limit(key)
+    );
+    assert!(!refusal(
+        limit
+            .clone()
+            .with_reason(RefuseReason::Other("future".into()))
+    )
+    .is_own_key_limit(key));
+    assert!(!Verdict::Pending {
+        limit: limit.clone(),
+        card_id: "card-1".into()
+    }
+    .is_own_key_limit(key));
+    assert!(!Verdict::wait(1000).is_own_key_limit(key));
+    let mut wider = limit;
+    wider.scope = Scope::Project;
+    assert!(!refusal(wider).is_own_key_limit(key));
 }
 
 fn request(id: Value, nanos: Value) -> Value {

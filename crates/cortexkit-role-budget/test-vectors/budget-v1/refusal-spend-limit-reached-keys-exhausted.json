@@ -1,0 +1,1 @@
+{"code":"spend_limit_reached","message":"Every eligible key reached its own limit.","detail":{"limit":{"scope":"sign_in","id":"example-key-a","period":"day","limit_nanos":100,"spent_nanos":100,"resets_at_ms":1900000300000},"keys_exhausted":true}}

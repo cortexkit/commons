@@ -402,6 +402,8 @@ pub enum WaitsFor {
     Computer { id: String, name: Option<String> },
 }
 
+const PENDING_START: &str = "pending_start";
+
 impl Answer {
     /// An answer for one of the four good results, whose code is the result's name.
     /// Use [`Answer::refused`] for `Refused`.
@@ -421,6 +423,19 @@ impl Answer {
             sentence: sentence.into(),
             ..Self::default()
         }
+    }
+
+    /// Says that the module finishes this at its next start: an undo that a
+    /// stopped program could only prepare.
+    pub fn with_pending_start(mut self) -> Self {
+        self.extra.insert(PENDING_START.into(), Value::Bool(true));
+        self
+    }
+
+    /// Whether the module finishes this at its next start. Nothing about the
+    /// order of a restore's steps depends on it.
+    pub fn pending_start(&self) -> bool {
+        self.extra.get(PENDING_START) == Some(&Value::Bool(true))
     }
 
     /// The refusal for too little space. Both sizes stand in `values`, so that an
