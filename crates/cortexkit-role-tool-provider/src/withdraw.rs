@@ -42,6 +42,16 @@ use crate::{
 /// The `field` an `invalid_request` names when the target key is malformed.
 pub const TARGET_CALL_KEY_FIELD: &str = "arguments.call_key";
 
+/// The `field` an older, stricter provider names when it refuses the reason.
+pub const REASON_FIELD: &str = "arguments.reason";
+
+/// Whether a provider refused a withdrawal only for its `reason`. Nothing is
+/// withdrawn then, so the caller sends it once more without the reason.
+#[must_use]
+pub fn refuses_the_reason(error: &ErrorBody) -> bool {
+    errors::invalid_request_field(error) == Some(REASON_FIELD)
+}
+
 /// Answer names.
 pub mod answers {
     pub const WITHDRAWN: &str = "withdrawn";
@@ -591,6 +601,14 @@ mod tests {
             .unwrap(),
             json!({"call_key": "call-1", "reason": "person_stopped"})
         );
+        assert!(refuses_the_reason(&errors::invalid_request(
+            REASON_FIELD,
+            "unknown field"
+        )));
+        assert!(!refuses_the_reason(&errors::invalid_request(
+            TARGET_CALL_KEY_FIELD,
+            "malformed"
+        )));
     }
 
     #[test]
