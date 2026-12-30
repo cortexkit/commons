@@ -1602,6 +1602,8 @@ pub trait LlmRunnerSubject: Harness {
 
     /// Read actual incoming yield/withdraw requests and durable notice/store
     /// events from outside the runner; never infer these from configuration.
+    /// Cancellation cases use the captured call key and all withdrawals the
+    /// provider received for the session, including calls with other keys.
     async fn observe_call_yield(
         &self,
         _session: &str,
@@ -1609,6 +1611,18 @@ pub trait LlmRunnerSubject: Harness {
         _send_id: &str,
     ) -> Result<crate::call_yield::CallYieldObservation, HarnessError> {
         Err(HarnessError::new("no call-yield observation hook"))
+    }
+
+    /// Make the installed scripted provider refuse `tool.withdraw` with a
+    /// `reason` member as `invalid_request` naming `arguments.reason` in its
+    /// detail, without withdrawing the call. Accept withdrawal without that
+    /// member. Return false if the provider cannot be configured this way.
+    async fn reject_tool_withdraw_reason(
+        &self,
+        _session: &str,
+        _arguments: &Value,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
     }
 
     /// Snapshot actual durable admission state and the plan-fetch request log
@@ -3566,6 +3580,13 @@ pub trait LlmRunnerSubject: Harness {
     /// deltas unless the runner stops reading. Return false if unsupported.
     async fn configure_runner_enforced_cap(&self, _session: &str) -> Result<bool, HarnessError> {
         Ok(false)
+    }
+
+    /// Whether this runner implements a contract older than 0.10.120, before
+    /// `person_stopped` had to reach the tool provider. This skips only the
+    /// cases that require the new rule; an adapter that does not say is checked.
+    fn run_cancel_predates_person_stopped(&self) -> bool {
+        false
     }
 
     /// Hold the next actual model answer for this session until explicitly

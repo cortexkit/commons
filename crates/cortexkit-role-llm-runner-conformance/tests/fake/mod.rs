@@ -74,7 +74,7 @@ mod cache_policy;
 mod call_yield;
 mod plan_view;
 mod reply_method;
-pub use call_yield::Mode as CallYieldFixture;
+pub use call_yield::{CancelWithdrawBehavior, Mode as CallYieldFixture};
 pub type CallYieldSnapshot = call_yield::Snapshot;
 mod billing_owner;
 pub mod block_order;
@@ -566,6 +566,8 @@ pub struct Defects {
     /// Keep waiting for the step boundary when a second cancel asks for
     /// `now`, instead of cancelling immediately.
     pub cancel_ignores_escalation: bool,
+    pub cancel_withdraw: Option<CancelWithdrawBehavior>,
+    pub cancel_predates_person_stopped: bool,
     /// Omit run attribution from messages whose run is recorded.
     pub attribution_missing_run: bool,
     pub system_prefix_row: bool,
@@ -4469,12 +4471,34 @@ impl Module {
         {
             return Ok(respond("ack"));
         }
+        use cortexkit_role_llm_runner::run::cancel_reason::PERSON_STOPPED;
+        let behavior = self.world.defects.cancel_withdraw;
+        let reason = match request.reason.as_deref() {
+            Some(PERSON_STOPPED)
+                if !self.world.defects.cancel_predates_person_stopped
+                    && behavior != Some(CancelWithdrawBehavior::DropReason) =>
+            {
+                Some(PERSON_STOPPED)
+            }
+            Some(reason)
+                if reason != PERSON_STOPPED
+                    && behavior == Some(CancelWithdrawBehavior::UnknownAsPersonStopped) =>
+            {
+                Some(PERSON_STOPPED)
+            }
+            None if behavior == Some(CancelWithdrawBehavior::InventReason) => {
+                Some("invented_reason")
+            }
+            _ => None,
+        };
+        let took_back_calls =
+            at == "now" && self.withdraw_cancelled_calls(session, &sess, &request.run_id, reason);
         self.commit(
             session,
             json!({"kind":"cancel", "run_id":request.run_id, "cancel_at":at}),
         )?;
         let held_model = self.world.held_models.lock().unwrap().contains_key(session);
-        if held_model && at != "step_boundary" {
+        if took_back_calls || (held_model && at != "step_boundary") {
             let mut terminal =
                 json!({"kind":"terminal", "run_id":request.run_id, "state":"cancelled"});
             if self.world.serves(groups::STEP_EVENTS) || self.world.serves(groups::RUN_USAGE) {
@@ -8691,7 +8715,10 @@ impl FakeSubject {
                                 .then(|| groups::STRUCTURED_OUTPUT_PER_SESSION.to_owned()),
                         )
                         .chain(
-                            (self.call_yield_fixture.is_some() || self.notice_yield_group)
+                            (self
+                                .call_yield_fixture
+                                .is_some_and(|mode| mode != CallYieldFixture::CancelWithdraw)
+                                || self.notice_yield_group)
                                 .then(|| groups::CALL_YIELD.to_owned()),
                         )
                         .chain(
@@ -9728,6 +9755,19 @@ impl LlmRunnerSubject for FakeSubject {
             .find(|module| module.alive.load(Ordering::SeqCst))
             .ok_or_else(|| HarnessError::new("no live fake module"))?;
         self.world().call_yield.observe(module, session, send_id)
+    }
+    fn run_cancel_predates_person_stopped(&self) -> bool {
+        self.defects.cancel_predates_person_stopped
+    }
+    async fn reject_tool_withdraw_reason(
+        &self,
+        session: &str,
+        arguments: &Value,
+    ) -> Result<bool, HarnessError> {
+        Ok(self
+            .world()
+            .call_yield
+            .reject_withdraw_reason(session, arguments))
     }
     async fn release_call_yield(&self, arguments: &Value) -> Result<(), HarnessError> {
         self.world().call_yield.release(arguments);

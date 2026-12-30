@@ -1,11 +1,27 @@
 use super::*;
 use cortexkit_role_llm_runner_conformance::CallYieldObservation;
+use cortexkit_role_tool_provider::{
+    errors as provider_errors, result::is_person_wait, withdraw::WithdrawArguments,
+};
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Mode {
     OnePollLate,
     NeverStored,
     QueueYields,
+    CancelWithdraw,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum CancelWithdrawBehavior {
+    DropReason,
+    SkipConsent,
+    StopAllWithoutReason,
+    InventReason,
+    UnknownAsPersonStopped,
+    WithdrawBackground,
+    SkipRetry,
+    OmitUnreasonedWithdrawal,
 }
 
 #[derive(Default)]
@@ -14,8 +30,24 @@ struct Pending {
     delivery: String,
     polls: usize,
     requests: Vec<Value>,
+    withdrawals: Vec<Value>,
+    reject_withdraw_reason: bool,
     released: bool,
     notices: Vec<Value>,
+}
+
+impl Pending {
+    fn withdraw(&mut self, args: &WithdrawArguments) -> Result<(), ErrorBody> {
+        self.withdrawals
+            .push(json!({"name": "tool.withdraw", "arguments": args}));
+        if self.reject_withdraw_reason && args.reason.is_some() {
+            return Err(provider_errors::invalid_request(
+                "arguments.reason",
+                "unrecognized withdrawal member",
+            ));
+        }
+        Ok(())
+    }
 }
 
 pub(super) struct State {
@@ -49,6 +81,18 @@ impl State {
                 ..Default::default()
             },
         );
+        true
+    }
+
+    pub(super) fn reject_withdraw_reason(&self, session: &str, arguments: &Value) -> bool {
+        let mut pending = self.pending.lock().unwrap();
+        let Some(pending) = pending
+            .get_mut(session)
+            .filter(|pending| &pending.arguments == arguments)
+        else {
+            return false;
+        };
+        pending.reject_withdraw_reason = true;
         true
     }
 
@@ -91,6 +135,7 @@ impl State {
         let CallYieldObservation {
             call_key: observed_key,
             yield_requests,
+            withdraw_requests,
             steer_stored_sequence,
             first_yield_answer_sequence,
             notices,
@@ -99,6 +144,7 @@ impl State {
         notices.clone_from(&pending.notices);
         *observed_key = call_key;
         *yield_requests = pending.requests.clone();
+        withdraw_requests.clone_from(&pending.withdrawals);
         *steer_stored_sequence = (sess.sends.contains_key(send_id)
             || sess.ordered.values().any(|send| send.send_id == send_id))
         .then_some(1);
@@ -129,6 +175,61 @@ impl State {
                 pending.released = true;
             }
         }
+    }
+}
+
+impl Module {
+    pub(super) fn withdraw_cancelled_calls(
+        &self,
+        session: &str,
+        sess: &Sess,
+        run_id: &str,
+        reason: Option<&str>,
+    ) -> bool {
+        let provider = &self.world.call_yield;
+        if provider.mode != Some(Mode::CancelWithdraw) {
+            return false;
+        }
+        let held = self.held_status(session, run_id);
+        let mut pending = provider.pending.lock().unwrap();
+        let Some(pending) = pending.get_mut(session) else {
+            return false;
+        };
+        let behavior = self.world.defects.cancel_withdraw;
+        for (key, call) in &sess.calls {
+            if call.run_id != run_id || !call.intent || call.result {
+                continue;
+            }
+            if let Some(reply) = held.iter().find(|reply| reply.call_key() == key) {
+                if is_person_wait(reply.reason()) {
+                    if reason.is_none() || behavior == Some(CancelWithdrawBehavior::SkipConsent) {
+                        continue;
+                    }
+                } else if behavior != Some(CancelWithdrawBehavior::WithdrawBackground) {
+                    continue;
+                }
+            }
+            if reason.is_none()
+                && behavior == Some(CancelWithdrawBehavior::OmitUnreasonedWithdrawal)
+            {
+                continue;
+            }
+            let mut args = WithdrawArguments::new(key);
+            if let Some(reason) = reason {
+                args = args.with_reason(reason);
+            }
+            if let Err(error) = pending.withdraw(&args) {
+                if provider_errors::invalid_request_field(&error) == Some("arguments.reason")
+                    && behavior != Some(CancelWithdrawBehavior::SkipRetry)
+                {
+                    args.reason = None;
+                    pending
+                        .withdraw(&args)
+                        .expect("the provider accepts the reasonless retry");
+                }
+            }
+        }
+        true
     }
 }
 

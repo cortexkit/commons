@@ -686,6 +686,9 @@ where
                 crate::send_receipt::steer_list_waits_for_step(case).await
             }
         }),
+        name if name.starts_with("run_cancel_withdraw_") => {
+            Box::pin(async move { crate::cancel_withdraw::run(case, name).await })
+        }
         name if name.starts_with("run_cancel_") => {
             Box::pin(async move { crate::cancel::run(case, name).await })
         }

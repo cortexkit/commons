@@ -1809,6 +1809,24 @@ fn assert_passed(report: &FakeReport, case: &str) {
             return;
         }
     }
+    if let Some(CaseOutcome::Inapplicable { reason }) = report.outcome(case) {
+        if case.starts_with("run_cancel_withdraw_") {
+            let missing_group = match case {
+                "run_cancel_withdraw_consent_person_stopped"
+                | "run_cancel_withdraw_leaves_background_call" => Some("held_calls"),
+                "run_cancel_withdraw_stop_all_person_stopped" => Some("stop_all"),
+                _ => None,
+            };
+            assert!(
+                reason == "adapter supplies no scripted provider that records tool.withdraw"
+                    || (case == "run_cancel_withdraw_retries_without_reason_on_old_provider"
+                        && reason == "adapter supplies no scripted provider that refuses arguments.reason")
+                    || missing_group.is_some_and(|group| reason == &format!("the runner does not declare {group}")),
+                "{case}: {reason}"
+            );
+            return;
+        }
+    }
     if case.starts_with("spending_key_")
         && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
             if reason.starts_with("adapter cannot drive and observe "))
