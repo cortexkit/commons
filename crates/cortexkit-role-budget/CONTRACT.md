@@ -439,7 +439,7 @@ the owner compares first, before it changes anything:
 - **[pinned]** If the owner knows this `request_id` with an open hold, an open or
   approved card, or a call that was matched to it, the earlier request must cover the
   new one: the same spender, `kind`, `credential_id`, `agent_id`, `project_id` and
-  `est_covers`, both with an estimate or both without, and neither amount higher than
+  `est_covers` and `run`, both with an estimate or both without, and neither amount higher than
   before. An absent `max_cost_nanos` counts as the estimate; for every other member absent
   and present are different. An approval covers what its card said. What the owner's record
   of the earlier request doesn't say, for example the `kind` of an old hold, counts as
@@ -524,9 +524,12 @@ card for the router's placement and another one at the run's second step.
 - **[pinned]** The owner may then offer the approval for a run on this card, as at a step. It counts for that runner and that
   `run_id`, exactly as if the run's own step had been approved, and ends in the same ways. The run's steps are asked as
   always; nothing in them says where the approval came from.
-- **[pinned]** A hold that is released or expires before a step of the run has extended it takes this approval with it, whoever
-  releases it. Nobody else would say that such a run has ended.
-- **[pinned]** `run` is part of the question. A repeat that names another run, or leaves it out, keeps the terms of the first one.
+- **[pinned]** A hold that is **released** before the run has used it takes this approval with it, whoever releases it, because
+  nobody else would say that such a run has ended. Used means that a step extended the hold or that a call of the run was
+  matched to it. A hold that merely expires doesn't end the approval: the first step doesn't ask, and it may still be running
+  or be billed later.
+- **[pinned]** `run` is part of the question. An ordinary repeat that names another run, or leaves it out, keeps the terms of the
+  first one; a strict one gets `placement_mismatch`.
 - **[pinned]** Readers first: a router sends it only while the owner lists `budget-run-approval-placement/v1`, and only when the runner
   named its run (`routing/v1` §9.1.6).
 

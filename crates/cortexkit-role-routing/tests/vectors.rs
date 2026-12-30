@@ -62,6 +62,7 @@ const FILES: &[&str] = &[
     "reply-envelope.json",
     "role-describe.json",
     "route-account-continue.json",
+    "route-account-first-step.json",
     "route-account-for-optional.json",
     "route-account-for.json",
     "route-account-observe-optional.json",
@@ -638,6 +639,53 @@ fn route_account_for() {
         let second = parse_account_for_request(&case["second"]).unwrap();
         assert_eq!(first.same_body(&second), case["same"], "{}", name(case));
     }
+}
+
+#[test]
+fn route_account_first_step_vectors_name_every_refused_member() {
+    let file = "route-account-first-step.json";
+    check_op::<AccountForRequest, AccountForAnswer>(file, |params| {
+        cortexkit_role_routing::account::parse_account_for_request_serving(
+            params,
+            &[
+                capabilities::ACCOUNT_FIRST_STEP,
+                capabilities::ACCOUNT_FOR_CARD,
+                capabilities::ACCOUNT_FOR_OTHER_KEY,
+            ],
+        )
+    });
+    for case in cases(&load(file), "refused_without_group") {
+        let refusal = parse_account_for_request(&case["params"]).expect_err(name(case));
+        assert_eq!(refusal.code.as_str(), case["refusal"]["code"]);
+        assert_eq!(Value::Object(refusal.detail), case["refusal"]["detail"]);
+    }
+}
+
+#[test]
+fn route_account_first_step_repeat_compares_all_three_members_not_input_bytes() {
+    let first = AccountForRequest::new("p", "m", "c", "a")
+        .with_request_input_tokens(100)
+        .with_expected_cache_read_tokens(0)
+        .with_run_id("é".repeat(512));
+    assert!(!first.same_body(&first.clone().with_request_input_tokens(101)));
+    assert!(!first.same_body(&first.clone().with_expected_cache_read_tokens(1)));
+    assert!(!first.same_body(&first.clone().with_run_id("other-run")));
+    let mut unknown_cache = first.clone();
+    unknown_cache.expected_cache_read_tokens = None;
+    assert!(!first.same_body(&unknown_cache));
+    assert!(first.same_body(&first.clone().with_initial_input_bytes(1_000)));
+
+    let mut params = serde_json::to_value(&first).unwrap();
+    params["initial_input_bytes"] = json!(1_000);
+    let parse = |params: &Value| {
+        cortexkit_role_routing::account::parse_account_for_request_serving(
+            params,
+            &[capabilities::ACCOUNT_FIRST_STEP],
+        )
+    };
+    assert_eq!(parse(&params).unwrap(), first);
+    params["run_id"] = json!("é".repeat(513));
+    assert_eq!(parse(&params).unwrap_err().detail["field"], "run_id");
 }
 
 #[test]

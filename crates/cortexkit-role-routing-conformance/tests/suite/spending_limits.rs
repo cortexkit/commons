@@ -27,6 +27,77 @@ const COST_CASES: &[&str] = &[
 ];
 
 #[tokio::test]
+async fn account_first_step_cases_pass_and_reject_defects_by_name() {
+    let subject = FakeSubject::new(Defects {
+        extension: Some("account_first_step_faithful"),
+        ..Defects::default()
+    });
+    let report = run_suite(&subject).await;
+    for spec in cortexkit_role_routing_conformance::CHECKS
+        .iter()
+        .filter(|spec| {
+            spec.name.starts_with("account_first_step_")
+                && spec.name != "account_first_step_undeclared"
+        })
+    {
+        assert_eq!(
+            report.outcome(spec.name),
+            Some(&CheckOutcome::Passed),
+            "{}",
+            report.render()
+        );
+    }
+    let legacy = run_suite(&FakeSubject::new(Defects::default())).await;
+    assert_eq!(
+        legacy.outcome("account_first_step_undeclared"),
+        Some(&CheckOutcome::Passed),
+        "{}",
+        legacy.render()
+    );
+    for (fault, case) in [
+        ("account_first_step_price", "account_first_step_price"),
+        ("account_first_step_price_echo", "account_first_step_price"),
+        ("account_first_step_repeat", "account_first_step_repeat"),
+        (
+            "account_first_step_repeat_accepts_changed_input",
+            "account_first_step_repeat",
+        ),
+        ("account_first_step_run", "account_first_step_run"),
+        (
+            "account_first_step_run_leaks_to_older_owner",
+            "account_first_step_run",
+        ),
+        ("account_first_step_unpriced", "account_first_step_unpriced"),
+        (
+            "account_first_step_undeclared",
+            "account_first_step_undeclared",
+        ),
+    ] {
+        let faulty = FakeSubject::new(Defects {
+            extension: Some(fault),
+            ..Defects::default()
+        });
+        let report = run_suite(&faulty).await;
+        assert_eq!(report.failing(), [case], "{fault}: {}", report.render());
+    }
+}
+
+#[tokio::test]
+async fn account_first_step_whole_run_rejects_a_first_step_amount() {
+    let subject = FakeSubject::new(Defects {
+        extension: Some("account_first_step_whole_run"),
+        ..Defects::default()
+    });
+    let report = run_suite(&subject).await;
+    assert_eq!(
+        report.failing(),
+        ["account_first_step_whole_run"],
+        "{}",
+        report.render()
+    );
+}
+
+#[tokio::test]
 async fn spending_limits_key_search_passes_and_rejects_each_defect_by_name() {
     let subject = FakeSubject::new(Defects {
         extension: Some("key_search_faithful"),

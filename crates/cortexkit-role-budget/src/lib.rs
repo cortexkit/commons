@@ -25,8 +25,8 @@ pub use reply::{
     ReplyDecodeError,
 };
 pub use request::{
-    decode_verdict_ask, validate_verdict_request, CardPolicy, Kind, UnpricedVerdictRequest,
-    ValidationError, VerdictAsk, VerdictRequest,
+    decode_verdict_ask, validate_verdict_request, CardPolicy, Kind, PlacementRun,
+    UnpricedVerdictRequest, ValidationError, VerdictAsk, VerdictRequest,
 };
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -49,6 +49,8 @@ pub const BUDGET_RUN_ESTIMATE_CAPABILITY: &str = "budget-run-estimate/v1";
 pub const BUDGET_STRICT_PLACEMENT_CAPABILITY: &str = "budget-strict-placement/v1";
 /// Listed by owners whose approvals can cover later steps of a run.
 pub const BUDGET_RUN_APPROVAL_CAPABILITY: &str = "budget-run-approval/v1";
+/// Listed together with `budget-run-approval/v1` by owners whose placement approvals can cover a run.
+pub const BUDGET_RUN_APPROVAL_PLACEMENT_CAPABILITY: &str = "budget-run-approval-placement/v1";
 /// Listed by owners that say whether a limit exists for the kind being checked.
 pub const LIMITS_KNOWN_CAPABILITY: &str = "budget-limits-known/v1";
 /// Named in `consumer_capabilities` by spenders that read the `limits` word.
