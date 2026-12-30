@@ -130,6 +130,12 @@ pub const CAPABILITY_INFO: &[CapabilityInfo] = &[
         Activity,
     ),
     entry(
+        "mail.read/v1",
+        "Assigned mail",
+        "Reads the mail that you assigned to this Alfonso.",
+        Activity,
+    ),
+    entry(
         "tool.view/v1",
         "App view",
         "Has a view the apps can draw for its calls.",
