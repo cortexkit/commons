@@ -136,3 +136,30 @@ fn non_utf8_folder_paths_on_unix_are_kept_as_paths() {
         assert_eq!(call.folder(), Some(Path::new(&folder)));
     }
 }
+
+#[test]
+fn since_goes_only_with_here_and_is_a_plain_number() {
+    let parse = |args: &[&str]| Call::parse_with_since(args.iter().copied());
+    let (call, since) = parse(&["--here", "--since", "1798624069503", "--json"]).unwrap();
+    assert_eq!(
+        (call.kind, call.json, since),
+        (CallKind::Here, true, Some(1_798_624_069_503))
+    );
+    let (call, since) = parse(&["--here", "--json"]).unwrap();
+    assert_eq!((call.kind, since), (CallKind::Here, None));
+    for wrong in [
+        &["--here", "--since"][..],
+        &["--here", "--since", "-1"],
+        &["--here", "--since", "+1"],
+        &["--here", "--since", "soon"],
+        &["--here", "--since", "99999999999999999999"],
+        &["--here", "--since", "1", "--since", "1"],
+        &["/f", "--check", "--since", "1"],
+        &["/f", "--since", "1"],
+        &["--undo", "--since", "1"],
+    ] {
+        assert!(parse(wrong).is_err(), "{wrong:?}");
+    }
+    // A module that doesn't list the query goes on refusing it.
+    assert!(Call::parse(["--here", "--since", "1"]).is_err());
+}

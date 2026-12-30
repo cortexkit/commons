@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.18
+
+- **For modules:** the query `restore.here_since` says before the yes what a backup of this computer's own older state would take away because it's newer. `HereSinceRequest` and `Call::parse_with_since` read it. A module that doesn't list it is asked as before.
+
 ## 0.1.17
 
 - **For modules:** a start that refuses restored data can say why: `Restored::refuse_with` writes `values` and `causes` beside the code into `restored-refused.json`. `Restored::refusal` reads them. A reader of an older version goes by the code, as before.
