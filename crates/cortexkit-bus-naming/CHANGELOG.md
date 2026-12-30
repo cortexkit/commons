@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.40
+
+- Two small hub stores for shared memories, which will take the place of `HUB_MEMORY`: the mailbox `HUB_MEMORY_BOX` (8 MiB) and the packed files `HUB_MEMORY_FILE` (128 MiB), with their subjects, limits, reader name and permissions. `federation::hub_memory_box_streams` returns them. They aren't in `hub_streams`, because their presence tells a computer to stop using `HUB_MEMORY`.
+
 ## 0.5.39
 
 - `basal` may hear the live hint of `cerebellum` and `plexus` that the matches of a mail rule have changed (`mail_matches_changed` v1). It gets no other subscription, no stored events and no durable consumer.

@@ -154,6 +154,13 @@ refuses new writes once it reaches 1 GiB. It caps each message at 64 KiB. Leaf
 users have the same read and consumer APIs as for `HUB_IDLOG`, not purge or
 deletion access to stored changes.
 
+`HUB_MEMORY_BOX` and `HUB_MEMORY_FILE` take the place of `HUB_MEMORY` on a hub where the
+message bus made them. Each computer sends its changes to the mailbox on
+`ck.fleet.membox.{box_id}` and reads it with one named consumer. The full set lies in the
+other stream as numbered, encrypted parts, and `ck.fleet.memfile.head` names the newest one.
+Both refuse new messages when they're full. A computer purges changes from the mailbox
+once a stored file contains them.
+
 `HUB_PLEXUS_EVENTS` carries events that Service Connections (`plexus`)
 receives from outside services, on `ck.fleet.plexus.events.{source}.>`, for
 example `ck.fleet.plexus.events.github.{kind}`. Only `plexus` among the hub
