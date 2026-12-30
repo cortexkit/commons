@@ -322,7 +322,7 @@ taking over agents, bringing back secrets) asks the service instead, on channel 
  "step": {"module": "example", "phase": "check", "folder": "/private/…/example", "undo": "/private/…/undo/example",
           "document_sha256": "…", "storage": {…}}}
 {"op": "restore.active"}
-{"op": "restore.active", "run": "rr_5f0c…"}
+{"op": "restore.active", "run": "rr_5f0c…", "half_placed": ["example"]}
 ```
 
 - `state` is `running`, `finished`, `stopped` or `expired`. **Only `running` allows anything, and there is no way around a no:** for an unknown run,
@@ -338,7 +338,7 @@ taking over agents, bringing back secrets) asks the service instead, on channel 
   `storage`, the module goes by its normal default. `ck` doesn't hand the variables of the module's entry in the settings to the program.
 - The module does exactly what the plan names. **It deletes for good only ids that stand in `lost_here` of the plan, under whichever module**;
   with one more it changes nothing and refuses with `plan_changed`.
-- `restore.active` names the run that is under way, or has no `run`. Backup and Restore asks it at its start and makes no backup meanwhile.
+- `restore.active` names the run that is under way, or has no `run`. Backup and Restore asks it before every backup and makes none meanwhile. `half_placed` lists the modules whose data a restore or its undo has begun to replace and not finished. It stands there without a `run` too, after a stopped restore for example, until the module is whole again: back with the restored data, or as before. Backup and Restore leaves such a module's folder unread and keeps its last copy. A module that is only held, with its data untouched, isn't in the list. An older service sends no `half_placed`; `[]` says that every module is whole.
 
 **What a restore would delete, asked before the yes.** A module that may delete something for good **lists the query `restore.here` in the management
 surface of its manifest**. While it runs, `ck` asks it there: `{"method": "restore.here", "params": {}}` on a management route, as an ordinary local
