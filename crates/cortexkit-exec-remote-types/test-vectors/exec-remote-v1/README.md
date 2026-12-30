@@ -64,6 +64,10 @@ resulting corpus contains 54 outcome cases and 17 reply cases:
   cannot assume outbound access without `Some(Network::Outbound)` in the
   acknowledgement, and must not automatically rerun after an unknown outcome
   because a network-enabled job may have had outside effects.
+- `outcomes/crate-local-network-offline`: a caller's request with `network: "offline"`
+  and an `accepted` record without `network`: the job runs without internet access.
+  Callers send it to their own Remote Builds; a build server gets the request without
+  the field.
 - `outcomes/crate-local-unknown-network`: `network: "future_network"` retained as
   `Network::Unknown`, with `network_unsupported` refusal before start. A runner
   must refuse unrecognised network requests rather than downgrade or upgrade them.

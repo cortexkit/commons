@@ -5,7 +5,7 @@
 > Breaking changes will happen between versions, including changes to its settings,
 > stored data and interfaces. Pin an exact version if you depend on it.
 
-Version **0.2.24**: the caller-facing JSON types for `exec-remote/v1`, shared by
+Version **0.2.27**: the caller-facing JSON types for `exec-remote/v1`, shared by
 routing clients and executors. This is a types-only crate: no transport, runtime,
 execution policy, local fallback or `subc-protocol` dependency. Package metadata
 allows publication like other commons primitives; no publication is needed for
@@ -144,11 +144,17 @@ principal isolation, and unchanged expired-replay rules.
 
 ### Network access
 
-Runs stay offline unless the caller requests `RunRequest::with_network(Network::Outbound)`.
+A caller asks for `RunRequest::with_network(Network::Outbound)` or
+`RunRequest::with_network(Network::Offline)`. Without either, the settings of the
+caller's Remote Builds decide, and they can make Linux jobs online by default. A
+build server that gets a request without the field runs the job offline.
 `Network::Outbound` serializes as `"outbound"` and means the job may open outbound
 connections to the internet, for example to install packages. It never grants
 access to the caller's machine or local network; the runner must enforce that
-isolation. This crate only carries the request and acknowledgement.
+isolation. `Network::Offline` serializes as `"offline"`: no internet access for this
+job, whatever the settings say, and never upgraded. The caller's Remote Builds
+settles it and sends the job on without the field; `Accepted.network` stays absent.
+This crate only carries the request and acknowledgement.
 
 The runner reports the access actually granted through `Accepted::with_network`.
 If a caller asked for `Outbound` and `Accepted.network` is not `Some(Outbound)`,
