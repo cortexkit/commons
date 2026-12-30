@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.33
+
+- **For owners and routers:** an approval given at a placement can cover the run. The router passes on the run that the runner named, `run: {runner, run_id}`. Capability `budget-run-approval-placement/v1` (`BUDGET_RUN_APPROVAL_PLACEMENT_CAPABILITY`).
+
 ## 0.1.32
 
 - **For owners and spenders:** a refusal of a question with `card: "never"` may say `would_ask: true`, when the same question without `card` would open a card. A router can then let the runner ask once, with the real price, instead of opening a card of its own first.
