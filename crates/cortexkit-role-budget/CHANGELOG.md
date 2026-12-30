@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.31
+
+- **For media spenders:** while the owner is away, voice messages, live dictation and calls may go on for up to $0.50 for each outage instead of waiting, counted by the spender. Contract only.
+
 ## 0.1.30
 
 - **For owners and spenders:** an owner with a damaged database says ready and refuses every bind and call with `store_damaged` (`STORE_DAMAGED`). For a spender that counts as an absent owner. A new question may then be refused at once, and the refusal carries the owner's cause.
