@@ -1,6 +1,7 @@
 //! `session.stop_all` of the fake, with the ordered log that an adapter keeps outside the
 //! runner: provider requests, the turn's end, the stored reply and later turn starts.
 use super::*;
+use cortexkit_role_llm_runner::run::cancel_reason::PERSON_STOPPED;
 use cortexkit_role_llm_runner::stop_all::{
     check_request, outcomes, ProviderStop, RunnerStop, StopAllReply,
 };
@@ -103,6 +104,11 @@ pub(super) fn handle(
         log.runs_before = sess.runs.len();
     }
     if let Some(run) = active {
+        let reason = (!module.world.defects.cancel_predates_person_stopped
+            && module.world.defects.cancel_withdraw
+                != Some(CancelWithdrawBehavior::StopAllWithoutReason))
+        .then_some(PERSON_STOPPED);
+        module.withdraw_cancelled_calls(session, &sess, &run.run_id, reason);
         module.commit(
             session,
             json!({"kind": "terminal", "run_id": run.run_id, "state": "cancelled"}),

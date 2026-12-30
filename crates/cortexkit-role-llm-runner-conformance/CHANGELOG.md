@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.130
+
+- Check that a person's stop reaches the tool provider when a run is cancelled or the session is stopped, and that absent or unknown reasons are not reported as a person's stop.
+- Check that a provider refusing the reason gets one retry without it.
+
 ## 0.19.129
 
 - Checks runner contract 0.10.120.
