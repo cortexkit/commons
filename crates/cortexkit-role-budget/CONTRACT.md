@@ -42,7 +42,8 @@ accepts a request without an estimate also lists `budget-unpriced/v1`, and
 `budget-unpriced-extend/v1` if it accepts one that extends a hold. An owner that
 serves the strict placement below lists `budget-strict-placement/v1`, one whose
 approvals can cover a run lists `budget-run-approval/v1`, and one that says whether any
-limit exists lists `budget-limits-known/v1`. An owner that lists `budget-limits-known/v1`
+limit exists lists `budget-limits-known/v1`. One whose approval of a placement can cover the run
+lists `budget-run-approval-placement/v1`, only together with `budget-run-approval/v1`. An owner that lists `budget-limits-known/v1`
 lists `budget-strict-placement/v1`, too (from 0.1.26): a spender that waits because of limits may
 ask again after its account or price has changed, and needs a comparison with the earlier question.
 
@@ -86,7 +87,8 @@ VerdictRequest = {
   card?:          "never",  // file no card for this request; see "No card"
   est_covers?:    "run",    // the estimate is for a whole run; see "An estimate for a whole run"
   strict_placement?: true,  // answer only if the earlier request covers this one; see "Strict placement"
-  run_id?:        string    // the run whose step this is; see "An approval for a run"
+  run_id?:        string,   // the run whose step this is; see "An approval for a run"
+  run?:           {runner, run_id}  // only from a router; see "An approval given at the placement"
 }
 ```
 
@@ -481,7 +483,7 @@ named.
   holds, and a hold says nothing about its run.
 - **[pinned]** Only the runner that takes the step names it, for a `kind: "model"` request
   that names the `credential_id` that pays. A router that places a hold for a run leaves it
-  out. The owner refuses it on any other kind as `malformed`, naming `run_id`.
+  out and may send `run` instead ("An approval given at the placement"). The owner refuses it on any other kind as `malformed`, naming `run_id`.
 - **[pinned]** The owner keeps the approval for that spender and that `run_id` on this
   computer. What it covers (one limit, one sign-in, an amount) is its own rule, and the
   card says it. A step that isn't covered is asked as before, with a card of its own. No
@@ -509,6 +511,22 @@ named.
 - **[pinned]** (added in 0.1.19) When the owner can't tell whether an expired or released placement of a
   run was used, because its books and the runner's records don't agree yet, it answers `refuse` while a
   limit covers the request, never a fresh `allow`.
+
+**An approval given at the placement** (added in 0.1.33). At a limit the person would otherwise answer one
+card for the router's placement and another one at the run's second step.
+
+- **[pinned]** `run: {runner, run_id}` on a placement names the run that this hold is for: `runner` is the module id of the
+  runner, as the service attested it to the router, and `run_id` the runner's own id, which it names on every step of the run. Both are
+  required, with the bounds of a module id and of `run_id` above. The router takes the id from the runner and never makes one up.
+- **[pinned]** The owner takes `run` only from the module that serves `routing/v1`, on a `kind: "model"` request that places a
+  hold and names the `credential_id` that pays. It stands never beside `hold_id`, `run_id` or `est_covers`, and may stand beside
+  `strict_placement`. Anything else is refused as `malformed`, naming `run`.
+- **[pinned]** The owner may then offer the approval for a run on this card, as at a step. It counts for that runner and that
+  `run_id`, exactly as if the run's own step had been approved, and ends in the same ways. The run's steps are asked as
+  always; nothing in them says where the approval came from.
+- **[pinned]** `run` is part of the question. A repeat that names another run, or leaves it out, keeps the terms of the first one.
+- **[pinned]** Readers first: a router sends it only while the owner lists `budget-run-approval-placement/v1`, and only when the runner
+  named its run (`routing/v1` §9.1.6).
 
 - **[pinned]** (added in 0.1.19) A runner that resumes a paused run looks its placement up first, with zero and
   `card: "never"`. While an unexpired card of a step of that run targets the expired hold, open or approved

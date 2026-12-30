@@ -416,6 +416,8 @@ Placement no longer reads these, but `route.account_for`, a runner's
   - `account_for_other_key`: `route.account_for` reads `other_key` (§9.1.5). Only together with
     `account_for_card`.
   - `media_other_key`: `route.account_for` reads `other_key` for a media job that hasn't started (§9.1.5).
+  - `account_first_step`: `route.account_for` reads the size of a run's first request and prices the
+    placement as that step (§9.1.6).
   - `select_media_preferred`: `route.select` puts the engines first that a media
     provider lists as `preferred`, and follows `select_media.local_engine` and
     `select_media.local_bias` (§16.4.1). Needs `select_media`. Without the group a
@@ -1572,7 +1574,7 @@ The answer (`account::AccountForAnswer`):
         lease_valid_until_ms, mode},
   reason: {code, decision_id, policy_version, quota_fetched_at_ms?, quota_age_band},
   service_tier_chosen?: string,
-  budget_hold?: {hold_id, expires_at_ms, owner?},
+  budget_hold?: {hold_id, expires_at_ms, owner?, first_step_nanos?},   // first_step_nanos: §9.1.6
   paid_credits?: true,                                 // §9.1.3
   cost?: "nothing_extra",                              // only when the request sent cost (§5.7)
   limits?: {context_tokens?, output_tokens?, source}   // §9.1.2
@@ -2177,6 +2179,40 @@ may be sent on it.
   - Releasing the new admission before its start, or losing it, ends only its own reservation.
   - The group stands alone: a router with `media_other_key` and without `account_for_other_key` reads the member for media decisions, and refuses it for a run by name.
     A media provider that meets a router without the group keeps its first key, and the refusal of that key stands.
+
+### 9.1.6 The first step's price — group `account_first_step`
+
+Added in 0.10.40. Until then a router didn't know how big a run's first request is. It asked the budget owner with a tiny guess, and the runner asked again for the same
+step with the real price. At a limit that asks the person, one message got two cards, and near a limit the placement reserved far too little for a long chat. With this group
+**the router's question is the question for the first step**, and nobody asks twice.
+
+- [pinned] **The runner sends**, with `mode: "admit"` and only to a router that declares the group:
+  - `request_input_tokens` (1 or more): the tokens of the run's first model request, all of it: system text, tools, history and the new message, cached parts
+    included. It is an estimate. In a chat that has an answer already, the best one is what the provider measured for the last request, plus that answer and the new message.
+  - `expected_cache_read_tokens` (optional, needs `request_input_tokens` and is at most that): how many of them the runner expects the provider to read from its cache. Left out
+    when the runner doesn't know it, or when the cache may have expired. Zero says that it expects none.
+  - `run_id` (optional, needs `request_input_tokens`): the runner's own id of this run, exactly the one that it names to the budget owner on every step ("An approval for a run" in
+    `budget/v1`, with the same bounds). The runner sends it only if it names its run on every step and the id is final by now: the same after a restart in between and after a card that stayed open for
+    hours. With it an approval at the placement can cover the run. The router never makes one up, also not from `admission_id`.
+
+  A value outside these rules is `invalid_request`, naming the member. A router without the group refuses each by name. `other_key` and the three members exclude each other,
+  because there the runner extends the new hold by the step itself (§9.1.5): `invalid_request {field: "request_input_tokens"}`.
+- [pinned] The members are part of what makes a repeated `admission_id` the same question. The runner stores them with the question and repeats them as they were, also when
+  it could estimate better by then.
+- [pinned] Beside `request_input_tokens` the router doesn't read `initial_input_bytes`. The size is an estimate, so by itself it never refuses a request and never leaves
+  a sign-in out. A sign-in that a provider has refused for a request of this size stays out as before (`request_too_large`).
+- [pinned] **The router's price** for a placement without `est_covers: "run"` is the whole first step on the sign-in it asks about: the input that isn't expected from the cache at the input
+  rate, the rest at the rate for cache reads (without such a rate at the input rate), and an expected output. The expected output is what this model usually writes in a step on this computer; if nothing is known, the
+  smaller of the model's own maximum and a fixed reserve of the router. It is asked without `max_cost_nanos`. In a search among keys (§9.1.5) each question has its own key's price.
+- [pinned] With `run_id` the router passes the run on in its question, as `run: {runner, run_id}`: `runner` is the module that sent the request, as the service attests it. It does so only while the owner
+  lists `budget-run-approval-placement/v1`, and otherwise leaves the member out. Every question of a search among keys names the run, too, so that they differ only in key, price and `card`.
+- [pinned] **The answer:** `budget_hold.first_step_nanos` is the amount that the router asked the owner about. It stands exactly when the request had `request_input_tokens`, the owner
+  answered with a hold, and the question was for the first step alone: not with `est_covers: "run"`, and not when no price was known. A repeat gives the same number again.
+- [pinned] **A runner that gets `first_step_nanos` doesn't ask the owner about the run's first step.** The hold covers it, also when the runner's own estimate is somewhat higher: the number is
+  an estimate and not a ceiling, and the real usage is counted afterwards. That holds for the step and for its repeats after a failed attempt on the same sign-in, also after a restart. The runner asks as for any other
+  step when the first request goes to another sign-in, model or service tier than the granted one, or when its input is more than twice `request_input_tokens`, for example because messages were added meanwhile.
+  From the second step on nothing changes.
+- [pinned] Without the member the runner asks about its first step as before. So older routers and runners work together as they did, with two questions at worst.
 
 ### 9.2 `route.account_observe`
 

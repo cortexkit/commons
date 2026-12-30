@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.40
+
+- One card for a message at a full spending limit, with the real price (`account_first_step`, §9.1.6). `route.account_for` reads the size of the run's first request, the router prices its placement as that step, and `budget_hold.first_step_nanos` tells the runner that it needn't ask about this step again.
+- With the runner's `run_id` in the same request, the answer to that card can cover the whole run (`cortexkit-role-budget` 0.1.33).
+
 ## 0.10.39
 
 - When every key was refused by its own limit and the runner repeats the same `admission_id`, the router asks for the other keys again, too. A limit that the person raised on the second key helps a waiting message at once instead of at midnight. Contract text only.
