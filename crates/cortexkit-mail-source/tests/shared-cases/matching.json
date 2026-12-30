@@ -1,0 +1,51 @@
+{
+  "address": "billing+uk@example.com",
+  "addresses": [
+    ["Billing+UK@EXAMPLE.COM", true],
+    ["billing@example.com", false],
+    ["bill.ing+uk@example.com", false],
+    ["billing+uk@example.com.test", false]
+  ],
+  "invalid_addresses": ["", " billing@example.com", "Ada <ada@example.org>", "*@example.com", "a@example.com,b@example.com", "a@café.example", "a@@example.com", "a@.example.com"],
+  "subjects": [
+    ["Re: FACTURA 007", "factura", true],
+    ["Re: CAFÉ", "cafe\u0301", true],
+    ["CAFÉ", "cafe", false],
+    ["Invoice 10", "Invoice.*", false],
+    ["In voice", "invoice", false],
+    ["Invoice 2026", "voice 20", true]
+  ],
+  "invalid_rules": [
+    {}, {"from":[]}, {"all_new":false}, {"all_new":true,"from":["ada@example.org"]},
+    {"subject_contains":"  "}, {"subject_contains":"Hi\n"}, {"from":["ada@example.org","ADA@EXAMPLE.ORG"]},
+    {"subject":"Invoice"}, {"from":null}, {"from":["Ada <ada@example.org>"]}
+  ],
+  "history": [
+    {"revision":"7","effective_ms":1000500,"until_ms":2000300,"rule":{"from":["ada@example.org"],"subject_contains":"Invoice"}},
+    {"revision":"8","effective_ms":2000300,"until_ms":3000900,"rule":{"from":["ada@example.org","bo@example.org"],"subject_contains":"Invoice"}},
+    {"revision":"9","effective_ms":3000900,"rule":{"from":["bo@example.org"],"subject_contains":"Invoice"}}
+  ],
+  "defaults":{"current_revision":"8","precision_ms":1,"selected_account":true,"inbox":true,"from":"ada@example.org","to":["Billing+UK@example.com"],"cc":[],"subject":"Re: INVOICE","received_at_ms":1000501},
+  "cases": [
+    ["direct",{},true],
+    ["received at activation",{"received_at_ms":1000500},false],
+    ["same second",{"precision_ms":1000,"received_at_ms":1000999},false],
+    ["later second",{"precision_ms":1000,"received_at_ms":1001000},true],
+    ["cc",{"to":["orders@example.com"],"cc":["billing+uk@example.com"]},true],
+    ["not a recipient",{"to":["billing@example.com"]},false],
+    ["another account",{"selected_account":false},false],
+    ["wrong sender in same thread",{"from":"eve@example.org"},false],
+    ["body is not a subject",{"subject":"Quote"},false],
+    ["archived",{"inbox":false},false],
+    ["sent and inbox",{"sent":true},false],
+    ["before widening",{"from":"bo@example.org"},false],
+    ["at widening",{"from":"bo@example.org","received_at_ms":2000300},false],
+    ["after widening",{"from":"bo@example.org","received_at_ms":2000301},true],
+    ["later narrowing",{"current_revision":"9"},false],
+    ["still allowed after narrowing",{"current_revision":"9","from":"bo@example.org","received_at_ms":2000301},true],
+    ["no receipt",{"received_at_ms":null},false],
+    ["uncertain time crosses widening",{"from":"bo@example.org","received_at_ms":2000310,"uncertainty_ms":20},false],
+    ["unconfirmed",{"sync_state":"stale"},false],
+    ["missing history",{"history_missing":true},false]
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "address":"billing@example.com",
+  "defaults":{"to":["billing@example.com"],"cc":[],"from":null,"subject":"","received_at_ms":1001000,"effective_ms":1000000,"inbox":true,"selected_account":true},
+  "cases":[
+    ["neither required",{"all_new":true},{},true],
+    ["From required",{"from":["ada@example.org"]},{},false],
+    ["no subject filter",{"from":["ada@example.org"]},{"from":"ada@example.org"},true],
+    ["subject required",{"subject_contains":"Invoice"},{},false],
+    ["no sender filter",{"subject_contains":"Invoice"},{"subject":"Invoice 7"},true],
+    ["recipient always required",{"all_new":true},{"to":[]},false]
+  ]
+}
