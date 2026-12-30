@@ -188,11 +188,11 @@ pub const FILES: &[(&str, &str)] = &[
     ("refusals.json", REFUSALS_JSON),
     ("reply-envelope.json", REPLY_ENVELOPE_JSON),
     ("role-describe.json", ROLE_DESCRIBE_JSON),
+    ("route-account-continue.json", ROUTE_ACCOUNT_CONTINUE_JSON),
     (
         "route-account-first-step.json",
         ROUTE_ACCOUNT_FIRST_STEP_JSON,
     ),
-    ("route-account-continue.json", ROUTE_ACCOUNT_CONTINUE_JSON),
     (
         "route-account-for-optional.json",
         ROUTE_ACCOUNT_FOR_OPTIONAL_JSON,
