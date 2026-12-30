@@ -235,6 +235,25 @@ latest reason. An open bucket watch that loses its connection waits for the repl
 and resumes on it. `Error::HubNotGranted` is terminal and stops maintenance,
 closing the connection change watch.
 
+### Hub login without a connection
+
+Use `HubLogin::open(subc, opts)` to get and maintain a hub credential without
+opening NATS. It shares the credential with a `HubClient` of the same module.
+Keep the login and the Tokio runtime that opened it alive; signing and
+credential upkeep run there, not on the runtime driving NATS.
+
+Call `login.dial().await?` to get an address and authentication options. Set
+`custom_inbox_prefix(dial.inbox_prefix)` on the options before connecting. If a
+request must not survive its original connection, prevent async-nats from
+reconnecting and end that connection's session on disconnect. In async-nats
+0.50, `max_reconnects(0)` means unlimited reconnects, not zero.
+
+The hub closes the connection when the lease used for authentication expires.
+`dial.expires_at` is the expiry as of the snapshot; authentication uses a newer
+JWT if the same key has since renewed. Call `dial` again for a new connection,
+or if authentication failed because the key was replaced. Use `login.changes()`
+with `login.check()` to track replacement, hub moves, and recovery.
+
 ## Publishing and reading rules
 
 - Acknowledge a delivery **after your own transaction commits**, not before.

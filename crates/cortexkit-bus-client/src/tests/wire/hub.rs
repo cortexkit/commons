@@ -1,3 +1,4 @@
+mod login;
 mod positions;
 
 use std::{
@@ -64,6 +65,8 @@ fn hub_unavailable(detail: Option<Value>) -> ErrorBody {
 #[async_trait]
 impl CredentialTransport for HubIssuer {
     async fn call(&self, method: &str, params: Value) -> Result<Value> {
+        // The key can be replaced while a signature is held back below.
+        let issued_at_call = *self.issued.lock().unwrap();
         let gate = &self.signing_gate;
         if method == "ckbus.nonce_sign" && gate.hold_next_sign.swap(false, Ordering::Relaxed) {
             gate.started.notify_one();
@@ -124,7 +127,7 @@ impl CredentialTransport for HubIssuer {
             "ckbus.nonce_sign" => {
                 assert_eq!(
                     params,
-                    json!({"credential_public": format!("UHUB{}", issued - 1),
+                    json!({"credential_public": format!("UHUB{}", issued_at_call - 1),
                         "nonce_b64": STANDARD.encode(self.server_nonce.unwrap_or("server-nonce"))})
                 );
                 if let Some(code) = self.sign_refusal.lock().unwrap().take() {
