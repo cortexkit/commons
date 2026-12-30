@@ -1071,10 +1071,19 @@ pub mod cancel_at {
     pub const STEP_BOUNDARY: &str = "step_boundary";
 }
 
+/// Why a run is cancelled. Open: any other word may appear on the wire, and
+/// means the same as no reason to a runner that doesn't know it.
+pub mod cancel_reason {
+    /// A person stopped this run, or the agent that it works for. The runner
+    /// passes the word on in `tool.withdraw`, so that a question which still
+    /// waits for this run's call closes, too.
+    pub const PERSON_STOPPED: &str = "person_stopped";
+}
+
 /// Stop the named active or paused run, under the session owner's scope.
 ///
 /// Non-exhaustive so a later optional field is additive: build one with
-/// [`RunCancelRequest::new`] and [`RunCancelRequest::with_at`].
+/// [`RunCancelRequest::new`] and the `with_*` setters.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[non_exhaustive]
 pub struct RunCancelRequest {
@@ -1084,18 +1093,33 @@ pub struct RunCancelRequest {
     /// `role.describe.run_cancel.at`; older runners would ignore it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
+    /// Why the run is cancelled ([`cancel_reason`]). A program that cancels by
+    /// its own rules leaves it out. Older runners ignore it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 impl RunCancelRequest {
     pub fn new(run_id: impl Into<String>) -> Self {
         Self {
             run_id: run_id.into(),
             at: None,
+            reason: None,
         }
     }
 
     pub fn with_at(mut self, at: impl Into<String>) -> Self {
         self.at = Some(at.into());
         self
+    }
+
+    pub fn with_reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+
+    /// Whether a person's stop is behind this cancellation.
+    pub fn is_person_stop(&self) -> bool {
+        self.reason.as_deref() == Some(cancel_reason::PERSON_STOPPED)
     }
 
     /// Omission preserves immediate cancellation.
@@ -1528,6 +1552,11 @@ mod tests {
             let name = case["name"].as_str().unwrap();
             let request: RunCancelRequest = vectors::round_trip(name, &case["params"]);
             assert_eq!(request.at(), case["at"].as_str().unwrap(), "{name}");
+            assert_eq!(
+                request.is_person_stop(),
+                case["person_stop"] == true,
+                "{name}"
+            );
             assert_eq!(
                 serde_json::to_string(&request).unwrap(),
                 case["bytes"].as_str().unwrap(),

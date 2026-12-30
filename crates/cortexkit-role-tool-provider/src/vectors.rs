@@ -157,6 +157,9 @@ pub const SCHEMA_PIN_JSON: &str = include_str!("../test-vectors/tool-provider-v1
 /// The `model-visible-size.json` measure, legacy-body and limit-boundary cases.
 pub const MODEL_VISIBLE_SIZE_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/model-visible-size.json");
+/// The `withdraw-requests.json` vector cases.
+pub const WITHDRAW_REQUESTS_JSON: &str =
+    include_str!("../test-vectors/tool-provider-v1/withdraw-requests.json");
 /// The `withdraw-answers.json` vector cases.
 pub const WITHDRAW_ANSWERS_JSON: &str =
     include_str!("../test-vectors/tool-provider-v1/withdraw-answers.json");
@@ -247,6 +250,7 @@ pub const FILES: &[(&str, &str)] = &[
     ("schema-digest.json", SCHEMA_DIGEST_JSON),
     ("schema-pin.json", SCHEMA_PIN_JSON),
     ("withdraw-answers.json", WITHDRAW_ANSWERS_JSON),
+    ("withdraw-requests.json", WITHDRAW_REQUESTS_JSON),
     ("user-commands.json", USER_COMMANDS_JSON),
     ("reply-shape.json", REPLY_SHAPE_JSON),
     ("presets.json", PRESETS_JSON),

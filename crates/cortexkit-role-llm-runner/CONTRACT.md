@@ -3244,7 +3244,7 @@ failure inside a runner can use `runner_fault` when that failure is known.
 A runner that declares `run_cancel` serves `run.cancel`: a caller stops a
 run.
 
-- [pinned] The request is `{run_id, at?}`. `at` is `now` by default,
+- [pinned] The request is `{run_id, at?, reason?}`. `at` is `now` by default,
   preserving immediate cancellation. `step_boundary` finishes the current
   model step and that step's entire tool batch, recording the tool results,
   starts no further model step, and ends the run `cancelled`. With `now`, a
@@ -3267,6 +3267,20 @@ run.
 - [pinned] A runner that lists `run_cancel.at` refuses an `at` value not
   in its list with `invalid_params {field: "at"}`, changing nothing.
   This includes unknown values; omission still means `now`.
+- [pinned] **Why a run is cancelled** (added in 0.10.120). `reason` is an open, nonempty snake_case word. The known one
+  is `person_stopped` (`cancel_reason::PERSON_STOPPED`): a person stopped this run, or the agent that it works for. Only the
+  program that took the person's press, or one that carries it on, sends it. A program that ends a run by its own rules
+  leaves it out: an agent that ends its worker, a campaign that ends a step, an agent that retires, a cancel before a move,
+  a time limit. The reason changes neither who may cancel, nor `at`, nor the answer. An older runner ignores the member, so
+  a caller may always send it. A later cancel of the same run may add a missing reason; one without a reason takes none back.
+  - A runner that knows `person_stopped` stores it with the cancel. It sends it on as `reason` in `tool.withdraw`
+    (tool-provider §5) before it cuts the requests, for each call of the run that has no final result and either still
+    runs or was answered `held` for a person (`consent`, `login_handoff`, `login_capture`). A call that was handed back
+    and goes on in the background (`running`) isn't withdrawn, as before (§9.21).
+  - The runner sets the same reason by itself for `session.stop_all` (§9.22), for a stop in a host's own window, and for
+    `delivery: "interrupt"` when the message is the person's own by the rule of §9.21: from a plan sender with
+    `person: true`, with neither `notice: true` nor `speaks_for`.
+  - Every other end of a run gives no reason. What it withdraws, it withdraws without one.
 - [pinned] A paused run is cancellable: `run.cancel` MUST accept its
   cancellation with `ack`. It is already at a boundary, so `step_boundary`
   ends it `cancelled` with no further step, just like `now`.
@@ -8811,6 +8825,8 @@ provider's breakpoint limit (four on Anthropic).
   the route's attested principal, not body identity. A sender without that
   grant is refused terminal `scope_owner_mismatch` before any write or work.
   Admission is checked on every call, including a replay after revocation.
+- [pinned] `session.stop_all` is always a person's stop: only a program that a person told to stop everything sends it. So the
+  run it ends counts as cancelled with `person_stopped` (§6.2).
 - [pinned] With `run_id`, an active run in this session ends exactly as
   `run.cancel` with `at: "now"` does. An already-ended run in this session
   needs no cancellation, but still fans out. A `run_id` outside this session

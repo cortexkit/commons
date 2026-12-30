@@ -1862,7 +1862,7 @@ This includes a call whose first reply carries `held` (§4.1,
 `held-reply/v1`); the marker changes neither withdrawal nor caller policy.
 
 - The request is `{name: "tool.withdraw", arguments: {call_key, carrier?,
-  scope?}}` (`WithdrawArguments`). It has no top-level `call_key`; one that is
+  scope?, reason?}}` (`WithdrawArguments`). It has no top-level `call_key`; one that is
   present is refused as `invalid_request {field: "call_key"}`. A malformed
   `arguments.call_key` is refused as `invalid_request {field:
   "arguments.call_key"}`.
@@ -1918,6 +1918,15 @@ This includes a call whose first reply carries `held` (§4.1,
     key (the caller checks aside). It never means "not sent".
 - The answer is read from the stored record, so it is identical, byte for
   byte, for every permitted caller and every repeat.
+- **Why the caller withdraws** (added in 0.15.50). `reason` is an open, nonempty snake_case word. It changes neither the
+  answer nor who may withdraw, and a provider that doesn't know the member or the word acts as without it. The known word
+  is `person_stopped` (`withdraw_reasons::PERSON_STOPPED`): a person stopped the agent or the run that raised the call.
+  - A provider that knows it closes the question to the person that this call waits for, and says there that the person
+    stopped it, not that it expired. An answer that comes afterwards allows nothing, also not the same action in a later
+    call.
+  - The question stays open for a call of another run that waits for the same answer.
+  - Without this word, a provider may keep a question open after the call is withdrawn, so that the answer serves the
+    same action in a later call. The withdrawn call itself never runs.
 - The caller policy (`caller_verdict`):
 
   | Reply | Caller concludes | Retries |

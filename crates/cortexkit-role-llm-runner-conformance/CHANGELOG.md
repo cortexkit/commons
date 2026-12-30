@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.129
+
+- Checks runner contract 0.10.120.
+
 ## 0.19.128
 
 - Runner contract 0.10.119. The cases are the same.

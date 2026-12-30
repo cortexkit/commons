@@ -1,0 +1,8 @@
+{
+  "cases": [
+    {"name": "no reason", "request": {"name": "tool.withdraw", "arguments": {"call_key": "call-1"}}, "person_stop": false},
+    {"name": "a person stopped the run", "request": {"name": "tool.withdraw", "arguments": {"call_key": "call-1", "reason": "person_stopped"}}, "person_stop": true},
+    {"name": "the scope's owner carries a person's stop on", "request": {"name": "tool.withdraw", "arguments": {"call_key": "call-1", "carrier": "reserved:example-runner", "reason": "person_stopped"}}, "person_stop": true},
+    {"name": "a reason that this version doesn't know", "request": {"name": "tool.withdraw", "arguments": {"call_key": "call-1", "reason": "future_reason"}}, "person_stop": false}
+  ]
+}

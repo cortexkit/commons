@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.120
+
+- §6.2: `run.cancel` takes an optional `reason`. `person_stopped` (`run::cancel_reason::PERSON_STOPPED`, `RunCancelRequest::with_reason`) says that a person stopped the run; the runner passes it on in `tool.withdraw`, so the question that a call waits for closes. `session.stop_all`, a stop in a host's own window, and a person's own `interrupt` count the same without the member.
+
 ## 0.10.119
 
 - New refusal `harness_move_media_gone` (`errors::HARNESS_MOVE_MEDIA_GONE`, §9.29.5): a chat can change its program although a picture in it doesn't exist any more. The message keeps the reference, and the model is told in the picture's place that it is missing. The same holds for sealed parts (§9.31).

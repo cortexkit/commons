@@ -23,6 +23,19 @@
       "params": {"run_id": "r1", "at": "future_point"},
       "bytes": "{\"run_id\":\"r1\",\"at\":\"future_point\"}",
       "at": "future_point"
+    },
+    {
+      "name": "a person stopped the run",
+      "params": {"run_id": "r1", "at": "now", "reason": "person_stopped"},
+      "bytes": "{\"run_id\":\"r1\",\"at\":\"now\",\"reason\":\"person_stopped\"}",
+      "at": "now",
+      "person_stop": true
+    },
+    {
+      "name": "an unknown reason counts as none",
+      "params": {"run_id": "r1", "reason": "future_reason"},
+      "bytes": "{\"run_id\":\"r1\",\"reason\":\"future_reason\"}",
+      "at": "now"
     }
   ],
   "edges": [
