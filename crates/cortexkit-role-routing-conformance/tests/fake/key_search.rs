@@ -15,6 +15,9 @@ pub(super) struct Budget {
     grants: HashMap<Identity, (Value, Value)>,
     ended: BTreeSet<Identity>,
     pins: HashMap<String, (usize, u64)>,
+    /// A grant for another key: its conversation, its key, and the pin's
+    /// generation when it was given.
+    provisional: HashMap<Identity, (String, usize, Option<u64>)>,
 }
 
 impl Budget {
@@ -114,7 +117,7 @@ impl FakeRoute {
                     .copied()
                     .find(|i| catalog.accounts[*i].credential_id == *key)
             });
-        if req.mode() == AccountMode::Renew {
+        if req.mode() != AccountMode::Admit {
             let expected = req.expected_pin.as_ref().unwrap();
             if pin.is_none_or(|(_, generation)| generation != expected.generation) {
                 return Err(Refusal::new(
@@ -122,7 +125,14 @@ impl FakeRoute {
                     "pin changed",
                 ));
             }
-            force = pin.map(|(i, _)| i);
+            if req.mode() == AccountMode::Renew {
+                force = pin.map(|(i, _)| i);
+            } else {
+                available.retain(|i| pin.is_none_or(|(pinned, _)| *i != pinned));
+            }
+        } else if let Some((pinned, _)) = pin {
+            // The conversation's own key comes first.
+            available.sort_by_key(|i| *i != pinned);
         }
         let provisional = if let Some(other) = &req.other_key {
             let parent = (id.0.clone(), other.admission_id.clone());
@@ -222,9 +232,14 @@ impl FakeRoute {
             return Err(limited(key, &final_reply, exhausted));
         };
         let generation = pin.map_or(1, |(_, generation)| {
-            generation + u64::from(req.mode() == AccountMode::Renew)
+            generation + u64::from(req.mode() == AccountMode::Reassign)
         });
-        if !provisional {
+        if provisional {
+            let at_grant = pin.map(|(_, generation)| generation);
+            budget
+                .provisional
+                .insert(id.clone(), (req.conversation_key.clone(), index, at_grant));
+        } else {
             budget
                 .pins
                 .insert(req.conversation_key.clone(), (index, generation));
@@ -242,11 +257,22 @@ impl FakeRoute {
 
     pub(super) fn observe_key(&self, state: &mut State, params: &Value) -> Result<Value, Refusal> {
         let budget = state.key_search.as_mut().unwrap();
+        let id = (
+            self.principal().into(),
+            params["admission_id"].as_str().unwrap().into(),
+        );
+        if params["kind"] == "admission_started" {
+            if let Some((conversation, index, at_grant)) = budget.provisional.remove(&id) {
+                let now = budget.pins.get(&conversation).map(|(_, at)| *at);
+                let same = now == at_grant || self.fault("key_search_provisional_overwrites");
+                if same && !self.fault("key_search_provisional_never_moves") {
+                    let generation = now.unwrap_or(0) + 1;
+                    budget.pins.insert(conversation, (index, generation));
+                }
+            }
+        }
         if params["kind"] == "run_finished" {
-            budget.ended.insert((
-                self.principal().into(),
-                params["admission_id"].as_str().unwrap().into(),
-            ));
+            budget.ended.insert(id);
         }
         Ok(
             json!({"observation":{"id":"observed-key-search","duplicate":false,"bound":true,"effects":[]}}),

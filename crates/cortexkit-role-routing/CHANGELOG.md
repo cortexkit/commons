@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.36
+
+- Contract: a grant for another key takes the conversation over at `admission_started` only if the active pin is still the one of the grant's time, renewed or not. The same words as for media jobs. Text only.
+
 ## 0.10.35
 
 - Knows the tool capability tag `mail.read/v1` (`cortexkit-role-tool-provider` 0.15.49).
