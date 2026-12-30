@@ -18,6 +18,7 @@ const DEFINED_TOOL_CAPABILITIES: &[&str] = &[
     "web.search/v1",
     "github.read/v1",
     "code.search.public/v1",
+    "mail.read/v1",
     "tool.view/v1",
     "llm.classify/v1",
     "llm.extract/v1",

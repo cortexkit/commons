@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.54
+
+- Follows the contract 0.15.49.
+
 ## 0.15.53
 
 - Follows the contract 0.15.48.

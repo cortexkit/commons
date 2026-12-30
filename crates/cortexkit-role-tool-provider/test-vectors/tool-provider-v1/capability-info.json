@@ -92,6 +92,12 @@
       "kind": "activity"
     },
     {
+      "tag": "mail.read/v1",
+      "title": "Assigned mail",
+      "summary": "Reads the mail that you assigned to this Alfonso.",
+      "kind": "activity"
+    },
+    {
       "tag": "tool.view/v1",
       "title": "App view",
       "summary": "Has a view the apps can draw for its calls.",

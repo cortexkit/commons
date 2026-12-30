@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.49
+
+- Defines the capability tag `mail.read/v1`, "Assigned mail": a tool that lists and opens the messages that the
+  person assigned to the calling agent, and never sends or changes mail.
+
 ## 0.15.48
 
 - **For runners:** the contract says which errors prove that a `tool.call` never started. `errors::is_transient`

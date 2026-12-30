@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.35
+
+- Knows the tool capability tag `mail.read/v1` (`cortexkit-role-tool-provider` 0.15.49).
+
 ## 0.10.34
 
 - Contract: `requested_account` always fixes the account for a later `account_continue`. So a router sends a runner

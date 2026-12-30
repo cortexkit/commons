@@ -957,6 +957,7 @@ responsibilities, not behaviors checked by this provider kit.
     | `web.search/v1` | searches the general web and returns results | Web search | Searches the web and returns results. | activity |
     | `github.read/v1` | reads GitHub issues, pull requests and repository data, without changing anything on GitHub | GitHub reading | Reads GitHub issues, pull requests and repository data. | activity |
     | `code.search.public/v1` | searches code across public code hosts, outside the session's own project | Public code search | Searches code on public code hosts outside the project. | activity |
+    | `mail.read/v1` | lists and opens the messages that the person assigned to the calling agent at one address, each checked against the person's rule at every call; never sends or changes mail | Assigned mail | Reads the mail that you assigned to this Alfonso. | activity |
     | `tool.view/v1` | has an interface view the apps can render for its calls, published in its module's `rich_ui` manifest descriptor and keyed by the tool's `schema_pin` | App view | Has a view the apps can draw for its calls. | trait |
     | `llm.classify/v1` | classifies one item with a model and returns its answers | Model classification | Classifies one item with a model. | activity |
     | `llm.extract/v1` | extracts typed fields from one item with a model | Model extraction | Extracts typed fields from one item with a model. | activity |

@@ -446,6 +446,10 @@ pub const DEFINED_CAPABILITY_TAGS: &[&str] = &[
     // Searches code across public code hosts, outside the session's own
     // project.
     "code.search.public/v1",
+    // Lists and opens the messages that the person assigned to the calling
+    // agent at one address, each checked against the person's rule at every
+    // call. Never sends or changes mail.
+    "mail.read/v1",
     // Has an interface view the apps can render for its calls. The view is
     // published in the module's `rich_ui` manifest descriptor and keyed by the
     // tool's schema pin; the tag promises only that such a view exists.
