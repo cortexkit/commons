@@ -14,6 +14,7 @@ use crate::{is_lower_hex_64, sha256_hex};
 pub const OP_RESTORE_RUN: &str = "restore.run";
 pub const OP_RESTORE_ACTIVE: &str = "restore.active";
 pub const METHOD_RESTORE_HERE: &str = "restore.here";
+pub const METHOD_RESTORE_HERE_SINCE: &str = "restore.here_since";
 
 /// Step `module` values for steps that belong to no data of a module.
 pub const STEP_REMOVE_LOST: &str = "remove_lost";
@@ -398,6 +399,24 @@ pub struct HereRequest {}
 
 impl HereRequest {
     pub const METHOD: &'static str = METHOD_RESTORE_HERE;
+}
+
+/// Parameters of the `restore.here_since` query, which `ck` asks in place of
+/// `restore.here` when the backup is this computer's own older state and the
+/// module lists it. The reply is a [`HereReply`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct HereSinceRequest {
+    /// Milliseconds since 1970: the start of the backup, minus one hour.
+    pub since_ms: u64,
+}
+
+impl HereSinceRequest {
+    pub const METHOD: &'static str = METHOD_RESTORE_HERE_SINCE;
+
+    pub fn new(since_ms: u64) -> Self {
+        Self { since_ms }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]

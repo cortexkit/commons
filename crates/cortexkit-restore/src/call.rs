@@ -140,6 +140,43 @@ impl Call {
         Ok(Self { kind, run, json })
     }
 
+    /// Parses like [`Self::parse`] and also takes `--since <ms>`, which only goes
+    /// with `--here`. For a module that lists the query `restore.here_since`.
+    pub fn parse_with_since<I, S>(args: I) -> Result<(Self, Option<u64>), CallError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        let mut since = None;
+        let mut rest = Vec::new();
+        let mut args = args.into_iter().map(Into::into);
+        while let Some(arg) = args.next() {
+            if arg == "--since" {
+                let value = take_option_value(&mut args, "--since", "a time in milliseconds")?;
+                let ms = value
+                    .to_str()
+                    .filter(|text| text.bytes().all(|byte| byte.is_ascii_digit()))
+                    .and_then(|text| text.parse().ok())
+                    .ok_or_else(|| CallError::new("--since needs a time in milliseconds"))?;
+                if since.replace(ms).is_some() {
+                    return Err(CallError::new("--since given twice"));
+                }
+                continue;
+            }
+            // The value of another option is never an option itself.
+            let takes_value = arg == "--undo" || arg == "--run";
+            rest.push(arg);
+            if takes_value {
+                rest.extend(args.next());
+            }
+        }
+        let call = Self::parse(rest)?;
+        if since.is_some() && !call.is_here() {
+            return Err(CallError::new("--since goes only with --here"));
+        }
+        Ok((call, since))
+    }
+
     /// Parses like [`Self::parse`], or writes the reason and one usage line to
     /// standard error (and nothing to standard output) and exits with code 2.
     pub fn parse_or_exit<I, S>(args: I) -> Self
