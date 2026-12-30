@@ -1,0 +1,24 @@
+[package]
+name = "cortexkit-mail-source"
+version = "0.1.0"
+edition.workspace = true
+rust-version = "1.91"
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Fail-closed matching for individual messages and assigned mail addresses."
+readme = "README.md"
+publish = true
+include = ["Cargo.toml", "CONTRACT.md", "README.md", "CHANGELOG.md", "src/**", "tests/**", "test-vectors/**"]
+
+[features]
+test-vectors = []
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+unicode-normalization = "0.1"
+
+[[test]]
+name = "vectors"
+required-features = ["test-vectors"]

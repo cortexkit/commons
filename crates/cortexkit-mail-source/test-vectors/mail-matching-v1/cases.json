@@ -1,0 +1,421 @@
+[
+  {
+    "name": "address_preserves_case_and_tag",
+    "input": {
+      "operation": "address",
+      "address": "Ada.L+News@Example.ORG"
+    },
+    "expected": {
+      "key": "ada.l+news@example.org",
+      "spelling": "Ada.L+News@Example.ORG"
+    }
+  },
+  {
+    "name": "address_does_not_extract_display_name",
+    "input": {
+      "operation": "address",
+      "address": "Ada <ada@example.org>"
+    },
+    "expected": {
+      "error": "not_an_address"
+    }
+  },
+  {
+    "name": "address_does_not_rewrite_unicode",
+    "input": {
+      "operation": "address",
+      "address": "ada@éxample.org"
+    },
+    "expected": {
+      "error": "not_an_address"
+    }
+  },
+  {
+    "name": "address_does_not_accept_patterns",
+    "input": {
+      "operation": "address",
+      "address": "a*@example.org"
+    },
+    "expected": {
+      "error": "not_an_address"
+    }
+  },
+  {
+    "name": "subject_matches_literal_after_lowercase",
+    "input": {
+      "operation": "subject",
+      "filter": "factura",
+      "subject": "Re: FACTURA"
+    },
+    "expected": true
+  },
+  {
+    "name": "subject_matches_canonical_equivalence",
+    "input": {
+      "operation": "subject",
+      "filter": "café",
+      "subject": "café"
+    },
+    "expected": true
+  },
+  {
+    "name": "subject_keeps_composable_accents",
+    "input": {
+      "operation": "subject",
+      "filter": "cafe",
+      "subject": "café"
+    },
+    "expected": false
+  },
+  {
+    "name": "subject_keeps_noncomposable_marks",
+    "input": {
+      "operation": "subject",
+      "filter": "x",
+      "subject": "x́"
+    },
+    "expected": false
+  },
+  {
+    "name": "subject_can_match_after_marked_candidate",
+    "input": {
+      "operation": "subject",
+      "filter": "x",
+      "subject": "x́ x"
+    },
+    "expected": true
+  },
+  {
+    "name": "subject_keeps_dotted_i",
+    "input": {
+      "operation": "subject",
+      "filter": "i",
+      "subject": "İ"
+    },
+    "expected": false
+  },
+  {
+    "name": "subject_matches_lowercase_dotted_i",
+    "input": {
+      "operation": "subject",
+      "filter": "i̇",
+      "subject": "İ"
+    },
+    "expected": true
+  },
+  {
+    "name": "subject_sharp_s_is_not_ss",
+    "input": {
+      "operation": "subject",
+      "filter": "STRASSE",
+      "subject": "Straße"
+    },
+    "expected": false
+  },
+  {
+    "name": "subject_lowercases_capital_sharp_s",
+    "input": {
+      "operation": "subject",
+      "filter": "ß",
+      "subject": "ẞ"
+    },
+    "expected": true
+  },
+  {
+    "name": "subject_matches_final_sigma_in_capitals",
+    "input": {
+      "operation": "subject",
+      "filter": "ος",
+      "subject": "ΟΣ"
+    },
+    "expected": true
+  },
+  {
+    "name": "subject_matches_capitals_in_final_sigma",
+    "input": {
+      "operation": "subject",
+      "filter": "ΟΣ",
+      "subject": "ος"
+    },
+    "expected": true
+  },
+  {
+    "name": "subject_has_no_regex",
+    "input": {
+      "operation": "subject",
+      "filter": "a.b",
+      "subject": "axb"
+    },
+    "expected": false
+  },
+  {
+    "name": "subject_missing_is_not_a_match",
+    "input": {
+      "operation": "subject",
+      "filter": "x",
+      "subject": null
+    },
+    "expected": false
+  },
+  {
+    "name": "rule_round_trips_spelling",
+    "input": {
+      "operation": "rule",
+      "json": "{\"from\":[\"Ada@Example.ORG\"],\"subject_contains\":\"Café\"}"
+    },
+    "expected": {
+      "from": [
+        "Ada@Example.ORG"
+      ],
+      "subject_contains": "Café"
+    }
+  },
+  {
+    "name": "rule_rejects_duplicate_members",
+    "input": {
+      "operation": "rule",
+      "json": "{\"all_new\":false,\"all_new\":true}"
+    },
+    "expected": {
+      "error": "invalid_rule_shape"
+    }
+  },
+  {
+    "name": "rule_rejects_duplicate_address_keys",
+    "input": {
+      "operation": "rule",
+      "json": "{\"from\":[\"Ada@example.org\",\"ada@EXAMPLE.ORG\"]}"
+    },
+    "expected": {
+      "error": "duplicate_from"
+    }
+  },
+  {
+    "name": "rule_rejects_null_filter",
+    "input": {
+      "operation": "rule",
+      "json": "{\"from\":null,\"subject_contains\":\"notice\"}"
+    },
+    "expected": {
+      "error": "invalid_rule_shape"
+    }
+  },
+  {
+    "name": "history_requires_both_rules",
+    "input": {
+      "operation": "admit",
+      "history": "[{\"revision\":\"09\",\"effective_ms\":-1500,\"rule\":{\"from\":[\"sender@example.net\"]}},{\"revision\":\"1\",\"effective_ms\":500,\"rule\":{\"subject_contains\":\"factura\"}}]",
+      "recipient": "Ada@example.org",
+      "recipients": [
+        "other@example.net",
+        "ADA@example.org"
+      ],
+      "from": "SENDER@example.net",
+      "subject": "Re: FACTURA",
+      "received": {
+        "earliest_ms": 0,
+        "latest_ms": 0,
+        "precision": "millisecond"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "history_cannot_use_current_rule_alone",
+    "input": {
+      "operation": "admit",
+      "history": "[{\"revision\":\"09\",\"effective_ms\":-1500,\"rule\":{\"from\":[\"sender@example.net\"]}},{\"revision\":\"1\",\"effective_ms\":500,\"rule\":{\"subject_contains\":\"factura\"}}]",
+      "recipient": "Ada@example.org",
+      "recipients": [
+        "other@example.net",
+        "ADA@example.org"
+      ],
+      "from": null,
+      "subject": "Re: FACTURA",
+      "received": {
+        "earliest_ms": 0,
+        "latest_ms": 0,
+        "precision": "millisecond"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "history_cannot_use_receipt_rule_alone",
+    "input": {
+      "operation": "admit",
+      "history": "[{\"revision\":\"09\",\"effective_ms\":-1500,\"rule\":{\"from\":[\"sender@example.net\"]}},{\"revision\":\"1\",\"effective_ms\":500,\"rule\":{\"subject_contains\":\"factura\"}}]",
+      "recipient": "Ada@example.org",
+      "recipients": [
+        "other@example.net",
+        "ADA@example.org"
+      ],
+      "from": "sender@example.net",
+      "subject": null,
+      "received": {
+        "earliest_ms": 0,
+        "latest_ms": 0,
+        "precision": "millisecond"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "history_needs_the_whole_recipient",
+    "input": {
+      "operation": "admit",
+      "history": "[{\"revision\":\"09\",\"effective_ms\":-1500,\"rule\":{\"from\":[\"sender@example.net\"]}},{\"revision\":\"1\",\"effective_ms\":500,\"rule\":{\"subject_contains\":\"factura\"}}]",
+      "recipient": "ada+tag@example.org",
+      "recipients": [
+        "other@example.net",
+        "ADA@example.org"
+      ],
+      "from": "sender@example.net",
+      "subject": "FACTURA",
+      "received": {
+        "earliest_ms": 0,
+        "latest_ms": 0,
+        "precision": "millisecond"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "history_missing_receipt",
+    "input": {
+      "operation": "admit",
+      "history": "[{\"revision\":\"09\",\"effective_ms\":-1500,\"rule\":{\"from\":[\"sender@example.net\"]}},{\"revision\":\"1\",\"effective_ms\":500,\"rule\":{\"subject_contains\":\"factura\"}}]",
+      "recipient": "Ada@example.org",
+      "recipients": [
+        "other@example.net",
+        "ADA@example.org"
+      ],
+      "from": "sender@example.net",
+      "subject": "FACTURA",
+      "received": null
+    },
+    "expected": false
+  },
+  {
+    "name": "history_negative_floor",
+    "input": {
+      "operation": "admit",
+      "history": "[{\"revision\":\"09\",\"effective_ms\":-1500,\"rule\":{\"from\":[\"sender@example.net\"]}},{\"revision\":\"1\",\"effective_ms\":500,\"rule\":{\"subject_contains\":\"factura\"}}]",
+      "recipient": "Ada@example.org",
+      "recipients": [
+        "other@example.net",
+        "ADA@example.org"
+      ],
+      "from": "sender@example.net",
+      "subject": "FACTURA",
+      "received": {
+        "earliest_ms": -1000,
+        "latest_ms": -1,
+        "precision": "second"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "history_change_second_starts_before_raw_change",
+    "input": {
+      "operation": "admit",
+      "history": "[{\"revision\":\"09\",\"effective_ms\":-1500,\"rule\":{\"from\":[\"sender@example.net\"]}},{\"revision\":\"1\",\"effective_ms\":500,\"rule\":{\"subject_contains\":\"factura\"}}]",
+      "recipient": "Ada@example.org",
+      "recipients": [
+        "other@example.net",
+        "ADA@example.org"
+      ],
+      "from": "sender@example.net",
+      "subject": "FACTURA",
+      "received": {
+        "earliest_ms": 10,
+        "latest_ms": 10,
+        "precision": "second"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "history_rejects_straddling_change",
+    "input": {
+      "operation": "admit",
+      "history": "[{\"revision\":\"09\",\"effective_ms\":-1500,\"rule\":{\"from\":[\"sender@example.net\"]}},{\"revision\":\"1\",\"effective_ms\":500,\"rule\":{\"subject_contains\":\"factura\"}}]",
+      "recipient": "Ada@example.org",
+      "recipients": [
+        "other@example.net",
+        "ADA@example.org"
+      ],
+      "from": "sender@example.net",
+      "subject": "FACTURA",
+      "received": {
+        "earliest_ms": 499,
+        "latest_ms": 501,
+        "precision": "millisecond"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "history_rejects_range_touching_change_at_endpoint",
+    "input": {
+      "operation": "admit",
+      "history": "[{\"revision\":\"09\",\"effective_ms\":-1500,\"rule\":{\"from\":[\"sender@example.net\"]}},{\"revision\":\"1\",\"effective_ms\":500,\"rule\":{\"subject_contains\":\"factura\"}}]",
+      "recipient": "Ada@example.org",
+      "recipients": [
+        "other@example.net",
+        "ADA@example.org"
+      ],
+      "from": "sender@example.net",
+      "subject": "FACTURA",
+      "received": {
+        "earliest_ms": 499,
+        "latest_ms": 500,
+        "precision": "millisecond"
+      }
+    },
+    "expected": false
+  },
+  {
+    "name": "history_accepts_range_inside_current_rule",
+    "input": {
+      "operation": "admit",
+      "history": "[{\"revision\":\"09\",\"effective_ms\":-1500,\"rule\":{\"from\":[\"sender@example.net\"]}},{\"revision\":\"1\",\"effective_ms\":500,\"rule\":{\"subject_contains\":\"factura\"}}]",
+      "recipient": "Ada@example.org",
+      "recipients": [
+        "other@example.net",
+        "ADA@example.org"
+      ],
+      "from": null,
+      "subject": "FACTURA",
+      "received": {
+        "earliest_ms": 501,
+        "latest_ms": 550,
+        "precision": "millisecond"
+      }
+    },
+    "expected": true
+  },
+  {
+    "name": "history_rejects_reversed_range",
+    "input": {
+      "operation": "admit",
+      "history": "[{\"revision\":\"09\",\"effective_ms\":-1500,\"rule\":{\"from\":[\"sender@example.net\"]}},{\"revision\":\"1\",\"effective_ms\":500,\"rule\":{\"subject_contains\":\"factura\"}}]",
+      "recipient": "Ada@example.org",
+      "recipients": [
+        "other@example.net",
+        "ADA@example.org"
+      ],
+      "from": null,
+      "subject": "FACTURA",
+      "received": {
+        "earliest_ms": 550,
+        "latest_ms": 501,
+        "precision": "millisecond"
+      }
+    },
+    "expected": {
+      "error": "reversed_receipt_range"
+    }
+  }
+]
