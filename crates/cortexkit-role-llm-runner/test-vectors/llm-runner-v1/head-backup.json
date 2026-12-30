@@ -1,0 +1,96 @@
+{
+  "answers": [
+    {
+      "name": "nothing to say",
+      "answer": {
+        "last_ordinal": 8,
+        "first_ordinal": 1,
+        "history_version": 1,
+        "updated_at": 1790000001500,
+        "incarnation": "log-1"
+      }
+    },
+    {
+      "name": "another computer has the chat's backup",
+      "answer": {
+        "last_ordinal": 8,
+        "first_ordinal": 1,
+        "history_version": 1,
+        "backup": {
+          "state": "elsewhere",
+          "since_ms": 1790000000000,
+          "causes": [
+            {
+              "code": "lease_held_elsewhere",
+              "message": "Another computer backs this chat up."
+            }
+          ]
+        },
+        "updated_at": 1790000001500,
+        "incarnation": "log-1"
+      }
+    },
+    {
+      "name": "refused until a person or an update changes it",
+      "answer": {
+        "last_ordinal": 8,
+        "first_ordinal": 1,
+        "history_version": 1,
+        "backup": {
+          "state": "stopped",
+          "since_ms": 1790000000000,
+          "causes": [
+            {
+              "code": "storage_full",
+              "message": "The backup storage is full."
+            }
+          ]
+        },
+        "updated_at": 1790000001500,
+        "incarnation": "log-1"
+      }
+    },
+    {
+      "name": "tried again, but nothing got through for 15 minutes",
+      "answer": {
+        "last_ordinal": 8,
+        "first_ordinal": 1,
+        "history_version": 1,
+        "backup": {
+          "state": "behind",
+          "since_ms": 1789999000000
+        },
+        "updated_at": 1790000001500,
+        "incarnation": "log-1"
+      }
+    }
+  ],
+  "refusals": [
+    {
+      "name": "no state",
+      "backup": {
+        "since_ms": 1790000000000
+      }
+    },
+    {
+      "name": "an empty state",
+      "backup": {
+        "state": "",
+        "since_ms": 1790000000000
+      }
+    },
+    {
+      "name": "no time",
+      "backup": {
+        "state": "stopped"
+      }
+    },
+    {
+      "name": "time zero",
+      "backup": {
+        "state": "stopped",
+        "since_ms": 0
+      }
+    }
+  ]
+}

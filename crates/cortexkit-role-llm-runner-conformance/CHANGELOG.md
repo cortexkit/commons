@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.126
+
+- New case `head_backup_valid_and_declared`: a `backup` on `session.head` has the contract's members and comes only from a runner that declares `head_backup`.
+
 ## 0.19.125
 
 - The `follows_folder` cases accept a refusal that carries `causes` beside the folder. If one of them is `folder_missing`, it has to name the same folder.

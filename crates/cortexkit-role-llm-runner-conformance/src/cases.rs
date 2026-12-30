@@ -516,6 +516,7 @@ where
             Box::pin(async move { crate::head_sender::run(case).await })
         }
         "head_fallback_valid_and_declared" => Box::pin(async move { case.head_fallback().await }),
+        "head_backup_valid_and_declared" => Box::pin(async move { case.head_backup().await }),
         "message_senders_rows_name_their_sender" => {
             Box::pin(async move { crate::message_senders::run(case).await })
         }
@@ -1693,6 +1694,30 @@ where
         )?;
         if body.get("fallback").is_some() && !describe.declares(groups::HEAD_FALLBACK) {
             return Err("session.head includes fallback without declaring head_fallback".into());
+        }
+        checked_head(body)?;
+        Ok(Ending::Passed)
+    }
+
+    async fn head_backup(&self) -> Result<Ending, String> {
+        let session = self.open("head-backup", Script::default()).await?;
+        let raw = self.describe_on(&session.route).await?;
+        let describe = check_describe(&raw)
+            .map_err(|problems| format!("check_describe refused {raw}: {problems:?}"))?;
+        if !describe
+            .major(PROVIDES)
+            .is_some_and(|major| major.serves(ops::SESSION_HEAD))
+        {
+            return Ok(Ending::Inapplicable(
+                "runner does not serve session.head".into(),
+            ));
+        }
+        let body = expect_ok(
+            "session.head",
+            call(&session.route, ops::SESSION_HEAD, json!({})).await?,
+        )?;
+        if body.get("backup").is_some() && !describe.declares(groups::HEAD_BACKUP) {
+            return Err("session.head includes backup without declaring head_backup".into());
         }
         checked_head(body)?;
         Ok(Ending::Passed)

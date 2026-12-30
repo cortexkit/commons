@@ -4881,6 +4881,34 @@ async fn head_fallback_wire_defects_fail_the_named_case() {
     }
 }
 
+#[tokio::test]
+async fn head_backup_wire_defects_fail_the_named_case() {
+    let name = "head_backup_valid_and_declared";
+    for (since_ms, declares, reason) in [
+        (1_790_000_000_000, true, None),
+        (0, true, Some("backup.since_ms must be a time")),
+        (
+            1_790_000_000_000,
+            false,
+            Some("backup without declaring head_backup"),
+        ),
+    ] {
+        let report = run(&FakeSubject::new(Defects {
+            head_backup_since_ms: Some(since_ms),
+            declare_head_backup: declares,
+            ..Defects::default()
+        }))
+        .await;
+        let Some(reason) = reason else {
+            assert_none_failed_but(&report, &[]);
+            continue;
+        };
+        let failure = failed(&report, name);
+        assert!(failure.contains(reason), "{name}: {failure}");
+        assert_none_failed_but(&report, &[name]);
+    }
+}
+
 fn head_sender_outcome(report: &SuiteReport) -> &CaseOutcome {
     report
         .outcome("head_sender_is_callers_effective_grant")

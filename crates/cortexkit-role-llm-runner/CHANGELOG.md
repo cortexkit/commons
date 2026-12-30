@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.117
+
+- New describe group `head_backup` (`head_backup::HeadBackup`, §9.43): `session.head` says when this computer doesn't back the chat's new messages up, since when and why. A chat can then show it where the person writes.
+
 ## 0.10.116
 
 - Contract: a run that ends before it starts withdraws its open question about spending, too (section 6.2). For `answer_check`, the form in which an answer is delivered doesn't matter, and a shortened message still counts as the same one (section 9.42). No change to the types.

@@ -56,6 +56,7 @@ pub mod errors;
 pub mod finish;
 pub mod fork_answer;
 pub mod harness_move;
+pub mod head_backup;
 pub mod head_selection;
 pub mod history;
 pub mod hooked_message;
@@ -600,6 +601,9 @@ pub mod capabilities {
     pub const HEAD_SENDER: &str = "head_sender";
     /// The refusal recovery round in force on `session.head`; absence means no round.
     pub const HEAD_FALLBACK: &str = "head_fallback";
+    /// `backup` on `session.head` when this computer doesn't back the chat up;
+    /// absence means there is nothing to say (§9.43).
+    pub const HEAD_BACKUP: &str = "head_backup";
     /// `session.send` with `delivery_order`: an ordered list of delivery
     /// modes, plan-named senders and plan templates for system-authority
     /// text.
@@ -868,6 +872,7 @@ pub mod capabilities {
         (SESSION_USAGE, &[ops::SESSION_HEAD]),
         (HEAD_SENDER, &[ops::SESSION_HEAD]),
         (HEAD_FALLBACK, &[ops::SESSION_HEAD]),
+        (HEAD_BACKUP, &[ops::SESSION_HEAD]),
         (DELIVERY_ORDER, &[ops::SESSION_SEND]),
         (TEMPLATE_DATETIME, &[ops::SESSION_SEND]),
         (SENDER_SUCCESSION, &[ops::SESSION_SEND]),

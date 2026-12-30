@@ -216,6 +216,20 @@ pub fn checked_head(body: Value) -> Result<HeadMeta, String> {
     }) {
         return Err("session.head.model includes both variant and default_variant".into());
     }
+    if let Some(backup) = &head.backup {
+        backup
+            .check()
+            .map_err(|error| format!("invalid session.head.backup: {error}"))?;
+        if let Some(unknown) = body["backup"].as_object().and_then(|members| {
+            members
+                .keys()
+                .find(|name| !["state", "since_ms", "causes"].contains(&name.as_str()))
+        }) {
+            return Err(format!(
+                "session.head.backup has an unknown member {unknown}"
+            ));
+        }
+    }
     if let Some(fallback) = &head.fallback {
         fallback
             .check()

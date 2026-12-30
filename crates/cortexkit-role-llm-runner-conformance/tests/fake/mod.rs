@@ -534,6 +534,8 @@ pub struct Defects {
     pub head_sender_a_idle_start: bool,
     pub head_fallback_until: Option<&'static str>,
     pub declare_head_fallback: bool,
+    pub head_backup_since_ms: Option<u64>,
+    pub declare_head_backup: bool,
     pub session_usage_sum_wrong: bool,
     pub session_usage_since_wrong: bool,
     pub session_usage_reset_on_rewind: bool,
@@ -6900,6 +6902,15 @@ impl Module {
                     cortexkit_role_llm_runner::read::LastRunError::new("transient"),
                 );
             }
+            if let Some(since_ms) = self.world.defects.head_backup_since_ms {
+                if session.starts_with("cf-head-backup-") {
+                    head =
+                        head.with_backup(cortexkit_role_llm_runner::head_backup::HeadBackup::new(
+                            cortexkit_role_llm_runner::head_backup::states::STOPPED,
+                            since_ms,
+                        ));
+                }
+            }
             if let Some(until) = self.world.defects.head_fallback_until {
                 if session.starts_with("cf-head-fallback-") {
                     head = head.with_fallback(cortexkit_role_llm_runner::read::HeadFallback::new(
@@ -8634,6 +8645,11 @@ impl FakeSubject {
                             self.defects
                                 .declare_head_fallback
                                 .then(|| groups::HEAD_FALLBACK.to_owned()),
+                        )
+                        .chain(
+                            self.defects
+                                .declare_head_backup
+                                .then(|| groups::HEAD_BACKUP.to_owned()),
                         )
                         .chain(
                             self.output_refs_group
