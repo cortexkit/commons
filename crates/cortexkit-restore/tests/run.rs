@@ -481,3 +481,26 @@ fn restore_here_reader_still_reads_result_when_other_members_sit_beside_it() {
     assert!(HereReply::read(br#"{"error": "unknown"}"#).is_err());
     assert!(HereReply::read(b"not json").is_err());
 }
+
+#[test]
+fn a_half_placed_module_is_named_also_without_a_run() {
+    let old = RestoreActiveReply::new(None);
+    assert_eq!(old.half_placed().unwrap(), None);
+
+    let whole = RestoreActiveReply::new(None).with_half_placed([].into());
+    assert_eq!(
+        serde_json::to_value(&whole).unwrap(),
+        serde_json::json!({"op": "restore.active", "half_placed": []})
+    );
+    assert_eq!(whole.half_placed().unwrap(), Some([].into()));
+
+    let stopped = r#"{"op":"restore.active","half_placed":["example","other"]}"#;
+    let stopped: RestoreActiveReply = serde_json::from_str(stopped).unwrap();
+    assert_eq!(stopped.active_run(), None);
+    let named = ["example".to_owned(), "other".to_owned()].into();
+    assert_eq!(stopped.half_placed().unwrap(), Some(named));
+
+    let odd = r#"{"op":"restore.active","half_placed":"example"}"#;
+    let odd: RestoreActiveReply = serde_json::from_str(odd).unwrap();
+    assert!(odd.half_placed().is_err());
+}

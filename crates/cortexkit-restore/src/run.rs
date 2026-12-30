@@ -1,6 +1,6 @@
 //! `restore.run`, `restore.active` and `restore.here` (contract section 5).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
 
@@ -388,6 +388,27 @@ impl RestoreActiveReply {
 
     pub fn active_run(&self) -> Option<&str> {
         self.run.as_deref()
+    }
+
+    /// Adds `half_placed`, see [`RestoreActiveReply::half_placed`].
+    #[must_use]
+    pub fn with_half_placed(mut self, modules: BTreeSet<String>) -> Self {
+        self.extra
+            .insert("half_placed".to_owned(), modules.into_iter().collect());
+        self
+    }
+
+    /// The modules whose data a restore or its undo has begun to replace and not
+    /// finished, whether or not a run is under way. A backup of such a folder could
+    /// take the place of a good one, so Backup and Restore leaves it unread.
+    ///
+    /// `Ok(None)`: the service is too old to say it. An error: the service names
+    /// modules in a form that can't be read, so none of them counts as whole.
+    pub fn half_placed(&self) -> Result<Option<BTreeSet<String>>, serde_json::Error> {
+        self.extra
+            .get("half_placed")
+            .map(BTreeSet::deserialize)
+            .transpose()
     }
 }
 

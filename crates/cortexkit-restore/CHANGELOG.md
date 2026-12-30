@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.19
+
+- **For Backup and Restore:** the answer to `restore.active` can name the modules whose data a restore has only half replaced (`RestoreActiveReply::half_placed`), also when no run is under way.
+
 ## 0.1.18
 
 - **For modules:** the query `restore.here_since` says before the yes what a backup of this computer's own older state would take away because it's newer. `HereSinceRequest` and `Call::parse_with_since` read it. A module that doesn't list it is asked as before.
