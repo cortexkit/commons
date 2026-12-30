@@ -14,7 +14,7 @@ use cortexkit_fleet_records::{denies_in_force, result, Cancel};
 use crate::{
     held::{removal_subject, Body, Grant, Held},
     state::{Entry, Outcome, Phase, State, Wait},
-    DenyInForce, Env, GrantId, GrantRef, InEffect, Review, Row, Rules, Tap, Waiting,
+    DeniesKept, DenyInForce, Env, GrantId, GrantRef, InEffect, Review, Row, Rules, Tap, Waiting,
 };
 
 pub(crate) struct Evaluation {
@@ -458,6 +458,16 @@ impl<'a> Cancels<'a> {
         seen.retain(|id| self.grants.contains(id));
         seen.into_iter().collect()
     }
+}
+
+/// The denies of one fleet, whichever is the current one.
+pub(crate) fn denies_kept(state: &State, fleet_id: &str, env: &Env<'_>) -> DeniesKept {
+    let there = Env {
+        fleet_id: Some(fleet_id),
+        ..*env
+    };
+    let Denied { denies, unread, .. } = Denied::collect(state, &there);
+    DeniesKept { denies, unread }
 }
 
 /// The denies on this computer, as far as somebody has vouched for them.

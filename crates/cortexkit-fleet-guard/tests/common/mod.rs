@@ -18,8 +18,8 @@ use cortexkit_fleet_guard::{
         Computers, Deny, DenyLift, DeviceKey, Grant as GrantRecord, KeyBook, LiftedDeny,
         Record as WireRecord, Revoke, Signer,
     },
-    AnswerState, Cancel, Env, Forbid, Grant, Guard, InEffect, Mark, Record, RecordToSign, Review,
-    Rules, Scope, State, Step, Tap,
+    AnswerState, Cancel, DeniesKept, Env, Forbid, Grant, Guard, InEffect, Mark, Record,
+    RecordToSign, Review, Rules, Scope, State, Step, Tap,
 };
 use ed25519_dalek::Signer as _;
 use p256::ecdsa::{Signature, SigningKey};
@@ -761,6 +761,10 @@ impl Module {
 
     pub fn to_sign(&self) -> Vec<RecordToSign> {
         self.guard.records_to_sign(&self.state, &self.env())
+    }
+
+    pub fn denies_kept(&self, fleet: &str) -> DeniesKept {
+        self.guard.denies_kept(&self.state, fleet, &self.env())
     }
 
     /// The numbers of the denies in force that can be read.

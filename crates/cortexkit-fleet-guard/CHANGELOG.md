@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.13
+
+- `Guard::denies_kept` reads the denies of a fleet that the computer may have left, for a module that keeps a "Don't allow" when the computer moves to another account.
+
 ## 0.3.12
 
 - The contract no longer lets a module go by the order of messages when a "caught up" names no question.

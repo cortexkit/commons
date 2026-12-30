@@ -108,6 +108,17 @@ impl InEffect {
     }
 }
 
+/// What [`Guard::denies_kept`] finds.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[non_exhaustive]
+pub struct DeniesKept {
+    /// Sorted by id.
+    pub denies: Vec<DenyInForce>,
+    /// The ids of those that this version can't read, sorted. Nobody here can tell what they
+    /// forbid, so the module can't take them over yet.
+    pub unread: Vec<DenyId>,
+}
+
 /// A "Don't allow" that counts on this computer. It has no end of its own: only a lift from a
 /// person's device ends it.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]

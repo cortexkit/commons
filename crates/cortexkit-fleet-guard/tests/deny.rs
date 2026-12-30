@@ -500,6 +500,28 @@ fn without_keys_the_last_result_about_a_lift_stays() {
 }
 
 #[test]
+fn the_denies_of_a_fleet_can_be_read_after_the_computer_left_it() {
+    let (first, lifted, unread) = (no_hammer(1), no_hammer(2), DenySpec::unread(3));
+    let mut module = Module::new();
+    for deny in [&first, &lifted, &unread] {
+        module.deliver(&deny.sign());
+    }
+    module.deliver(&lift(4, &[&lifted], NOW));
+    let before = module.in_effect.clone();
+
+    for fleet in [Some(FLEET), Some(OTHER_FLEET), None] {
+        module.fleet = fleet.map(Into::into);
+        module.recheck();
+        module.restart();
+        let kept = module.denies_kept(FLEET);
+        assert_eq!(kept.denies, before.denies, "{fleet:?}");
+        assert_eq!(kept.unread, [id(3)], "{fleet:?}");
+        assert_eq!(module.denies_kept(OTHER_FLEET), Default::default());
+    }
+    assert_eq!(module.denies(), [0; 0]);
+}
+
+#[test]
 fn a_lift_rests_while_another_fleet_is_the_current_one() {
     let (mut module, _) = lifted();
     module.fleet = Some(OTHER_FLEET.into());
