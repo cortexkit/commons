@@ -2202,7 +2202,7 @@ step with the real price. At a limit that asks the person, one message got two c
 - [pinned] Beside `request_input_tokens` the router doesn't read `initial_input_bytes`. The size is an estimate, so by itself it never refuses a request and never leaves
   a sign-in out. A sign-in that a provider has refused for a request of this size stays out as before (`request_too_large`).
 - [pinned] **The router's price** for a placement without `est_covers: "run"` is the whole first step on the sign-in it asks about: the input that isn't expected from the cache at the input
-  rate, the rest at the rate for cache reads (without such a rate at the input rate), and an expected output. The expected output is what this model usually writes in a step on this computer; if nothing is known, the
+  rate, the rest at the rate for cache reads (without such a rate at the input rate), and an expected output. Where the price depends on the length of the prompt, the whole `request_input_tokens` decide the rate band for all three. The expected output is what this model usually writes in a step on this computer; if nothing is known, the
   smaller of the model's own maximum and a fixed reserve of the router. It is asked without `max_cost_nanos`. In a search among keys (§9.1.5) each question has its own key's price.
 - [pinned] With `run_id` the router passes the run on in its question, as `run: {runner, run_id}`: `runner` is the module that sent the request, as the service attests it. It does so only while the owner
   lists `budget-run-approval-placement/v1`, and otherwise leaves the member out. Every question of a search among keys names the run, too, so that they differ only in key, price and `card`.
