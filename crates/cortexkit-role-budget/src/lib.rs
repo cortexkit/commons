@@ -423,6 +423,14 @@ pub struct VerdictReply {
         skip_serializing_if = "Option::is_none"
     )]
     pub card_expires_at_ms: Option<u64>,
+    /// On a refusal of a question with `card: "never"`: without `card`, the owner would
+    /// file a card now. `false` means unknown.
+    #[serde(
+        default,
+        deserialize_with = "read_true",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub would_ask: bool,
 }
 
 impl VerdictReply {
@@ -431,7 +439,14 @@ impl VerdictReply {
             verdict,
             approval: None,
             card_expires_at_ms: None,
+            would_ask: false,
         }
+    }
+
+    /// Mark a refusal of a question with `card: "never"` that would be `pending` without it.
+    pub fn with_would_ask(mut self) -> Self {
+        self.would_ask = true;
+        self
     }
 
     pub fn with_approval(mut self, approval: ApprovalCard) -> Self {

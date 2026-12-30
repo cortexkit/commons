@@ -674,7 +674,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-bus-client"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "async-nats",
  "async-trait",
@@ -1151,7 +1151,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-budget"
-version = "0.1.31"
+version = "0.1.32"
 dependencies = [
  "serde",
  "serde_json",
@@ -1262,7 +1262,7 @@ dependencies = [
  "cortexkit-causes",
  "cortexkit-lease",
  "cortexkit-rich-ui-syntax 0.4.2",
- "cortexkit-role-budget 0.1.31",
+ "cortexkit-role-budget 0.1.32",
  "cortexkit-role-tool-provider",
  "serde",
  "serde_jcs",
@@ -1311,7 +1311,7 @@ name = "cortexkit-role-media"
 version = "0.3.12"
 dependencies = [
  "base64 0.22.1",
- "cortexkit-role-budget 0.1.31",
+ "cortexkit-role-budget 0.1.32",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -1335,7 +1335,7 @@ dependencies = [
 name = "cortexkit-role-routing"
 version = "0.10.39"
 dependencies = [
- "cortexkit-role-budget 0.1.31",
+ "cortexkit-role-budget 0.1.32",
  "cortexkit-role-llm-runner 0.10.119",
  "cortexkit-role-media 0.2.3",
  "cortexkit-role-tool-provider",
