@@ -16,15 +16,18 @@ inputs:
   manifest:
     description: Path of release-manifest.json. Its requires_core is used.
     required: true
+  changelog:
+    description: Path of the cumulative CHANGELOG.md. Use this instead of changes.
+    default: ''
   changes:
     description: >-
-      Path of a Markdown file with the changes of this version. Every version
-      but the first one needs it.
+      Legacy path of a Markdown file with this version's changes. Do not use
+      with changelog.
     default: ''
   first-version:
     description: >-
-      The module's first public version. Only its text has no list of changes.
-      It can stay in the workflow for later versions.
+      The module's first public version. Only this version can omit both
+      changelog and changes. It can stay in the workflow for later versions.
     default: ''
   docs:
     description: Address of the docs page, if it isn't https://docs.cortexkit.io/<module-id>/.
@@ -35,7 +38,7 @@ inputs:
       skip that. The default checks it in a workflow run for a tag.
     default: ''
   output:
-    description: Folder that receives title.txt and text.md.
+    description: Folder that receives title.txt, text.md, and any checked CHANGELOG.md.
     default: release-text
 outputs:
   title:
@@ -44,6 +47,9 @@ outputs:
   text-file:
     description: Path of the release's text, for gh release create --notes-file.
     value: ${{ steps.write.outputs.text-file }}
+  changelog-file:
+    description: Path of the checked CHANGELOG.md to upload, if supplied.
+    value: ${{ steps.write.outputs.changelog-file }}
 runs:
   using: composite
   steps:
@@ -61,6 +67,7 @@ runs:
         VERSION: ${{ inputs.version }}
         PAGE: ${{ inputs.page }}
         MANIFEST: ${{ inputs.manifest }}
+        CHANGELOG: ${{ inputs.changelog }}
         CHANGES: ${{ inputs.changes }}
         FIRST_VERSION: ${{ inputs.first-version }}
         DOCS: ${{ inputs.docs }}
@@ -74,5 +81,5 @@ runs:
           *) echo "check-docs must be true or false, not '$CHECK_DOCS'" >&2; exit 1 ;;
         esac
         python -B "$ACTION_PATH/release_text.py" --module-id "$MODULE_ID" --module-name "$MODULE_NAME" \
-          --version "$VERSION" --page "$PAGE" --manifest "$MANIFEST" --changes "$CHANGES" \
+          --version "$VERSION" --page "$PAGE" --manifest "$MANIFEST" --changelog "$CHANGELOG" --changes "$CHANGES" \
           --first-version "$FIRST_VERSION" --docs "$DOCS" --output "$OUTPUT" ${flags[@]+"${flags[@]}"}

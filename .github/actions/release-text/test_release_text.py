@@ -23,6 +23,8 @@ class ReleaseTextTests(unittest.TestCase):
         self.addCleanup(scratch.cleanup)
         self.root = Path(scratch.name)
         self.changes = self.root / "changes.md"
+        self.changelog = self.root / "CHANGELOG.md"
+        self.out = self.root / "out"
         self.outputs = self.root / "outputs"
         self.page("# Sample Plain Name\n\nSample does one thing.\n")
         self.manifest(CORE)
@@ -35,9 +37,9 @@ class ReleaseTextTests(unittest.TestCase):
 
     def run_script(self, *extra, version="0.1.0"):
         return subprocess.run(
-            [sys.executable, str(SCRIPT), "--module-id", "sample", "--version", version,
+            [sys.executable, "-B", str(SCRIPT), "--module-id", "sample", "--version", version,
              "--page", str(self.root / "page.md"), "--manifest", str(self.root / "release-manifest.json"),
-             "--first-version", "0.1.0", "--output", str(self.root / "out"), *extra],
+             "--first-version", "0.1.0", "--output", str(self.out), *extra],
             env={**os.environ, "GITHUB_OUTPUT": str(self.outputs)},
             capture_output=True, text=True, encoding="utf-8", check=False,
         )
@@ -45,14 +47,13 @@ class ReleaseTextTests(unittest.TestCase):
     def text(self, *extra, version="0.1.0"):
         result = self.run_script(*extra, version=version)
         self.assertEqual(result.returncode, 0, result.stderr)
-        out = self.root / "out"
-        return (out / "title.txt").read_text(encoding="utf-8"), (out / "text.md").read_text(encoding="utf-8")
+        return (self.out / "title.txt").read_text(encoding="utf-8"), (self.out / "text.md").read_text(encoding="utf-8")
 
     def refused(self, reason, *extra, version="0.1.0"):
         result = self.run_script(*extra, version=version)
         self.assertNotEqual(result.returncode, 0, result.stdout)
         self.assertIn(reason, result.stderr)
-        self.assertFalse((self.root / "out").exists())
+        self.assertFalse(self.out.exists())
 
     def test_title_and_text_come_from_the_page_and_the_manifest(self):
         self.page(
@@ -89,6 +90,52 @@ class ReleaseTextTests(unittest.TestCase):
         self.refused("no changes given", "--changes", str(self.changes), version="0.2.0")
         self.changes.write_text("# Sample 0.2.0\n", encoding="utf-8")
         self.refused("only a heading", "--changes", str(self.changes), version="0.2.0")
+
+    def test_release_uses_only_the_newest_bullets_and_copies_the_checked_file(self):
+        data = "## 0.2.0\n- Show café names.\n- Keep two  spaces.\n\n## 0.1.0\n- First.".encode("utf-8")
+        self.changelog.write_bytes(data)
+        _, text = self.text("--changelog", str(self.changelog), version="0.2.0")
+        self.assertEqual(text.split("## What's new\n\n")[1], "- Show café names.\n- Keep two  spaces.\n")
+        written = dict(line.split("=", 1) for line in self.outputs.read_text(encoding="utf-8").splitlines())
+        copied = self.out / "CHANGELOG.md"
+        self.assertEqual(Path(written["changelog-file"]), copied)
+        self.assertEqual(copied.read_bytes(), data)
+
+    def test_changelog_and_changes_are_mutually_exclusive_even_for_a_first_release(self):
+        self.refused("either --changelog or --changes, not both", "--changelog", str(self.changelog),
+                     "--changes", str(self.changes))
+
+    def test_newest_heading_must_match_the_release_version(self):
+        self.changelog.write_bytes(b"## 0.3.0\n- Later.\n## 0.2.0\n- Earlier.\n")
+        for version in ("0.4.0", "0.2.0"):
+            with self.subTest(version=version):
+                self.refused(f"CHANGELOG.md: line 1: Put '## {version}' first", "--changelog", str(self.changelog),
+                             version=version)
+
+    def test_changelog_requirements_match_catalog_vectors_without_legacy_changes(self):
+        vectors = json.loads((SCRIPT.parent / "vectors" / "changelog.json").read_text(encoding="utf-8"))
+        for index, case in enumerate(vectors["requirement"]):
+            with self.subTest(case=case):
+                self.out = self.root / f"out-{index}"
+                version = "0.2.0" if case["has_prior_release"] else "0.1.0"
+                extra = []
+                if case["has_changelog"]:
+                    self.changelog.write_bytes(f"## {version}\n- A useful change.\n".encode("utf-8"))
+                    extra = ["--changelog", str(self.changelog)]
+                if case["refusal"]:
+                    self.assertEqual(case["refusal"]["code"], "changelog_missing")
+                    self.refused("pass --changelog or --changes", *extra, version=version)
+                else:
+                    _, text = self.text(*extra, version=version)
+                    self.assertEqual("## What's new\n\n- A useful change.\n" in text, case["has_changelog"])
+                    self.assertEqual((self.out / "CHANGELOG.md").is_file(), case["has_changelog"])
+
+    def test_even_the_first_release_checks_a_supplied_changelog(self):
+        self.changelog.write_bytes(b"## 0.1.0\n- [A link](elsewhere)")
+        self.refused("CHANGELOG.md: line 2: Use plain text", "--changelog", str(self.changelog))
+
+    def test_a_changelog_path_must_exist_even_for_the_first_release(self):
+        self.refused(str(self.changelog), "--changelog", str(self.changelog))
 
     def test_missing_facts_are_refused_instead_of_left_out(self):
         for page, manifest, version, reason in [
