@@ -94,6 +94,10 @@ const HUB_PLEXUS_EVENTS_MAX_MESSAGE_SIZE: i32 = 1024 * 1024;
 // Bounds the hub's disk use (and a hosted hub's storage quota): thirty days of
 // events at up to 1 MiB each would otherwise have no total limit.
 const HUB_PLEXUS_EVENTS_MAX_BYTES: u64 = GIB;
+// Service Connections has no use for an event older than seven days, and a hosted
+// hub pays for the space of every person.
+const HOSTED_PLEXUS_EVENTS_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+const HOSTED_PLEXUS_EVENTS_MAX_BYTES: u64 = 256 * MIB;
 
 // Bound consumers per hub stream without crowding out readers from multiple
 // computers, including overlapping consumers when those readers reconnect.
@@ -683,7 +687,8 @@ pub fn hub_memory_box_streams() -> [HubStreamSpec; 2] {
 /// Publishers set `Nats-Msg-Id` to a key derived from the source's own ids, so
 /// a repeat inside the duplicate window is acknowledged without being stored.
 /// Old events expire, and the oldest are dropped once the stream reaches
-/// 1 GiB: new computers do not replay it from the start.
+/// 1 GiB: new computers do not replay it from the start. This is the stream of a
+/// person's own hub; [`hosted_plexus_events_stream`] is a hosted hub's.
 pub fn hub_plexus_events_stream() -> HubStreamSpec {
     let mut stream = StreamSpec::new(
         StreamKind::HubPlexusEvents,
@@ -696,6 +701,15 @@ pub fn hub_plexus_events_stream() -> HubStreamSpec {
     stream.max_bytes = HUB_PLEXUS_EVENTS_MAX_BYTES;
     stream.discard = DiscardPolicy::Old;
     HubStreamSpec::new(stream)
+}
+
+/// [`hub_plexus_events_stream`] on a hosted hub: seven days and 256 MiB. A computer
+/// that was off for longer misses the events before that.
+pub fn hosted_plexus_events_stream() -> HubStreamSpec {
+    let mut spec = hub_plexus_events_stream();
+    spec.stream.max_age = HOSTED_PLEXUS_EVENTS_MAX_AGE;
+    spec.stream.max_bytes = HOSTED_PLEXUS_EVENTS_MAX_BYTES;
+    spec
 }
 
 pub fn residence_bucket(hub: HubKind) -> KvBucketSpec {
@@ -899,7 +913,10 @@ pub fn hub_streams(box_id: &BoxId, hub_name: &HubName, hub: HubKind) -> Vec<HubS
         spend_totals_bucket(hub).backing_stream,
         fleet_records_bucket(hub).backing_stream,
         fleet_record_results_bucket(hub).backing_stream,
-        hub_plexus_events_stream(),
+        match hub {
+            HubKind::SelfHosted => hub_plexus_events_stream(),
+            HubKind::Hosted => hosted_plexus_events_stream(),
+        },
         plexus_watches_bucket(hub).backing_stream,
         engram_deletions_bucket(hub).backing_stream,
     ]

@@ -50,7 +50,8 @@ publishes when it reaches 1 GiB. Its leaf read and consumer APIs match `HUB_IDLO
 duplicate window is 86,400 seconds (24 hours): a repeat of the same
 `Nats-Msg-Id` within it is acknowledged but not stored. Events expire after 30
 days, messages are capped at 1 MiB, and the oldest events are dropped when the
-stream reaches 1 GiB. Leaves and `plexus` read it only through consumers: no
+stream reaches 1 GiB. On a hosted hub (`hub_plexus_events_hosted`) those two bounds are
+7 days and 256 MiB. Leaves and `plexus` read it only through consumers: no
 `STREAM.MSG.GET`, and direct gets are off.
 
 `hub-module-grants.json` pins the nine modules' federation-account

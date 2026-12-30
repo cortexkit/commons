@@ -142,7 +142,11 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
             spend_totals_bucket(hub).backing_stream,
             fleet_records_bucket(hub).backing_stream,
             fleet_record_results_bucket(hub).backing_stream,
-            hub_plexus_events_stream(),
+            if hub == HubKind::Hosted {
+                hosted_plexus_events_stream()
+            } else {
+                hub_plexus_events_stream()
+            },
             plexus_watches_bucket(hub).backing_stream,
             engram_deletions_bucket(hub).backing_stream,
         ]));
@@ -808,6 +812,7 @@ fn federation_golden_matches_bytes() {
             "fleet_record_results_self_hosted": bucket_json(fleet_record_results_bucket(HubKind::SelfHosted)),
             "fleet_record_results_hosted": bucket_json(fleet_record_results_bucket(HubKind::Hosted)),
             "hub_plexus_events": stream_json(&hub_plexus_events_stream()),
+            "hub_plexus_events_hosted": stream_json(&hosted_plexus_events_stream()),
             "plexus_watches_self_hosted": bucket_json(plexus_watches_bucket(HubKind::SelfHosted)),
             "plexus_watches_hosted": bucket_json(plexus_watches_bucket(HubKind::Hosted)),
             "engram_deletions_self_hosted": bucket_json(engram_deletions_bucket(HubKind::SelfHosted)),
