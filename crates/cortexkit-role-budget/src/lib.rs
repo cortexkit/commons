@@ -72,6 +72,9 @@ pub const SPEND_APPROVAL_PENDING: &str = "spend_approval_pending";
 pub const SPEND_CHECK_UNAVAILABLE: &str = "spend_check_unavailable";
 /// Retryable spender refusal when earlier spending could not be checked in time.
 pub const SPENDING_UNSETTLED: &str = "spending_unsettled";
+/// Final owner refusal of every bind and call while its database is damaged. A
+/// spender treats it as an absent owner; the contract says what differs.
+pub const STORE_DAMAGED: &str = "store_damaged";
 pub const MALFORMED: &str = "malformed";
 pub const NOT_PERMITTED: &str = "not_permitted";
 /// Retryable owner refusal when a required approval card cannot be filed.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.30
+
+- **For owners and spenders:** an owner with a damaged database says ready and refuses every bind and call with `store_damaged` (`STORE_DAMAGED`). For a spender that counts as an absent owner. A new question may then be refused at once, and the refusal carries the owner's cause.
+
 ## 0.1.29
 
 - **For spenders:** look for another eligible key only after a refusal of the very key you asked about; `Verdict::is_own_key_limit` checks that id. Relay known exhaustion only to callers that name `spend-keys-exhausted/v1`.

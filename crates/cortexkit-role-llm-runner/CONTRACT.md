@@ -9853,7 +9853,10 @@ absent or slow". This section says what a chat shows and how it ends.
   ends `error` with that code and without a model step, and nothing was spent. The code is
   retryable: the sender may send the words again as a new send. An app keeps the
   person's words. A sender with nobody in front of it, such as a notice to a Fonso,
-  sends again by itself later.
+  sends again by itself later. When the budget owner refuses with `store_damaged`, or
+  routing's refusal carries the cause `database_damaged`, the runner may end the send at
+  once: waiting can't help before a repair (added in 0.10.118). It passes
+  that cause on.
 - [pinned] **Words that are in the chat already.** Some runners can ask only after the
   words were stored in the chat or handed to a host, whichever program that is. Then the
   send keeps its ordinary receipt and only the run ends that way, as in §9.33. Nobody sends

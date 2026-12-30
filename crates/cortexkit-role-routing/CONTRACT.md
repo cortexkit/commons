@@ -277,7 +277,7 @@ Placement no longer reads these, but `route.account_for`, a runner's
   (`wire::read_reply`, `ReplyShapeError`).
 - [pinned] A refusal is an `ERROR` frame whose body is
   `{code, message, detail}` (`errors::Refusal`). `detail` is an object and is
-  omitted for `spend_check_unavailable` (§9.1); every refusal field other
+  omitted for `spend_check_unavailable` unless it carries `causes` (§9.1); every refusal field other
   than `code` and `message` lives in it.
   A reader decodes a `detail` sent as `null`, or left out, as an empty
   object.
@@ -1631,7 +1631,8 @@ The answer (`account::AccountForAnswer`):
 - [pinned] **While nobody can check a limit** (added in 0.10.18). When the budget owner is
   away and `budget/v1`, "When the owner is absent or slow", says to wait, the router doesn't
   wait itself. It refuses with the error `spend_check_unavailable`, transient, not timed and
-  with no `detail` member. It does so only on a route that named `spend-check-wait/v1` in its
+  without a `detail` member, or with one that holds only `causes` (since 0.10.38), such as the
+  `database_damaged` of a budget owner that refuses with `store_damaged`. It does so only on a route that named `spend-check-wait/v1` in its
   `consumer_capabilities`. An older runner doesn't know the code and may end the run for good,
   so for it the router goes on as before.
   - A caller that names `spend-check-wait/v1` names `account-final-on-resume/v1`, too (added in
