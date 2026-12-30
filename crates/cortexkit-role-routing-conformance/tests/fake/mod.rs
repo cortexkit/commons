@@ -1296,15 +1296,13 @@ impl RoutingRoute for FakeRoute {
             }
             Err(refusal) => {
                 let error = ErrorBody::new(refusal.code.as_str(), refusal.message);
-                Reply::Error(
-                    if refusal.code == RefusalCode::SpendCheckUnavailable
-                        && !self.fault("spend_check_adds_detail")
-                    {
-                        error
-                    } else {
-                        error.with_detail(Value::Object(refusal.detail))
-                    },
-                )
+                Reply::Error(if refusal.code != RefusalCode::SpendCheckUnavailable {
+                    error.with_detail(Value::Object(refusal.detail))
+                } else if self.fault("spend_check_adds_detail") {
+                    error.with_detail(json!({ "limit_nanos": 1 }))
+                } else {
+                    error
+                })
             }
         })
     }
