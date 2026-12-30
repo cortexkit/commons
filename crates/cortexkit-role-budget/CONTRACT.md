@@ -295,6 +295,13 @@ fallback, so a card would only interrupt the person: background indexing, or a
 memory search that falls back to keyword search. Embedding and rerank calls
 both use `kind: "embedding"`.
 
+- **[pinned]** `refuse` may carry `would_ask: true` beside `limit` (added in 0.1.32).
+  An owner sends it only on a refusal of a question with `card: "never"`, and
+  only when the same question without `card` would be answered `pending` at
+  this moment. It opens nothing and promises nothing: asked without `card`, the
+  question is judged anew. Its absence says nothing, because an older owner
+  never sends it. Only `true` counts; a reader takes any other value as absent.
+  It stands on the verdict, never in `limit` or in `spend_limit_reached`.
 - **[pinned]** `card` is an open string with one defined value, `"never"`. An
   owner refuses any other value as `malformed`, so a later value is added
   deliberately, readers first.

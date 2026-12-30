@@ -27,6 +27,7 @@ const MALFORMED_MEDIA_HOLD: &str = "refusal-malformed-media-hold-id.json";
 const UNAVAILABLE_REFUSAL: &str = "refusal-unavailable.json";
 const CARD_NEVER_REQUEST: &str = "verdict-request-card-never.json";
 const CARD_NEVER_REFUSAL: &str = "verdict-refuse-card-never.json";
+const WOULD_ASK_REFUSAL: &str = "verdict-refuse-would-ask.json";
 const UNPRICED_REQUEST: &str = "verdict-request-unpriced.json";
 const UNPRICED_EXTENSION: &str = "verdict-extension-request-unpriced.json";
 const RUN_ESTIMATE_REQUEST: &str = "verdict-request-run-estimate.json";
@@ -495,6 +496,26 @@ fn budget_card_never_samples_show_an_embedding_request_and_a_project_refusal() {
             .with_id("example-project"),
         })
     );
+}
+
+#[test]
+fn a_refusal_without_a_card_can_say_that_it_would_ask() {
+    let plain: VerdictReply = round_trip(CARD_NEVER_REFUSAL);
+    assert!(!plain.would_ask);
+    assert_eq!(
+        round_trip::<VerdictReply>(WOULD_ASK_REFUSAL),
+        plain.with_would_ask()
+    );
+    // Only `true` counts, and nothing else costs the refusal.
+    for other in [json!(false), json!(null), json!("true"), json!(1)] {
+        let mut raw: Value = serde_json::from_slice(&sample(CARD_NEVER_REFUSAL)).unwrap();
+        raw["would_ask"] = other;
+        assert_eq!(
+            decode_verdict_reply_with_approval(json!({ "result": raw }).to_string().as_bytes())
+                .unwrap(),
+            round_trip(CARD_NEVER_REFUSAL)
+        );
+    }
 }
 
 #[test]
@@ -1059,6 +1080,7 @@ fn budget_sample_checksums_cover_every_file() {
     .chain([
         "README.md",
         MEDIA_REQUEST_WITH_FACTS,
+        WOULD_ASK_REFUSAL,
         UNPRICED_REQUEST,
         UNPRICED_EXTENSION,
         "verdict-request-strict.json",

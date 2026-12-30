@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.32
+
+- **For owners and spenders:** a refusal of a question with `card: "never"` may say `would_ask: true`, when the same question without `card` would open a card. A router can then let the runner ask once, with the real price, instead of opening a card of its own first.
+
 ## 0.1.31
 
 - **For media spenders:** while the owner is away, voice messages, live dictation and calls may go on for up to $0.50 for each outage instead of waiting, counted by the spender. Contract only.
