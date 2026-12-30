@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.43
+
+- `key_search_provisional` no longer expects that a renewal makes a new pin generation. A reassignment comes in between now, and its pin has to stay. In a second conversation the old key is only renewed, and the granted key has to take over.
+
 ## 0.12.42
 
 - For `cortexkit-role-routing` 0.10.35. The cases are the same.

@@ -48,6 +48,22 @@ async fn spending_limits_key_search_passes_and_rejects_each_defect_by_name() {
         let report = run_suite(&subject).await;
         assert_eq!(report.failing(), [name], "{}", report.render());
     }
+    for fault in [
+        "key_search_provisional_overwrites",
+        "key_search_provisional_never_moves",
+    ] {
+        let subject = FakeSubject::new(Defects {
+            extension: Some(fault),
+            ..Defects::default()
+        });
+        let report = run_suite(&subject).await;
+        assert_eq!(
+            report.failing(),
+            ["key_search_provisional"],
+            "{fault}: {}",
+            report.render()
+        );
+    }
 }
 
 #[tokio::test]

@@ -68,7 +68,7 @@ impl<S: RoutingSubject> Suite<'_, S> {
         let mut catalog = fixture::catalog();
         let count = match name {
             "key_search_full_list" => 64,
-            "key_search_wider_limit" => 3,
+            "key_search_wider_limit" | "key_search_provisional" => 3,
             _ => 2,
         };
         let template = catalog.accounts[0].clone();
@@ -303,6 +303,64 @@ impl<S: RoutingSubject> Suite<'_, S> {
         Ok(Ending::Passed)
     }
 
+    /// Reassigns the conversation until its pin is on another key than the
+    /// provisional grant; on the same key nobody could tell which pin counts.
+    async fn pin_on_another_key<R: RoutingRoute>(
+        &self,
+        runner: &R,
+        request: &Value,
+        old: &AccountForAnswer,
+        provisional: &AccountForAnswer,
+    ) -> Result<AccountForAnswer, String> {
+        let mut request = request.clone();
+        request["mode"] = json!("reassign");
+        let mut pin = old.pin.clone();
+        for attempt in 1..=2 {
+            request["admission_id"] = json!(format!("key-search-reassign-{attempt}"));
+            request["expected_pin"] = json!({"id":pin.id, "generation":pin.generation});
+            let moved = admitted(runner, &request).await?;
+            if moved.account.credential_id != provisional.account.credential_id {
+                return Ok(moved);
+            }
+            pin = moved.pin;
+        }
+        Err("two reassignments in a row gave the same key".into())
+    }
+
+    /// Without another pin in between the granted key takes the conversation over
+    /// when it starts, and not before. A renewal of the old key isn't another pin,
+    /// whether or not the router counts its generation up.
+    async fn provisional_takes_over<R: RoutingRoute>(
+        &self,
+        runner: &R,
+        mut request: Value,
+    ) -> Result<Ending, String> {
+        request["conversation_key"] = json!("key-search-renewed-chat");
+        request["admission_id"] = json!("key-search-renewed-first");
+        let old = admitted(runner, &request).await?;
+        observe(runner, &old, "admission_started").await?;
+        let mut next = request.clone();
+        next["admission_id"] = json!("key-search-renewed-other");
+        next["other_key"] =
+            json!({"admission_id":old.admission.id, "limited_keys":[old.account.credential_id]});
+        let grant = admitted(runner, &next).await?;
+        let mut renewal = request.clone();
+        renewal["mode"] = json!("renew");
+        renewal["admission_id"] = json!("key-search-renew");
+        renewal["expected_pin"] = json!({"id":old.pin.id, "generation":old.pin.generation});
+        if admitted(runner, &renewal).await?.account.credential_id != old.account.credential_id {
+            return Err("the provisional grant moved the pin before admission_started".into());
+        }
+        observe(runner, &grant, "admission_started").await?;
+        request["admission_id"] = json!("key-search-renewed-next");
+        if admitted(runner, &request).await?.account.credential_id != grant.account.credential_id {
+            return Err(
+                "the started grant didn't take over from a pin that was only renewed".into(),
+            );
+        }
+        Ok(Ending::Passed)
+    }
+
     async fn check_other_key<R: RoutingRoute>(
         &self,
         name: &str,
@@ -380,27 +438,18 @@ impl<S: RoutingSubject> Suite<'_, S> {
                         return Err("replaying the grant asked the budget owner again".into());
                     }
                 } else {
-                    request["admission_id"] = json!("key-search-renew");
-                    request["mode"] = json!("renew");
-                    request["expected_pin"] =
-                        json!({"id":old.pin.id, "generation":old.pin.generation});
-                    let renewed = admitted(runner, &request).await?;
-                    if renewed.account.credential_id != old.account.credential_id
-                        || renewed.pin.generation <= old.pin.generation
-                    {
-                        return Err(
-                            "the provisional grant moved the pin before admission_started".into(),
-                        );
-                    }
+                    // Another pin comes in between: it stays when the granted key starts.
+                    let moved = self
+                        .pin_on_another_key(runner, &request, &old, &grant)
+                        .await?;
                     observe(runner, &grant, "admission_started").await?;
-                    request["admission_id"] = json!("key-search-renew-again");
-                    request["expected_pin"] =
-                        json!({"id":renewed.pin.id, "generation":renewed.pin.generation});
+                    request["admission_id"] = json!("key-search-after-newer-pin");
                     if admitted(runner, &request).await?.account.credential_id
-                        != old.account.credential_id
+                        != moved.account.credential_id
                     {
                         return Err("starting the provisional grant overwrote a newer pin".into());
                     }
+                    return self.provisional_takes_over(runner, request).await;
                 }
                 return Ok(Ending::Passed);
             }

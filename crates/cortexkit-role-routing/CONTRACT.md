@@ -2137,7 +2137,7 @@ may be sent on it.
   - `spend_limit_reached {limit}`: a wider limit ended the search. Never with `keys_exhausted`.
   - The refusals for an owner that is away or not settled (§9.1), as for every admission.
 - [pinned] A grant of this kind is **provisional**. The conversation stays on its present account, and its pin doesn't move, until the runner reports
-  `admission_started` for the new admission. If the pin has changed since the grant, the newer pin stays, and the run goes on with its key. It doesn't end or replace the earlier one. The runner that doesn't use it releases first the new
+  `admission_started` for the new admission, and then only if the active pin is still the one of the grant's time, renewed or not. Otherwise the newer pin stays, and the run goes on with its key. It doesn't end or replace the earlier one. The runner that doesn't use it releases first the new
   hold (`budget.release`) and then the admission (`route.account_release`); the router releases it by itself only when it lapses.
 - [pinned] The step's cost isn't in the request. The router's own question reserves what it always does; the runner extends
   the new hold by the whole step before it sends (llm-runner §9.41). So a key can be granted here and
