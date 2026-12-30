@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.128
+
+- Runner contract 0.10.119. The cases are the same.
+
 ## 0.19.127
 
 - For `cortexkit-role-llm-runner` 0.10.118. No check changes.
