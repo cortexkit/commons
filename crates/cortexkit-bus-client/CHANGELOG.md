@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.6
+
+- Add `HubLogin` for modules that want to open and close their own hub
+  connections. It shares and renews the hub credential without opening a NATS
+  connection itself.
+
 ## 0.7.5
 
 - Add `BucketPosition::is_in_same_bucket`, for a decision that rests on several keys of a hub bucket.

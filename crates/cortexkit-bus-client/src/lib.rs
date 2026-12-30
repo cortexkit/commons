@@ -13,7 +13,7 @@ pub use credentials::HubRef;
 pub use events::{
     EventDelivery, EventItem, EventReader, MalformedDelivery, MalformedReason, Pending,
 };
-pub use hub::{BucketPosition, BucketRead, CreateOutcome, HubBucket, HubClient};
+pub use hub::{BucketPosition, BucketRead, CreateOutcome, HubBucket, HubClient, HubDial, HubLogin};
 pub use live::LiveHints;
 
 use std::{
@@ -376,7 +376,7 @@ async fn renew_credentials(manager: &CredentialManager, now: impl Fn() -> System
             return;
         }
         if revision.hub_unavailable().is_some() {
-            // Connection maintenance is reissuing the credential. Do not keep
+            // Hub recovery is reissuing the credential. Do not keep
             // trying to renew the old lease while ck-bus cannot reach the hub.
             retry = None;
             if revisions.changed().await.is_err() {
@@ -384,13 +384,13 @@ async fn renew_credentials(manager: &CredentialManager, now: impl Fn() -> System
             }
             continue;
         }
-        let retry_delay = retry.take();
+        let (exp, lease_revision) = manager.renewal_schedule().await;
+        let retry_delay = retry.take().filter(|(lease, _)| *lease == lease_revision);
         let wait = async {
-            if let Some(delay) = retry_delay {
+            if let Some((_, delay)) = retry_delay {
                 tokio::time::sleep(delay).await;
                 return;
             }
-            let exp = manager.credential().await.exp;
             // The JWT uses wall time, but the monotonic timer can stop during
             // suspend. Recheck wall time after every bounded sleep.
             loop {
@@ -408,7 +408,7 @@ async fn renew_credentials(manager: &CredentialManager, now: impl Fn() -> System
             }
             () = wait => {}
         }
-        if let Err(error) = manager.renew().await {
+        if let Err(error) = manager.renew_lease(lease_revision).await {
             if matches!(error, Error::HubUnavailable(_)) {
                 continue;
             }
@@ -418,7 +418,7 @@ async fn renew_credentials(manager: &CredentialManager, now: impl Fn() -> System
             if credentials::transient(&error)
                 || matches!(error, Error::Transport(_) | Error::RouteRefused { .. })
             {
-                retry = Some(Duration::from_secs(5));
+                retry = Some((lease_revision, Duration::from_secs(5)));
                 continue;
             }
             // A terminal refusal (notably generation_not_live) must not cause
@@ -441,6 +441,23 @@ const INITIAL_CONNECTION_BACKOFF: Duration = Duration::from_millis(250);
 async fn wait_for_connection_retry(backoff: &mut Duration) {
     tokio::time::sleep(*backoff).await;
     *backoff = (*backoff * 2).min(Duration::from_secs(30));
+}
+
+async fn recover_hub_credential(
+    manager: &CredentialManager,
+    public: &str,
+    revisions: &mut watch::Receiver<credentials::CredentialRevision>,
+    backoff: &mut Duration,
+) -> bool {
+    if manager.reissue(public).await.is_ok() {
+        return true;
+    }
+    // Changes in the outage reason should not bypass the retry pause. A
+    // denied grant, on the other hand, means there is nothing left to retry.
+    tokio::select! {
+        _ = revisions.wait_for(|latest| latest.check_hub_grant().is_err()) => false,
+        () = wait_for_connection_retry(backoff) => true,
+    }
 }
 
 async fn replace_connections(
@@ -484,10 +501,19 @@ async fn replace_connections(
                 continue;
             }
             if revision.hub_unavailable().is_some() {
-                if manager.reissue(&credential.credential_public).await.is_ok() {
-                    continue;
+                if !recover_hub_credential(
+                    manager,
+                    &credential.credential_public,
+                    &mut revisions,
+                    &mut backoff,
+                )
+                .await
+                {
+                    return;
                 }
-            } else if let Ok((replacement, mut replacement_lifetime)) =
+                continue;
+            }
+            if let Ok((replacement, mut replacement_lifetime)) =
                 connect_current(manager.clone(), &credential, timeout, outages).await
             {
                 if revisions.has_changed().unwrap_or(false) {
@@ -884,24 +910,17 @@ async fn connect_current(
             let signing_diagnostics = diagnostics.clone();
             let task = tokio::spawn(async move {
                 let stale = &signing_diagnostics.stale;
-                let signature = manager.sign(&public, nonce).await.inspect_err(|error| {
-                    if matches!(error, Error::Reply(REPLACED_CREDENTIAL)) {
-                        stale.store(true, Ordering::Relaxed);
-                    }
-                })?;
-                // Renewal keeps the signing key but can replace the JWT while
-                // the nonce-signing request is in flight.
-                let credential = manager.credential().await;
-                if credential.credential_public != public {
-                    stale.store(true, Ordering::Relaxed);
-                    return Err(Error::Reply(REPLACED_CREDENTIAL));
-                }
+                let auth = manager
+                    .authenticate(&public, nonce)
+                    .await
+                    .inspect_err(|error| {
+                        if matches!(error, Error::Reply(REPLACED_CREDENTIAL)) {
+                            stale.store(true, Ordering::Relaxed);
+                        }
+                    })?;
                 if stale.load(Ordering::Relaxed) {
                     return Err(Error::Reply(REPLACED_CREDENTIAL));
                 }
-                let mut auth = async_nats::Auth::new();
-                auth.jwt = Some(credential.jwt);
-                auth.signature = Some(signature);
                 Ok(auth)
             });
             let result = task

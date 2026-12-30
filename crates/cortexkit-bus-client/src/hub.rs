@@ -1,5 +1,7 @@
+mod login;
 mod position;
 
+pub use login::{HubDial, HubLogin};
 pub use position::{BucketPosition, BucketRead};
 
 use std::{

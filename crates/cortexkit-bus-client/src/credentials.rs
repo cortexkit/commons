@@ -193,7 +193,9 @@ pub(crate) struct Credential {
     #[serde(skip)]
     box_id: Option<BoxId>,
     #[serde(skip)]
-    hub: Option<HubRef>,
+    pub(crate) hub: Option<HubRef>,
+    #[serde(skip)]
+    lease_revision: u64,
 }
 
 impl Credential {
@@ -388,6 +390,17 @@ impl CredentialManager {
         self.current.read().await.clone()
     }
 
+    pub async fn available_credential(&self) -> Result<Credential> {
+        let current = self.current.read().await;
+        self.revision().check_hub_availability()?;
+        Ok(current.clone())
+    }
+
+    pub async fn renewal_schedule(&self) -> (u64, u64) {
+        let current = self.current.read().await;
+        (current.exp, current.lease_revision)
+    }
+
     pub fn revisions(&self) -> watch::Receiver<CredentialRevision> {
         self.revisions.subscribe()
     }
@@ -448,7 +461,7 @@ impl CredentialManager {
         if self.current.read().await.credential_public != observed_public {
             return Ok(());
         }
-        let credential = Self::issue(&*self.transport, self.hub_module.as_deref())
+        let mut credential = Self::issue(&*self.transport, self.hub_module.as_deref())
             .await
             .map_err(|error| self.record_refusal(revision.number, error))?;
         let mut current = self.current.write().await;
@@ -458,6 +471,7 @@ impl CredentialManager {
         if credential.box_id != current.box_id {
             return Err(Error::Reply("re-issue changed the hub credential box id"));
         }
+        credential.lease_revision = current.lease_revision + 1;
         *current = credential;
         self.revisions.send_modify(|revision| {
             revision.number += 1;
@@ -508,12 +522,33 @@ impl CredentialManager {
         }
     }
 
+    pub async fn authenticate(&self, public: &str, nonce: Vec<u8>) -> Result<async_nats::Auth> {
+        let signature = self.sign(public, nonce).await?;
+        // A renewal during signing can change the JWT, but only a JWT for the
+        // requested key can be used with this signature.
+        let credential = self.current.read().await;
+        if credential.credential_public != public {
+            return Err(Error::Reply(REPLACED_CREDENTIAL));
+        }
+        let mut auth = async_nats::Auth::new();
+        auth.jwt = Some(credential.jwt.clone());
+        auth.signature = Some(signature);
+        Ok(auth)
+    }
+
+    #[cfg(test)]
     pub async fn renew(&self) -> Result<()> {
-        let observed = self.credential().await;
+        self.renew_lease(self.renewal_schedule().await.1).await
+    }
+
+    pub async fn renew_lease(&self, lease_revision: u64) -> Result<()> {
         let _flight = self.flight.lock().await;
         let revision = self.revision();
         revision.check_hub_availability()?;
-        if self.current.read().await.credential_public != observed.credential_public {
+        let observed = self.credential().await;
+        // Another client on this manager may already have renewed this lease
+        // while we were asleep or waiting for the flight lock.
+        if observed.lease_revision != lease_revision {
             return Ok(());
         }
         let method = if self.hub_module.is_some() {
@@ -582,6 +617,7 @@ impl CredentialManager {
                 let mut current = self.current.write().await;
                 current.jwt = renewal.jwt;
                 current.exp = renewal.exp;
+                current.lease_revision += 1;
                 if let Some(hub) = hub.filter(|hub| current.hub.as_ref() != Some(hub)) {
                     current.hub = Some(hub.clone());
                     self.revisions.send_modify(|revision| {
