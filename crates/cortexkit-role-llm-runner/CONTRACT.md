@@ -506,6 +506,7 @@ format stays between the catalog and the runner.
 | `session_usage` | `session.head` with durable, incremental session spend in `usage` | §4.3 |
 | `head_sender` | `session.head` with the attested caller's effective delivery grant in `sender`; absence means no grant | §4.3 |
 | `head_fallback` | `session.head` with `fallback` whenever a refusal recovery round is in force; absence means no round | §4.3 |
+| `head_backup` | `session.head` with `backup` whenever this computer doesn't back the chat's new messages up; absence means nothing to say | §9.43 |
 | `delivery_order` | `session.send` with a list in `delivery`, plan-named senders and plan templates | §9.7 |
 | `template_datetime` | `session.send` with plan template `datetime` slots; no added op | §9.7 |
 | `app_readers` | Plan-named read admission; adds no operation of its own | §9.19 |
@@ -1495,6 +1496,9 @@ that a model meant as content; it does not tell decoration from content.
   - No event announces the end of a round. A step that ends it already
     changes the session, which head readers follow, and an idle end is
     covered by the read-time rule above.
+- [pinned] `backup?: {state, since_ms, causes?}` (`head_backup::HeadBackup`, added
+  in 0.10.117) says that this computer doesn't back the chat's new messages up
+  (§9.43).
 - [pinned] `last_run_rich_ui?: {dialect, catalog_digest}`
   (`read::HeadMeta::last_run_rich_ui`, added in 0.7.14, defined as below
   since 0.10.41) is the rich UI stamp in force for the run `last_run_state`
@@ -10219,6 +10223,33 @@ group the runner notices it at the end of the turn, tells the model once, and le
   model's end and that write checks again and comes to the same answer; after it the run goes on with the step. A fork or a move at that
   point takes the fact along and reminds nobody a second time for the same message. An undo of the reminder's place takes both away.
 - [pinned] Compaction and backup read the reminder like every message of the runner's own; it's no transcript change beyond an added entry.
+
+### 9.43 `head_backup`: a chat that isn't being backed up from this computer
+
+A chat's backup can stop while the chat goes on: another computer has it, the storage refused, or nothing gets
+through. The program's health says so, but nobody looks there while they write in a chat. With this group the chat
+says it.
+
+- [pinned] `head_backup` is an opt-in describe group (added in 0.10.117). A runner that declares it serves
+  `backup: {state: string, since_ms: u64, causes?: [...]}` on `session.head` whenever one of the states below holds.
+  Its absence then means that there is nothing to say; without the group it means unknown. It adds no operation.
+- [pinned] `state` is an open string:
+  - `elsewhere`: another computer has the chat's backup, for example after it took the chat over.
+  - `stopped`: the backup was refused, and trying again can't help. A person or an update has to change something.
+  - `behind`: the runner goes on trying by itself, but nothing got through for 15 minutes. A shorter
+    delay isn't reported.
+
+  When more than one holds, the runner reports the first in this order. A reader that doesn't know a value still says that new messages aren't being backed up.
+- [pinned] `since_ms` is when this began, in Unix-epoch milliseconds: for `elsewhere` and `stopped` the refusal, for `behind` the
+  oldest message or change that is still waiting. It stays the same while the state stays, also after a
+  restart of the runner. Another state gets its own.
+- [pinned] `causes` are the reasons in the shared form (§6.1.3), with the codes that the program's health uses for the same
+  problem. A cause names nothing of another chat.
+- [pinned] The member is absent for a chat whose backup isn't switched on, for a chat that is never backed up, and during the
+  short hand-over that every move to another computer makes.
+- [pinned] When `backup` comes, changes or goes away, the head's `updated_at` moves, and a runner that tells readers about a
+  changed head tells them of this, too. `history_version`, ordinals and the chat's content stay as they are.
+- [pinned] It blocks nothing: a message is taken, a run goes on and a model gets no word of it.
 
 ## 10. `session.baseline` and the admission reply
 

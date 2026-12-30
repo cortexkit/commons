@@ -2104,7 +2104,11 @@ mod tests {
         );
         let without_head = major.clone();
         major.ops.push(ops::SESSION_HEAD.into());
-        for group in [capabilities::HEAD_SENDER, capabilities::HEAD_FALLBACK] {
+        for group in [
+            capabilities::HEAD_SENDER,
+            capabilities::HEAD_FALLBACK,
+            capabilities::HEAD_BACKUP,
+        ] {
             let mut describe = RoleDescribe::new(vec![without_head.clone()], "0.6.2")
                 .with_capabilities(vec![group.into()])
                 .with_session_capabilities_from("baseline");

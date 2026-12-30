@@ -791,6 +791,8 @@ pub const CASES: &[CaseSpec] = &[
          "when role.describe declares head_sender, A gets supported modes minus idle_start, B gets every supported mode and interrupt, the unnamed caller gets no grant or is refused scope_owner_mismatch, and the owner gets owner=true; with app_readers the plan lists A and B as readers, and without it a scope_owner_mismatch refusal of A or B makes the case inapplicable"),
     case("head_fallback_valid_and_declared", &[],
          "when session.head serves fallback, the round fields are valid and role.describe declares head_fallback"),
+    case("head_backup_valid_and_declared", &[],
+         "when session.head serves backup, its fields are valid, it has no others, and role.describe declares head_backup"),
     case("message_senders_rows_name_their_sender", &[Capability::HistoryDisplay, Capability::HostHistory, Capability::LiveEvents, Capability::DeliveryOrder, Capability::ClientMessageId, Queue, TranscriptReads],
          "with message_senders and named-principal routes, sender B's start and join messages name B and their client ids by message_started; the join's step receipt has as ref the mid of its message; model replies have no sender; opted-in raw reads name the sender with read_display_facts; live timing and joins are individually inapplicable without adapter support"),
     case("refresh_added_sender_admitted_at_acceptance", &[],

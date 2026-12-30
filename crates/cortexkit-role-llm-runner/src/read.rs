@@ -2210,6 +2210,10 @@ pub struct HeadMeta {
     /// Absence means there is no round only with the `head_fallback` group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback: Option<HeadFallback>,
+    /// This computer doesn't back the chat's new messages up, and why (§9.43).
+    /// Absence means there is nothing to say only with the `head_backup` group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<crate::head_backup::HeadBackup>,
     /// The tier a send naming none would use next. Values are open on read.
     /// Under `head_selection`, absence means standard; otherwise it is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2500,6 +2504,7 @@ impl HeadMeta {
             model: None,
             model_change: None,
             fallback: None,
+            backup: None,
             service_tier: None,
             usage: None,
             sender: None,
@@ -2628,6 +2633,11 @@ impl HeadMeta {
 
     pub fn with_fallback(mut self, fallback: HeadFallback) -> Self {
         self.fallback = Some(fallback);
+        self
+    }
+
+    pub fn with_backup(mut self, backup: crate::head_backup::HeadBackup) -> Self {
+        self.backup = Some(backup);
         self
     }
 
