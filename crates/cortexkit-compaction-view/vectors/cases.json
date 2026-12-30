@@ -4,7 +4,7 @@
     "function": "plan_version",
     "input": {},
     "output": {
-      "ok": 5
+      "ok": 6
     }
   },
   {
@@ -4895,7 +4895,7 @@
     }
   },
   {
-    "name": "a section reference keeps its number but not its sign",
+    "name": "a section reference stays",
     "function": "clean_reply",
     "input": {
       "text": "See §5.1 of the spec."
@@ -4903,7 +4903,7 @@
     "output": {
       "ok": {
         "model_tag": null,
-        "text": "See 5.1 of the spec."
+        "text": "See §5.1 of the spec."
       }
     }
   },
@@ -5978,7 +5978,7 @@
     "output": {
       "ok": {
         "model_tag": null,
-        "text": "5.1 applies"
+        "text": "§5.1 applies"
       }
     }
   },
@@ -5991,7 +5991,7 @@
     "output": {
       "ok": {
         "model_tag": null,
-        "text": "12.3 and"
+        "text": "§12.3 and §4"
       }
     }
   },
@@ -6030,7 +6030,7 @@
     "output": {
       "ok": {
         "model_tag": null,
-        "text": "note"
+        "text": "§7: note"
       }
     }
   },
@@ -6043,7 +6043,7 @@
     "output": {
       "ok": {
         "model_tag": null,
-        "text": "a word"
+        "text": "§7a word"
       }
     }
   },
@@ -6056,7 +6056,7 @@
     "output": {
       "ok": {
         "model_tag": null,
-        "text": "trailing"
+        "text": "trailing §"
       }
     }
   },
@@ -6069,7 +6069,7 @@
     "output": {
       "ok": {
         "model_tag": null,
-        "text": "double"
+        "text": "§§ double"
       }
     }
   },
@@ -6160,7 +6160,7 @@
     "output": {
       "ok": {
         "model_tag": null,
-        "text": "x not a tag"
+        "text": "§x§ not a tag"
       }
     }
   },
@@ -6212,7 +6212,7 @@
     "output": {
       "ok": {
         "model_tag": null,
-        "text": "closer"
+        "text": "§6) closer"
       }
     }
   },
@@ -6225,7 +6225,7 @@
     "output": {
       "ok": {
         "model_tag": null,
-        "text": "closer"
+        "text": "§6] closer"
       }
     }
   },
@@ -6238,7 +6238,7 @@
     "output": {
       "ok": {
         "model_tag": null,
-        "text": "dash"
+        "text": "§6- dash"
       }
     }
   },
@@ -6251,7 +6251,7 @@
     "output": {
       "ok": {
         "model_tag": null,
-        "text": "_ under"
+        "text": "§6_ under"
       }
     }
   },
@@ -17266,6 +17266,344 @@
           }
         }
       ]
+    }
+  },
+  {
+    "name": "reply cleaning, version 6: a section reference with a space keeps its sign",
+    "function": "clean_reply",
+    "input": {
+      "text": "Nach § 433 Abs. 1 BGB"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "Nach § 433 Abs. 1 BGB"
+      }
+    }
+  },
+  {
+    "name": "plan version 5: a section reference with a space keeps its sign",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "Nach § 433 Abs. 1 BGB"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "Nach  433 Abs. 1 BGB"
+      }
+    }
+  },
+  {
+    "name": "reply cleaning, version 6: a section reference without a space stays whole",
+    "function": "clean_reply",
+    "input": {
+      "text": "Nach §433 BGB, §5a und §5.1"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "Nach §433 BGB, §5a und §5.1"
+      }
+    }
+  },
+  {
+    "name": "plan version 5: a section reference without a space stays whole",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "Nach §433 BGB, §5a und §5.1"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "Nach  BGB, a und 5.1"
+      }
+    }
+  },
+  {
+    "name": "reply cleaning, version 6: a double section sign stays",
+    "function": "clean_reply",
+    "input": {
+      "text": "vgl. §§ 5-7 und §§ 812 ff."
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "vgl. §§ 5-7 und §§ 812 ff."
+      }
+    }
+  },
+  {
+    "name": "plan version 5: a double section sign stays",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "vgl. §§ 5-7 und §§ 812 ff."
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "vgl.  5-7 und  812 ff."
+      }
+    }
+  },
+  {
+    "name": "reply cleaning, version 6: punctuation and Markdown around a reference stay",
+    "function": "clean_reply",
+    "input": {
+      "text": "as (§5) says, §5, §6 and **§7**."
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "as (§5) says, §5, §6 and **§7**."
+      }
+    }
+  },
+  {
+    "name": "plan version 5: punctuation and Markdown around a reference stay",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "as (§5) says, §5, §6 and **§7**."
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "as ( says,   and ***."
+      }
+    }
+  },
+  {
+    "name": "reply cleaning, version 6: a lone section sign stays",
+    "function": "clean_reply",
+    "input": {
+      "text": "the § sign"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "the § sign"
+      }
+    }
+  },
+  {
+    "name": "plan version 5: a lone section sign stays",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "the § sign"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "the  sign"
+      }
+    }
+  },
+  {
+    "name": "reply cleaning, version 6: a reply of only a section sign stays",
+    "function": "clean_reply",
+    "input": {
+      "text": "§"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "§"
+      }
+    }
+  },
+  {
+    "name": "plan version 5: a reply of only a section sign stays",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "§"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": ""
+      }
+    }
+  },
+  {
+    "name": "reply cleaning, version 6: a reference behind the reply's own number stays",
+    "function": "clean_reply",
+    "input": {
+      "text": "§12§ §5 of the contract"
+    },
+    "output": {
+      "ok": {
+        "model_tag": 12,
+        "text": "§5 of the contract"
+      }
+    }
+  },
+  {
+    "name": "plan version 5: a reference behind the reply's own number stays",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "§12§ §5 of the contract"
+    },
+    "output": {
+      "ok": {
+        "model_tag": 12,
+        "text": "of the contract"
+      }
+    }
+  },
+  {
+    "name": "reply cleaning, version 6: a number without its closing sign that opens the reply goes",
+    "function": "clean_reply",
+    "input": {
+      "text": "§42 files changed"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "files changed"
+      }
+    }
+  },
+  {
+    "name": "plan version 5: a number without its closing sign that opens the reply goes",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "§42 files changed"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "files changed"
+      }
+    }
+  },
+  {
+    "name": "reply cleaning, version 6: a number that opens the reply without whitespace after it stays",
+    "function": "clean_reply",
+    "input": {
+      "text": "§42important"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "§42important"
+      }
+    }
+  },
+  {
+    "name": "plan version 5: a number that opens the reply without whitespace after it stays",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "§42important"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "important"
+      }
+    }
+  },
+  {
+    "name": "reply cleaning, version 6: a number with an improvised closer goes",
+    "function": "clean_reply",
+    "input": {
+      "text": "mid §103012$ text §11865ҩ"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "mid  text"
+      }
+    }
+  },
+  {
+    "name": "plan version 5: a number with an improvised closer goes",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "mid §103012$ text §11865ҩ"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "mid  text"
+      }
+    }
+  },
+  {
+    "name": "reply cleaning, version 6: every improvised closer goes",
+    "function": "clean_reply",
+    "input": {
+      "text": "a§1$b§2ҩc§3>d§4<e§5^f§6~g§7=h§8{i§9}j§10#k§11@l§12\\m"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "abcdefghijklm"
+      }
+    }
+  },
+  {
+    "name": "plan version 5: every improvised closer goes",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "a§1$b§2ҩc§3>d§4<e§5^f§6~g§7=h§8{i§9}j§10#k§11@l§12\\m"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "abcdefghijklm"
+      }
+    }
+  },
+  {
+    "name": "reply cleaning, version 6: a whole tag that a removal put together goes",
+    "function": "clean_reply",
+    "input": {
+      "text": "a §§1§2§ b"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "a  b"
+      }
+    }
+  },
+  {
+    "name": "plan version 5: a whole tag that a removal put together goes",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "a §§1§2§ b"
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "a  b"
+      }
+    }
+  },
+  {
+    "name": "plan version 5: a section reference keeps its number but not its sign",
+    "function": "clean_reply_for_plan",
+    "input": {
+      "plan_version": 5,
+      "text": "See §5.1 of the spec."
+    },
+    "output": {
+      "ok": {
+        "model_tag": null,
+        "text": "See 5.1 of the spec."
+      }
     }
   }
 ]

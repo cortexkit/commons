@@ -257,9 +257,9 @@ pub fn cleared_ride(form: RideForm, route_clears: bool) -> RideRender {
 pub enum RideRule {
     /// Plan version 2: the rides still render after the replaced output.
     KeepAfterReplacedOutput,
-    /// Plan versions 3 through 5: a ride renders only while its carrying output
+    /// Plan versions 3 through 6: a ride renders only while its carrying output
     /// does, so replacing the output drops its rides unless the view names
-    /// `delivered` itself. Version 4 changed only reply cleaning.
+    /// `delivered` itself. Versions 4 and 6 changed only reply cleaning.
     FollowOutput,
 }
 
@@ -269,7 +269,7 @@ impl RideRule {
     pub fn for_version(version: u32) -> Option<Self> {
         match version {
             2 => Some(RideRule::KeepAfterReplacedOutput),
-            3..=5 => Some(RideRule::FollowOutput),
+            3..=6 => Some(RideRule::FollowOutput),
             _ => None,
         }
     }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0
+
+- Use compaction-view 0.8 and `PLAN_VERSION` 6. `clean_reply` keeps section
+  signs that belong to a reply's text, such as "§ 433 BGB". The WebAssembly
+  exports, the JavaScript loader and the JSON operation names are unchanged.
+
 ## 0.3.0
 
 - Use compaction-view 0.7 and `PLAN_VERSION` 5. Bound encrypted reasoning can
