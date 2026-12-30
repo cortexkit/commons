@@ -52,8 +52,21 @@ async fn arrange<S: LlmRunnerSubject>(
         .map_err(|error| format!("arranging {scenario:?} workdir: {error}"))
 }
 
-fn detail(path: &str) -> Value {
-    serde_json::to_value(WorkdirMissingDetail::new(path)).expect("workdir detail serializes")
+/// Whether a refusal names the missing folder. A runner that declares `causes`
+/// has them in the same detail, and there `folder_missing` names it once more.
+fn names_the_folder(detail: Option<&Value>, path: &str) -> bool {
+    let Some(Value::Object(mut said)) = detail.cloned() else {
+        return false;
+    };
+    let causes = said.remove("causes");
+    let expected =
+        serde_json::to_value(WorkdirMissingDetail::new(path)).expect("workdir detail serializes");
+    Value::Object(said) == expected
+        && causes
+            .iter()
+            .flat_map(|causes| causes.as_array().into_iter().flatten())
+            .filter(|cause| cause["code"] == "folder_missing")
+            .all(|cause| cause["values"]["folder"] == path)
 }
 
 pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
@@ -213,7 +226,7 @@ async fn refused<S: LlmRunnerSubject<Route: RunnerRoute>>(
     let reply = call(route, ops::SESSION_SEND, params).await?;
     let error = expect_error(ops::SESSION_SEND, reply)?;
     expect_code(ops::SESSION_SEND, &error, INVALID_PARAMS)?;
-    if error.detail != Some(detail(path)) {
+    if !names_the_folder(error.detail.as_ref(), path) {
         return Err(format!("wrong workdir_missing detail: {:?}", error.detail));
     }
     let after = head(route).await?;
@@ -318,7 +331,7 @@ async fn queued<S: LlmRunnerSubject<Route: RunnerRoute>>(
             || !result.error.as_ref().is_some_and(|error| {
                 error.class == "permanent"
                     && error.provider_code == INVALID_PARAMS
-                    && error.detail == Some(detail(&path))
+                    && names_the_folder(error.detail.as_ref(), &path)
             })
             || model_count().await? != before
         {
