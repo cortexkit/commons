@@ -20,13 +20,13 @@ impl FakeRoute {
         if self.fault("select_media_unlisted_kind") {
             params["kind"] = json!("transcribe");
         }
-        if self.fault("select_media_video") {
+        if self.fault("select_media_image") {
             params["requirements"] = json!({});
         }
         let mut request = media::parse_select_media_request(
             &params,
             capabilities::KNOWN,
-            &["transcribe", "video", "synthesize"],
+            &["transcribe", "image", "video", "synthesize"],
         )?;
         if self.fault("select_media_privacy") {
             request.privacy = engine::Privacy::RemoteAllowed;
@@ -109,6 +109,37 @@ impl FakeRoute {
         } else {
             request.engine_request()
         };
+        let unmet = |facts: &cortexkit_role_routing_conformance::MediaRouteFacts| {
+            let wanted = &request.requirements;
+            let ratio = wanted.aspect_ratio.as_ref();
+            let exact = self.fault("select_media_video");
+            [
+                (
+                    "aspect_ratio",
+                    ratio.is_none_or(|ratio| facts.aspect_ratios.contains(ratio)),
+                ),
+                (
+                    "audio",
+                    wanted
+                        .audio
+                        .is_none_or(|audio| facts.audio == Some(audio) || (!audio && !exact)),
+                ),
+                (
+                    "output_duration_ms",
+                    wanted
+                        .output_duration_ms
+                        .is_none_or(|n| facts.max_output_duration_ms.is_some_and(|max| n <= max)),
+                ),
+            ]
+            .into_iter()
+            .filter_map(|(member, met)| (!met).then_some(member))
+            .collect::<Vec<_>>()
+        };
+        let pin_unmet = pin
+            .filter(|pin| candidates.iter().any(|c| key(&c.engine) == **pin))
+            .and_then(|pin| state.selection_facts.media.get(pin))
+            .map(unmet)
+            .filter(|unmet| !unmet.is_empty() && !self.fault("select_media_unmet"));
         candidates.retain(|candidate| {
             let is_listed = list_place(candidate).is_some();
             let e = &candidate.engine;
@@ -127,19 +158,7 @@ impl FakeRoute {
                         .cooldowns
                         .get(&route)
                         .is_some_and(|until| *until > now_ms()))
-                && request
-                    .requirements
-                    .output_duration_ms
-                    .is_none_or(|n| facts.max_output_duration_ms.is_some_and(|max| n <= max))
-                && request
-                    .requirements
-                    .aspect_ratio
-                    .as_ref()
-                    .is_none_or(|s| facts.aspect_ratios.contains(s))
-                && request
-                    .requirements
-                    .audio
-                    .is_none_or(|audio| facts.audio == Some(audio))
+                && unmet(facts).is_empty()
                 && (self.fault("select_media_policy")
                     || (request
                         .exclude
@@ -337,7 +356,12 @@ impl FakeRoute {
         });
         let candidate = candidates.first().ok_or_else(|| {
             if let Some(pin) = pin {
-                Refusal::pin_unavailable(pin, PinUnavailableReason::NotAvailable, None)
+                let mut refusal =
+                    Refusal::pin_unavailable(pin, PinUnavailableReason::NotAvailable, None);
+                if let Some(unmet) = &pin_unmet {
+                    refusal.detail.insert("unmet".into(), json!(unmet));
+                }
+                refusal
             } else {
                 Refusal::no_route(NoRouteReason::AllInadequate, None)
             }

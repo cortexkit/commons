@@ -1542,7 +1542,9 @@ impl FakeRoute {
             describe = describe
                 .with_capability("select_media")
                 .with_capability("select_kind");
-            describe.kinds = ["transcribe", "video", "synthesize"].map(Into::into).into();
+            describe.kinds = ["transcribe", "image", "video", "synthesize"]
+                .map(Into::into)
+                .into();
             if self.search_control && !self.fault("select_search_advertisement") {
                 describe.kinds.push("search".into());
             }

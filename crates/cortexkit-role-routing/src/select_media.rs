@@ -106,10 +106,14 @@ pub struct MediaRequirements {
     /// Relative catalog grade demand, not an engine accuracy score.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iq: Option<u8>,
+    /// Video only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_duration_ms: Option<u64>,
+    /// Image and video only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub aspect_ratio: Option<String>,
+    /// Video only. Only `true` asks something of the engine: every engine meets
+    /// `false`, also one that can make sound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audio: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -275,6 +279,20 @@ pub fn parse_select_media_request<C: AsRef<str>, K: AsRef<str>>(
     let parsed = engine::parse_select_engine_request(&legacy)?;
     if input_characters.is_some() && parsed.kind != engine::Kind::Synthesize {
         return Err(extra.refuse("input_characters", "input_characters requires synthesize"));
+    }
+    let video = parsed.kind == engine::Kind::Video;
+    for (sent, admitted, field) in [
+        (
+            aspect_ratio.is_some(),
+            video || parsed.kind == engine::Kind::Image,
+            "aspect_ratio",
+        ),
+        (output_duration_ms.is_some(), video, "output_duration_ms"),
+        (audio.is_some(), video, "audio"),
+    ] {
+        if sent && !admitted {
+            return Err(extra.refuse(field, "this media kind has no such requirement"));
+        }
     }
     let mut common = value.clone();
     let common_object = common.as_object_mut().unwrap();

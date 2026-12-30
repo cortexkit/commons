@@ -297,3 +297,24 @@ fn bias_local_policy_distinguishes_listed_named_and_last_resort_engines() {
         assert_eq!(kept, candidates);
     }
 }
+
+#[test]
+fn a_requirement_that_the_kind_does_not_have_is_refused_by_name() {
+    let kinds = ["image", "video", "synthesize"];
+    for (field, value, admitted) in [
+        ("aspect_ratio", json!("16:9"), &["image", "video"][..]),
+        ("output_duration_ms", json!(1000), &["video"]),
+        ("audio", json!(false), &["video"]),
+    ] {
+        for kind in kinds {
+            let mut value = request(json!({ field: value }));
+            value["kind"] = json!(kind);
+            let parsed = parse_select_media_request(&value, capabilities::KNOWN, &kinds);
+            if admitted.contains(&kind) {
+                parsed.unwrap();
+            } else {
+                assert_eq!(parsed.unwrap_err().detail["field"], field, "{kind}");
+            }
+        }
+    }
+}
