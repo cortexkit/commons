@@ -7914,7 +7914,7 @@ its host's file storage, not a second copy of the host's media store.
   under the same name.
   Release frees live runner data only: backups already taken follow the backup
   service's own retention.
-- [pinned] **A deleted session's name may be forgotten** (added in 0.10.121). A runner may drop what it keeps of a
+- [pinned] **A deleted session's name may be forgotten** (added in 0.10.120). A runner may drop what it keeps of a
   session that it deleted, after a release or an expiry, once 30 days have passed since the deletion was durable; never
   earlier, never while the deletion is unfinished, and never for a name that is moved, archived or sealed. Until then it
   answers `unknown_session` or `expired` as above. Afterwards the name is one that was never written: `session.head` and
