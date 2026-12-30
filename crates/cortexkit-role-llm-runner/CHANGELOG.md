@@ -3,6 +3,7 @@
 ## 0.10.120
 
 - §6.2: `run.cancel` takes an optional `reason`. `person_stopped` (`run::cancel_reason::PERSON_STOPPED`, `RunCancelRequest::with_reason`) says that a person stopped the run; the runner passes it on in `tool.withdraw`, so the question that a call waits for closes. `session.stop_all`, a stop in a host's own window, and a person's own `interrupt` count the same without the member.
+- §9.14: a runner may forget what it keeps of a deleted session from 30 days after the deletion on. Until then it answers `unknown_session` or `expired` as before.
 
 ## 0.10.119
 
