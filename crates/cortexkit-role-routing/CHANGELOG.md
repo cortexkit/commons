@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.39
+
+- When every key was refused by its own limit and the runner repeats the same `admission_id`, the router asks for the other keys again, too. A limit that the person raised on the second key helps a waiting message at once instead of at midnight. Contract text only.
+
 ## 0.10.38
 
 - `spend_check_unavailable` may carry `detail.causes`, for example that the Spending Tracker's database is damaged. Nothing else goes into its detail.

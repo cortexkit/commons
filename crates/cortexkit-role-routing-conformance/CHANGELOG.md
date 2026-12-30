@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.47
+
+- For `cortexkit-role-routing` 0.10.39. New: `key_search_raised_second`. Both keys are refused, the limit of the second one is raised, and the same `admission_id` gets it.
+
 ## 0.12.46
 
 - For `cortexkit-role-routing` 0.10.38: the spending checks accept `causes` in the detail of `spend_check_unavailable`, and nothing else.
