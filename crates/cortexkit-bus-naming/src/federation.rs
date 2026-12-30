@@ -17,6 +17,16 @@ pub const HUB_ROOMS_STREAM: &str = "HUB_ROOMS";
 pub const HUB_ROOMS_SUBJECT: &str = "ck.fleet.room.>";
 pub const HUB_MEMORY_STREAM: &str = "HUB_MEMORY";
 pub const HUB_MEMORY_SUBJECT: &str = "ck.fleet.memory.*.*";
+/// Changes of shared memories on their way to the other computers. Takes the place of
+/// [`HUB_MEMORY_STREAM`], see [`hub_memory_box_streams`].
+pub const HUB_MEMORY_BOX_STREAM: &str = "HUB_MEMORY_BOX";
+/// One subject for each computer, see [`hub_memory_box_subject`].
+pub const HUB_MEMORY_BOX_SUBJECT: &str = "ck.fleet.membox.*";
+/// The packed, encrypted set of all shared memories, in numbered parts.
+pub const HUB_MEMORY_FILE_STREAM: &str = "HUB_MEMORY_FILE";
+pub const HUB_MEMORY_FILE_SUBJECT: &str = "ck.fleet.memfile.>";
+/// Names the newest file. A writer replaces it with NATS' condition on the subject's last number.
+pub const HUB_MEMORY_FILE_HEAD_SUBJECT: &str = "ck.fleet.memfile.head";
 pub const MEMORY_KIND_PROJECT: &str = "project";
 pub const MEMORY_KIND_WORKSPACE: &str = "workspace";
 pub const MEMORY_KIND_GLOBAL: &str = "global";
@@ -88,6 +98,12 @@ const HUB_PLEXUS_EVENTS_MAX_BYTES: u64 = GIB;
 // Bound consumers per hub stream without crowding out readers from multiple
 // computers, including overlapping consumers when those readers reconnect.
 const HUB_MAX_CONSUMERS: i32 = 256;
+
+const HUB_MEMORY_BOX_MAX_BYTES: u64 = 8 * MIB;
+// The newest file, two older ones and one that is being written.
+const HUB_MEMORY_FILE_MAX_BYTES: u64 = 128 * MIB;
+const HUB_MEMORY_BOX_MAX_MESSAGE_SIZE: i32 = 192 * 1024;
+const HUB_MEMORY_FILE_MAX_MESSAGE_SIZE: i32 = 512 * 1024;
 
 const HUB_MEMORY_MODULE: &str = "magic-context";
 const HUB_ROOMS_MODULE: &str = "prefrontal";
@@ -377,6 +393,45 @@ pub fn hub_plexus_events_consumer_name(box_id: &BoxId) -> String {
     format!("plexus-github-{box_id}")
 }
 
+/// Name a computer's reader of the memory mailbox on `HUB_MEMORY_BOX`.
+pub fn hub_memory_box_consumer_name(box_id: &BoxId) -> String {
+    format!("magic-context-memory-{box_id}")
+}
+
+/// The subject on which this computer puts its memory changes into the mailbox.
+pub fn hub_memory_box_subject(box_id: &BoxId) -> String {
+    format!("ck.fleet.membox.{box_id}")
+}
+
+/// The subject of one part of a packed file. `file` is the writer's random ID for it.
+pub fn hub_memory_file_part_subject(file: &str, part: u32) -> Result<String, NamingError> {
+    validate_token(TokenKind::MemoryOwner, file)?;
+    Ok(format!("ck.fleet.memfile.part.{file}.{part}"))
+}
+
+/// All parts of one packed file, for a purge after a newer file took its place.
+pub fn hub_memory_file_parts_filter(file: &str) -> Result<String, NamingError> {
+    validate_token(TokenKind::MemoryOwner, file)?;
+    Ok(format!("ck.fleet.memfile.part.{file}.*"))
+}
+
+/// What a computer may do on the two streams beside reading them: send into the mailbox
+/// under its own name, write files, delete what a stored file already contains, and take
+/// its own reader away. A purge can't be narrowed to a number or a subject by a
+/// permission. So every computer of the fleet may purge both.
+fn hub_memory_box_grants(box_id: &BoxId) -> Vec<String> {
+    vec![
+        hub_memory_box_subject(box_id),
+        HUB_MEMORY_FILE_SUBJECT.to_owned(),
+        format!("{HUB_API_PREFIX}.STREAM.PURGE.{HUB_MEMORY_BOX_STREAM}"),
+        format!("{HUB_API_PREFIX}.STREAM.PURGE.{HUB_MEMORY_FILE_STREAM}"),
+        format!(
+            "{HUB_API_PREFIX}.CONSUMER.DELETE.{HUB_MEMORY_BOX_STREAM}.{}",
+            hub_memory_box_consumer_name(box_id)
+        ),
+    ]
+}
+
 /// The fixed names that this computer uses on a shared hub stream. Each one
 /// carries the computer's own ID.
 fn hub_consumer_names(box_id: &BoxId, stream: &str) -> Vec<String> {
@@ -386,6 +441,7 @@ fn hub_consumer_names(box_id: &BoxId, stream: &str) -> Vec<String> {
             hub_rooms_repair_consumer_name(box_id),
         ],
         HUB_PLEXUS_EVENTS_STREAM => vec![hub_plexus_events_consumer_name(box_id)],
+        HUB_MEMORY_BOX_STREAM => vec![hub_memory_box_consumer_name(box_id)],
         _ => Vec::new(),
     }
 }
@@ -587,6 +643,40 @@ pub fn hub_memory_stream() -> HubStreamSpec {
     let mut spec = HubStreamSpec::new(stream);
     spec.allow_direct = true;
     spec
+}
+
+/// The small stores for shared memories, which take the place of [`hub_memory_stream`].
+///
+/// They aren't in [`hub_streams`], because their presence is a signal: a computer that
+/// sees the mailbox stops using `HUB_MEMORY`. A new hub makes them instead of
+/// `HUB_MEMORY`. An existing hub makes them in one step with sealing `HUB_MEMORY`.
+///
+/// The mailbox keeps a change until a packed file contains it, and then a computer purges
+/// it. Both refuse a message when they're full: a computer then waits or
+/// packs, and nothing is dropped that somebody hasn't read.
+pub fn hub_memory_box_streams() -> [HubStreamSpec; 2] {
+    let mut mailbox = StreamSpec::new(
+        StreamKind::HubMemoryBox,
+        HUB_MEMORY_BOX_STREAM.to_owned(),
+        vec![HUB_MEMORY_BOX_SUBJECT.to_owned()],
+    );
+    mailbox.max_bytes = HUB_MEMORY_BOX_MAX_BYTES;
+    mailbox.max_message_size = Some(HUB_MEMORY_BOX_MAX_MESSAGE_SIZE);
+    let mut file = StreamSpec::new(
+        StreamKind::HubMemoryFile,
+        HUB_MEMORY_FILE_STREAM.to_owned(),
+        vec![HUB_MEMORY_FILE_SUBJECT.to_owned()],
+    );
+    file.max_bytes = HUB_MEMORY_FILE_MAX_BYTES;
+    file.max_message_size = Some(HUB_MEMORY_FILE_MAX_MESSAGE_SIZE);
+    // A new head takes the old one's place, also in a full stream if it isn't larger.
+    file.max_msgs_per_subject = Some(1);
+    [mailbox, file].map(|mut stream| {
+        stream.discard = DiscardPolicy::New;
+        let mut spec = HubStreamSpec::new(stream);
+        spec.allow_direct = true;
+        spec
+    })
 }
 
 /// A feed of outside-service events for Service Connections on every computer.
@@ -840,6 +930,7 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
     publish.push(format!("$JS.ACK.{inbox}.>"));
     for stream in [
         HUB_MEMORY_STREAM,
+        HUB_MEMORY_BOX_STREAM,
         HUB_ROOMS_STREAM,
         HUB_PLEXUS_EVENTS_STREAM,
     ] {
@@ -878,10 +969,13 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
     ]);
     publish.extend(hub_file_subjects(box_id));
     publish.extend(engram_deletion_subjects(box_id));
+    publish.extend(hub_memory_box_grants(box_id));
     for stream in [
         HUB_IDLOG_STREAM,
         HUB_ROOMS_STREAM,
         HUB_MEMORY_STREAM,
+        HUB_MEMORY_BOX_STREAM,
+        HUB_MEMORY_FILE_STREAM,
         RESIDENCE_STREAM,
         CUTS_STREAM,
         VAULT_SHARED_LOGINS_STREAM,
@@ -917,7 +1011,10 @@ pub fn leaf_user_grant(box_id: &BoxId, hub_name: &HubName) -> LeafUserGrant {
         ] {
             publish.push(format!("{HUB_API_PREFIX}.{suffix}"));
         }
-        publish.extend(hub_consumer_grants(box_id, stream));
+        // The packed files are read by subject, never through a consumer.
+        if stream != HUB_MEMORY_FILE_STREAM {
+            publish.extend(hub_consumer_grants(box_id, stream));
+        }
         // A stream-wide delete grant cannot distinguish who owns a consumer.
         // Unnamed consumers expire after they stop being read. The two fixed
         // room consumer names are the only exceptions on shared streams.
@@ -962,13 +1059,24 @@ impl HubUserGrant {
 pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant> {
     let (streams, extra_publish): (&[&str], _) = match module_id {
         HUB_MEMORY_MODULE => (
-            &[HUB_MEMORY_STREAM],
+            &[
+                HUB_MEMORY_STREAM,
+                HUB_MEMORY_BOX_STREAM,
+                HUB_MEMORY_FILE_STREAM,
+            ],
             [
                 HUB_MEMORY_SUBJECT.to_owned(),
                 format!("$JS.FC.{HUB_MEMORY_STREAM}.*.*"),
+                format!("$JS.FC.{HUB_MEMORY_BOX_STREAM}.*.*"),
+                // Read the head from the leader before a replacement: a direct get
+                // can come from a replica that lags behind.
+                format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{HUB_MEMORY_BOX_STREAM}"),
+                format!("{HUB_API_PREFIX}.STREAM.MSG.GET.{HUB_MEMORY_FILE_STREAM}"),
             ]
             .into_iter()
             .chain(hub_ack_grants(box_id, HUB_MEMORY_STREAM))
+            .chain(hub_ack_grants(box_id, HUB_MEMORY_BOX_STREAM))
+            .chain(hub_memory_box_grants(box_id))
             .collect(),
         ),
         HUB_ROOMS_MODULE => (
@@ -1089,7 +1197,7 @@ pub fn hub_module_grant(box_id: &BoxId, module_id: &str) -> Option<HubUserGrant>
             format!("{HUB_API_PREFIX}.DIRECT.GET.{stream}"),
             format!("{HUB_API_PREFIX}.DIRECT.GET.{stream}.>"),
         ]);
-        if module_id != HUB_FLEET_OUTBOX_MODULE {
+        if module_id != HUB_FLEET_OUTBOX_MODULE && *stream != HUB_MEMORY_FILE_STREAM {
             // A stream-wide delete grant cannot distinguish who owns a consumer.
             // Unnamed consumers expire after they stop being read. Only the room
             // reader gets exact delete grants for its two fixed consumer names.

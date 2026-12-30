@@ -160,6 +160,8 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
             | StreamKind::HubIdlog
             | StreamKind::HubRooms
             | StreamKind::HubMemory
+            | StreamKind::HubMemoryBox
+            | StreamKind::HubMemoryFile
             | StreamKind::KvResidence
             | StreamKind::KvVaultSharedLogins
             | StreamKind::KvVaultManifestActive
@@ -411,7 +413,7 @@ fn federation_leaf_grant_is_unique_scoped_and_has_no_effect_subject() {
     for box_text in [SAMPLE_BOX, "fedcba9876543210fedcba9876543210"] {
         let box_id = BoxId::parse(box_text).unwrap();
         let grant = leaf_user_grant(&box_id, &hub_name);
-        assert_eq!(grant.publish.len(), 129);
+        assert_eq!(grant.publish.len(), 147);
         assert_eq!(grant.subscribe.len(), 5);
         let inbox_suffix = format!("{box_text}_{hub_name}");
         for entries in [&grant.publish, &grant.subscribe] {
@@ -592,6 +594,8 @@ fn base_stream_json(stream: &StreamSpec) -> Value {
             StreamKind::HubIdlog => "hub_idlog",
             StreamKind::HubRooms => "hub_rooms",
             StreamKind::HubMemory => "hub_memory",
+            StreamKind::HubMemoryBox => "hub_memory_box",
+            StreamKind::HubMemoryFile => "hub_memory_file",
             StreamKind::KvResidence => "kv_residence",
             StreamKind::KvVaultSharedLogins => "kv_vault_shared_logins",
             StreamKind::KvVaultManifestActive => "kv_vault_manifest_active",
@@ -776,6 +780,8 @@ fn federation_golden_matches_bytes() {
             "hub_idlog": stream_json(&hub_idlog_stream()),
             "hub_rooms": stream_json(&hub_rooms_stream()),
             "hub_memory": stream_json(&hub_memory_stream()),
+            "hub_memory_box": stream_json(&hub_memory_box_streams()[0]),
+            "hub_memory_file": stream_json(&hub_memory_box_streams()[1]),
             "residence_self_hosted": bucket_json(residence_bucket(HubKind::SelfHosted)),
             "residence_hosted": bucket_json(residence_bucket(HubKind::Hosted)),
             "cuts": stream_json(&cuts_object_store()),
@@ -1029,6 +1035,101 @@ fn federation_memory_stream_preserves_history_and_matches_hub_placement() {
     assert_eq!(memory.allow_direct, rooms.allow_direct);
     assert_eq!(memory.allow_rollup_hdrs, rooms.allow_rollup_hdrs);
     assert_eq!(memory.deny_delete, rooms.deny_delete);
+}
+
+#[test]
+fn federation_small_memory_stores_never_drop_and_are_no_part_of_an_existing_hub() {
+    let [mailbox, file] = hub_memory_box_streams();
+    assert_eq!(mailbox.stream.name, "HUB_MEMORY_BOX");
+    assert_eq!(mailbox.stream.subjects, ["ck.fleet.membox.*"]);
+    assert_eq!(mailbox.stream.max_bytes, 8 * 1024 * 1024);
+    assert_eq!(mailbox.stream.max_msgs_per_subject, None);
+    assert_eq!(mailbox.stream.max_message_size, Some(192 * 1024));
+    assert_eq!(file.stream.name, "HUB_MEMORY_FILE");
+    assert_eq!(file.stream.subjects, ["ck.fleet.memfile.>"]);
+    assert_eq!(file.stream.max_bytes, 128 * 1024 * 1024);
+    assert_eq!(file.stream.max_msgs_per_subject, Some(1));
+    assert_eq!(file.stream.max_message_size, Some(512 * 1024));
+    for spec in [&mailbox, &file] {
+        assert_eq!(spec.stream.discard, DiscardPolicy::New);
+        assert_eq!(spec.stream.max_age, Duration::ZERO);
+        assert!(spec.allow_direct);
+        assert!(!spec.discard_new_per_subject);
+        for hub in [HubKind::SelfHosted, HubKind::Hosted] {
+            assert!(!hub_streams(&sample_box(), &sample_hub(), hub).contains(spec));
+        }
+    }
+    let mut all = vec![mailbox.stream, file.stream];
+    all.extend(
+        hub_streams(&sample_box(), &sample_hub(), HubKind::SelfHosted)
+            .into_iter()
+            .map(|spec| spec.stream),
+    );
+    validate_streams(&all).unwrap();
+}
+
+#[test]
+fn federation_a_computer_sends_memories_and_reads_the_mailbox_only_as_itself() {
+    let own = sample_box();
+    let other = BoxId::parse("ffffffffffffffffffffffffffffffff").unwrap();
+    let module = hub_module_grant(&own, "magic-context").unwrap();
+    let leaf = leaf_user_grant(&own, &sample_hub());
+    for publish in [&module.publish, &leaf.publish] {
+        let may = |subject: &str| publish.iter().any(|allow| subject_matches(allow, subject));
+        let reader = |box_id: &BoxId| hub_memory_box_consumer_name(box_id);
+        assert!(may(&hub_memory_box_subject(&own)));
+        assert!(!may(&hub_memory_box_subject(&other)));
+        for (subject, allowed) in [
+            ("ck.fleet.memfile.head".to_owned(), true),
+            (hub_memory_file_part_subject("f1", 3).unwrap(), true),
+            ("$JS.hub.API.STREAM.PURGE.HUB_MEMORY_BOX".into(), true),
+            ("$JS.hub.API.STREAM.PURGE.HUB_MEMORY_FILE".into(), true),
+            ("$JS.hub.API.STREAM.PURGE.HUB_MEMORY".into(), false),
+            ("$JS.hub.API.STREAM.UPDATE.HUB_MEMORY".into(), false),
+            ("$JS.hub.API.STREAM.DELETE.HUB_MEMORY_FILE".into(), false),
+            (
+                format!(
+                    "$JS.hub.API.CONSUMER.CREATE.HUB_MEMORY_BOX.{}",
+                    reader(&own)
+                ),
+                true,
+            ),
+            (
+                format!(
+                    "$JS.hub.API.CONSUMER.CREATE.HUB_MEMORY_BOX.{}",
+                    reader(&other)
+                ),
+                false,
+            ),
+            (
+                format!(
+                    "$JS.hub.API.CONSUMER.DELETE.HUB_MEMORY_BOX.{}",
+                    reader(&own)
+                ),
+                true,
+            ),
+            (
+                format!(
+                    "$JS.hub.API.CONSUMER.DELETE.HUB_MEMORY_BOX.{}",
+                    reader(&other)
+                ),
+                false,
+            ),
+            (
+                format!("$JS.ACK.HUB_MEMORY_BOX.{}.1.2.3.4.5", reader(&own)),
+                true,
+            ),
+            (
+                format!("$JS.ACK.HUB_MEMORY_BOX.{}.1.2.3.4.5", reader(&other)),
+                false,
+            ),
+            ("$JS.hub.API.CONSUMER.CREATE.HUB_MEMORY_FILE".into(), false),
+        ] {
+            assert_eq!(may(&subject), allowed, "{subject}");
+        }
+    }
+    assert!(hub_memory_file_part_subject("a.b", 1).is_err());
+    assert!(hub_memory_file_parts_filter("*").is_err());
 }
 
 #[test]

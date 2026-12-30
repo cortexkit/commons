@@ -42,6 +42,8 @@ pub enum StreamKind {
     HubIdlog,
     HubRooms,
     HubMemory,
+    HubMemoryBox,
+    HubMemoryFile,
     HubPlexusEvents,
     KvResidence,
     KvVaultSharedLogins,
