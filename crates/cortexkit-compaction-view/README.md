@@ -23,12 +23,14 @@ host requests; retaining historical pins and requiring version bumps are
 release-review obligations. Runners requiring replay compatibility must persist
 and check the version themselves.
 
-Reply cleaning has two versions in the vectors, pinned on the same inputs:
-`clean_reply` uses the same rule in plan versions 4 and 5, and `clean_reply_for_plan`
-at 3 reproduces the rule before it. Version 3 exists only to reproduce bytes
-recorded before a runner adopted version 4: a resumed run's requests, and
-offline checks that rebuild recorded requests. It is never for a new render or
-a served read.
+The test vectors (`vectors/cases.json`) cover three rules of reply cleaning. `clean_reply` uses the current
+one, plan version 6: copied message numbers go, and a section sign that belongs
+to the text ("§ 433 BGB") stays. `clean_reply_for_plan` at 5 gives the rule of
+versions 4 and 5, which removed every section sign, and at 3 the one before
+that. The older ones exist only to reproduce bytes that were recorded before a
+runner adopted a newer version: a resumed run's requests, and offline checks
+that rebuild recorded requests. They are never for a new render or a served
+read.
 
 The companion
 [`cortexkit-compaction-view-wasm`](https://crates.io/crates/cortexkit-compaction-view-wasm)

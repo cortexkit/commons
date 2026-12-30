@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.0 (breaking)
+
+- **Behaviour change, `PLAN_VERSION` 6:** `clean_reply` keeps a section sign
+  that belongs to the reply's text. Until now it removed every `§` that was
+  left after the copied message numbers, and the number behind it: "§ 433 BGB"
+  became "433 BGB", and "§5 of the contract" became "of the contract". Whole
+  numbers (`§12§`) and the known broken forms still go; a `§N` without its
+  closing sign goes only at the start of a reply without a number of its own,
+  or together with one of twelve improvised closers.
+- Plans, checks and rendering are the same at 5 and 6. `clean_reply_for_plan`
+  at 5 and earlier gives the same bytes as before.
+- **What a runner does:** freeze the plan version for each run as before, take
+  6 for new runs, and clean the replies of older runs with
+  `clean_reply_for_plan` and their own version. A reply that was already sent
+  must keep the bytes it was sent with, because kept reasoning behind it is
+  bound to them.
+
 ## 0.7.1
 
 - Checking and planning a view is faster for long chats: a view that leaves out

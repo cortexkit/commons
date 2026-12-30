@@ -200,7 +200,7 @@ impl Binding {
     pub(crate) fn for_version(version: u32) -> Option<Self> {
         match version {
             2..=4 => Some(Self::SignedOnly),
-            5 => Some(Self::SignedAndEncrypted),
+            5 | 6 => Some(Self::SignedAndEncrypted),
             _ => None,
         }
     }

@@ -4,9 +4,10 @@
 //! its own reply with the next number, the way the runner will number it. It
 //! also copies the notation where it does not belong: after heavy drops,
 //! models start writing numbers as delimiters, including broken forms such as
-//! `§40827">`, `§103012$` or a lone `§`. Left in the transcript, those
-//! reinforce themselves in every later request. So the runner cleans a reply
-//! when it maps it to neutral text and when it renders it. Never apply this
+//! `§40827">` or `§103012$`. Left in the transcript, those reinforce
+//! themselves in every later request. So the runner cleans a reply when it
+//! maps it to neutral text and when it renders it. A section sign that isn't
+//! such a number is the reply's own text ("§ 433 BGB") and stays. Never apply this
 //! cleaning to user, notice, or tool text. Whether stored host text is also
 //! cleaned is the runner's choice.
 //!
@@ -32,7 +33,7 @@ pub struct CleanedReply {
     /// leaves the remainder unchanged. For the contract's broader original-byte
     /// preservation rule, retain and conditionally reuse the original reply.
     pub model_tag: Option<u64>,
-    /// The text with every piece of tag notation removed, trimmed.
+    /// The text without tag notation, trimmed.
     pub text: String,
 }
 
@@ -41,10 +42,22 @@ pub struct CleanedReply {
 /// In order: the leading prefixes are split off;
 /// every remaining well-formed `§N§` is removed, with the space it would leave
 /// doubled or before punctuation (`remove_mid_text_tags`); then the
-/// malformed hybrids `§N">`, `§N">§` and `§N">§M§`; then a dangling `§N` with
-/// at most one improvised closer that is not a word character (never followed
-/// by a digit, or by `.` and a digit, so a section reference such as `§5.1`
-/// keeps its number); then any stray `§`; then surrounding whitespace.
+/// malformed hybrids `§N">`, `§N">§` and `§N">§M§`; then a `§N` without its
+/// closing sign, if it opens a reply that has no leading prefix and whitespace
+/// follows, or if an improvised closer follows, which goes with it
+/// ([`CLOSERS`]); then surrounding whitespace. Every other `§` belongs to the
+/// text and stays: `§ 433 BGB`, `§§ 5-7`, `(§5)`, `§5.1`.
+///
+/// After the hybrids, this is a pair of JavaScript replaces; the first one
+/// runs only when the reply began without a well-formed prefix:
+///
+/// ```text
+/// text.replace(/^\s*§\d+(?=\s)/, "")
+/// text.replace(/§\d+[$\u04A9><^~={}#@\\]/g, "")
+/// ```
+///
+/// A whole `§N§` that only these removals put together (`§§1§2§`) goes too,
+/// one after the other from the left.
 pub fn clean_reply(text: &str) -> CleanedReply {
     clean_reply_for_plan(crate::PLAN_VERSION, text).expect("the current plan version cleans")
 }
@@ -52,22 +65,43 @@ pub fn clean_reply(text: &str) -> CleanedReply {
 /// [`clean_reply`] as plan version `plan_version` cleaned. Plan version 3 and
 /// earlier remove a mid-text tag alone and keep the spaces around it, byte for
 /// byte as before; 4 and 5 drop the space the removal would leave doubled or
-/// before punctuation. `None` for a version newer than this library.
+/// before punctuation. All of them also remove every dangling `§N` and every
+/// remaining `§`, which takes section references out of a reply; version 6
+/// keeps those. `None` for a version newer than this library.
 ///
 /// The older versions exist only to reproduce bytes recorded before a runner
-/// adopted version 4: a resumed run's requests, and offline checks that rebuild
+/// adopted a newer one: a resumed run's requests, and offline checks that rebuild
 /// recorded requests. Never use them for a new render or a served read; those
 /// use [`clean_reply`].
 pub fn clean_reply_for_plan(plan_version: u32, text: &str) -> Option<CleanedReply> {
     let (model_tag, rest) = split_leading(text);
     let rest = match plan_version {
         0..=3 => remove_matches(rest, well_formed_pair),
-        4 | 5 => remove_mid_text_tags(rest),
+        4..=6 => remove_mid_text_tags(rest),
         _ => return None,
     };
     let rest = remove_matches(&rest, malformed_hybrid);
-    let rest = remove_matches(&rest, dangling_open);
-    let rest: String = rest.chars().filter(|&c| c != SECTION).collect();
+    let rest: String = if plan_version <= 5 {
+        remove_matches(&rest, dangling_open)
+            .chars()
+            .filter(|&c| c != SECTION)
+            .collect()
+    } else {
+        // A reply that begins with its own well-formed number has used up the
+        // notation: a `§5 ` behind it is text.
+        let prefixed = well_formed_pair(text).is_some();
+        let rest = if prefixed {
+            &rest
+        } else {
+            without_opening_number(&rest)
+        };
+        let mut rest = remove_matches(rest, improvised_tag);
+        // Taking one tag out of `§§1§2§` leaves another whole one.
+        while let Some(at) = whole_tag(&rest) {
+            rest.replace_range(at, "");
+        }
+        rest
+    };
     Some(CleanedReply {
         model_tag,
         text: rest.trim_matches(is_js_space).to_owned(),
@@ -262,6 +296,48 @@ fn dangling_open(text: &str) -> Option<usize> {
     Some(SECTION.len_utf8() + count + closer)
 }
 
+/// What a model has put where a tag's closing `§` belongs. A list, not
+/// "anything that isn't a word", because punctuation, brackets, dashes and
+/// Markdown marks also follow a real section reference: `§5, §6`, `(§5)`,
+/// `§5-7`, `**§5**`.
+const CLOSERS: [char; 12] = [
+    '$', '\u{04A9}', '>', '<', '^', '~', '=', '{', '}', '#', '@', '\\',
+];
+
+/// `§\d+[$\u04A9><^~={}#@\\]`
+fn improvised_tag(text: &str) -> Option<usize> {
+    let after_open = text.strip_prefix(SECTION)?;
+    let count = digits(after_open);
+    if count == 0 {
+        return None;
+    }
+    let closer = after_open[count..].chars().next()?;
+    CLOSERS
+        .contains(&closer)
+        .then(|| SECTION.len_utf8() + count + closer.len_utf8())
+}
+
+/// Where the first well-formed `§N§` stands, if there is one.
+fn whole_tag(text: &str) -> Option<std::ops::Range<usize>> {
+    text.match_indices(SECTION)
+        .find_map(|(at, _)| Some(at..at + well_formed_pair(&text[at..])?))
+}
+
+/// The text without a `§N` that opens it, if whitespace follows the number:
+/// the prefix of a reply whose model left the closing sign out.
+fn without_opening_number(text: &str) -> &str {
+    let opened = text.trim_start_matches(is_js_space);
+    let Some(after_open) = opened.strip_prefix(SECTION) else {
+        return text;
+    };
+    let after = &after_open[digits(after_open)..];
+    if after.len() < after_open.len() && after.starts_with(is_js_space) {
+        after
+    } else {
+        text
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Compatibility cases for JavaScript-style reply cleaning, including
@@ -275,15 +351,68 @@ mod tests {
 
     #[test]
     fn dangling_openers_go_with_their_improvised_closer() {
-        assert_eq!(clean("§103012$ Fixed it"), "Fixed it");
-        assert_eq!(clean("§11865\u{04A9} done"), "done");
-        assert_eq!(clean("§42 files changed"), "files changed");
-        assert_eq!(clean("§42important"), "important");
-        assert_eq!(clean("mid §11865\u{04A9} text"), "mid  text");
+        for version in [5, crate::PLAN_VERSION] {
+            let clean = |text| clean_reply_for_plan(version, text).unwrap().text;
+            assert_eq!(clean("§103012$ Fixed it"), "Fixed it");
+            assert_eq!(clean("§11865\u{04A9} done"), "done");
+            assert_eq!(clean("§42 files changed"), "files changed");
+            assert_eq!(clean("mid §11865\u{04A9} text"), "mid  text");
+        }
     }
 
     #[test]
-    fn decimal_section_references_keep_their_numbers() {
+    fn section_references_stay_from_plan_version_6() {
+        // The text, what versions 4 and 5 made of it, and what 6 does.
+        for (text, before, now) in [
+            ("§ 433 BGB regelt den Kauf", "433 BGB regelt den Kauf", None),
+            ("Nach § 433 Abs. 1 BGB", "Nach  433 Abs. 1 BGB", None),
+            ("Nach §433 BGB", "Nach  BGB", None),
+            ("vgl. §§ 5-7 und §§ 812 ff.", "vgl.  5-7 und  812 ff.", None),
+            ("§5a gilt, §5 Abs. 2 nicht", "a gilt,  Abs. 2 nicht", None),
+            ("as (§5) says, §5, §6 and §7.", "as ( says,   and .", None),
+            ("see **§5** and `§6`", "see *** and `", None),
+            ("§5.1 cites; see §123.45.", "5.1 cites; see 123.45.", None),
+            ("under §2-101 UCC", "under 101 UCC", None),
+            ("§5: Pflichten", "Pflichten", None),
+            ("end §12", "end", None),
+            ("§12.", ".", None),
+            ("the § sign", "the  sign", None),
+            ("第§5条", "第", None),
+            ("§", "", None),
+            ("§5", "", None),
+            ("§§", "", None),
+            ("§42important", "important", None),
+            // The model's own number first: the second one is its text.
+            (
+                "§12§ §5 of the contract",
+                "of the contract",
+                Some("§5 of the contract"),
+            ),
+            ("§12§ § 433 BGB", "433 BGB", Some("§ 433 BGB")),
+            // Its number without the closing sign, which can't be told from a
+            // reference that opens the reply.
+            (
+                "§5 of the contract",
+                "of the contract",
+                Some("of the contract"),
+            ),
+            ("\n§12\tDone, see §3$.", "Done, see .", Some("Done, see .")),
+            // Copied notation still goes.
+            ("a §3§ b §4\"> c §5=d", "a b  c d", Some("a b  c d")),
+            ("§5§", "", Some("")),
+        ] {
+            let at = |version| clean_reply_for_plan(version, text).unwrap().text;
+            assert_eq!(at(5), before, "{text}");
+            assert_eq!(at(4), before, "{text}");
+            assert_eq!(at(6), now.unwrap_or(text), "{text}");
+        }
+        assert_eq!(clean_reply("§12§ §5 of it").model_tag, Some(12));
+        assert_eq!(clean_reply("§12 Done").model_tag, None);
+    }
+
+    #[test]
+    fn decimal_section_references_kept_only_their_numbers_until_version_5() {
+        let clean = |text| clean_reply_for_plan(5, text).unwrap().text;
         assert_eq!(
             clean("§12.3 cites the specification; see §123.45 and §5.1."),
             "12.3 cites the specification; see 123.45 and 5.1."
@@ -295,6 +424,33 @@ mod tests {
         assert_eq!(clean("§12."), ".");
         assert_eq!(clean("end §12"), "end");
         assert_eq!(clean("§12 before"), "before");
+    }
+
+    #[test]
+    fn cleaned_text_holds_no_whole_tag_and_other_text_is_only_trimmed() {
+        // Every text of up to five of these pieces.
+        let pieces = ["§", "5", "12", " ", "$", "\">", "a", "."];
+        let mut texts = vec![String::new()];
+        let mut longest = texts.clone();
+        for _ in 0..5 {
+            longest = longest
+                .iter()
+                .flat_map(|text| pieces.iter().map(move |piece| format!("{text}{piece}")))
+                .collect();
+            texts.extend_from_slice(&longest);
+        }
+        for text in &texts {
+            let cleaned = clean(text);
+            assert_eq!(whole_tag(&cleaned), None, "{text:?}");
+            // A `§` in front of anything but a number is never notation.
+            let notation = text
+                .match_indices(SECTION)
+                .any(|(at, sign)| digits(&text[at + sign.len()..]) > 0);
+            if !notation {
+                assert_eq!(cleaned, text.trim_matches(is_js_space), "{text:?}");
+            }
+        }
+        assert_eq!(clean("a §§1§2§ b"), "a  b");
     }
 
     #[test]
@@ -335,6 +491,7 @@ mod tests {
             Some(clean_reply("a §3§ b"))
         );
         assert_eq!(at(5, "see §3§."), "see.");
+        assert_eq!(at(6, "see §3§."), "see.");
         assert_eq!(
             clean_reply_for_plan(crate::PLAN_VERSION + 1, "see §3§."),
             None

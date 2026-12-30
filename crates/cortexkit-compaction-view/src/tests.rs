@@ -1921,7 +1921,7 @@ mod vector_file {
                 json!({"text": "§12§ §13§ Dropped §4§ and §5\">§6§ as asked."}),
             ),
             (
-                "a section reference keeps its number but not its sign",
+                "a section reference stays",
                 "clean_reply",
                 json!({"text": "See §5.1 of the spec."}),
             ),
@@ -2966,7 +2966,92 @@ mod vector_file {
             ),
         ];
         cases.extend(encrypted_cases());
+        cases.extend(section_sign_cases());
         cases
+    }
+
+    /// Replies whose section signs are their own text, cleaned at plan versions
+    /// 5 and 6: the current version by `clean_reply`, the older one by number.
+    fn section_sign_cases() -> Vec<(&'static str, &'static str, Value)> {
+        [
+            (
+                "reply cleaning, version 6: a section reference with a space keeps its sign",
+                "plan version 5: a section reference with a space keeps its sign",
+                "Nach § 433 Abs. 1 BGB",
+            ),
+            (
+                "reply cleaning, version 6: a section reference without a space stays whole",
+                "plan version 5: a section reference without a space stays whole",
+                "Nach §433 BGB, §5a und §5.1",
+            ),
+            (
+                "reply cleaning, version 6: a double section sign stays",
+                "plan version 5: a double section sign stays",
+                "vgl. §§ 5-7 und §§ 812 ff.",
+            ),
+            (
+                "reply cleaning, version 6: punctuation and Markdown around a reference stay",
+                "plan version 5: punctuation and Markdown around a reference stay",
+                "as (§5) says, §5, §6 and **§7**.",
+            ),
+            (
+                "reply cleaning, version 6: a lone section sign stays",
+                "plan version 5: a lone section sign stays",
+                "the § sign",
+            ),
+            (
+                "reply cleaning, version 6: a reply of only a section sign stays",
+                "plan version 5: a reply of only a section sign stays",
+                "§",
+            ),
+            (
+                "reply cleaning, version 6: a reference behind the reply's own number stays",
+                "plan version 5: a reference behind the reply's own number stays",
+                "§12§ §5 of the contract",
+            ),
+            (
+                "reply cleaning, version 6: a number without its closing sign that opens the reply goes",
+                "plan version 5: a number without its closing sign that opens the reply goes",
+                "§42 files changed",
+            ),
+            (
+                "reply cleaning, version 6: a number that opens the reply without whitespace after it stays",
+                "plan version 5: a number that opens the reply without whitespace after it stays",
+                "§42important",
+            ),
+            (
+                "reply cleaning, version 6: a number with an improvised closer goes",
+                "plan version 5: a number with an improvised closer goes",
+                "mid §103012$ text §11865\u{04A9}",
+            ),
+            (
+                "reply cleaning, version 6: every improvised closer goes",
+                "plan version 5: every improvised closer goes",
+                "a§1$b§2\u{04A9}c§3>d§4<e§5^f§6~g§7=h§8{i§9}j§10#k§11@l§12\\m",
+            ),
+            (
+                "reply cleaning, version 6: a whole tag that a removal put together goes",
+                "plan version 5: a whole tag that a removal put together goes",
+                "a §§1§2§ b",
+            ),
+        ]
+        .into_iter()
+        .flat_map(|(now, before, text)| {
+            [
+                (now, "clean_reply", json!({"text": text})),
+                (
+                    before,
+                    "clean_reply_for_plan",
+                    json!({"plan_version": 5, "text": text}),
+                ),
+            ]
+        })
+        .chain([(
+            "plan version 5: a section reference keeps its number but not its sign",
+            "clean_reply_for_plan",
+            json!({"plan_version": 5, "text": "See §5.1 of the spec."}),
+        )])
+        .collect()
     }
 
     #[test]
@@ -3214,6 +3299,15 @@ mod vector_file {
                     "45f5548215932e0e2924bf368eff96ac22da378790b1ecdddb4864f729d06559",
                 ),
             ],
+        ),
+        // Version 6 changes only reply cleaning: a section sign that belongs to
+        // the text stays.
+        (
+            6,
+            &[(
+                250,
+                "c87779fca9b023929861428b635c4f2c37c6618a7bc0461335c6c8f0b3058260",
+            )],
         ),
     ];
 
