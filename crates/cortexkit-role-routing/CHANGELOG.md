@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.38
+
+- `spend_check_unavailable` may carry `detail.causes`, for example that the Spending Tracker's database is damaged. Nothing else goes into its detail.
+
 ## 0.10.37
 
 - `select_media`: every engine meets `audio: false`; only `audio: true` needs the catalog's fact, as in the media contract. Images take an `aspect_ratio` too. `aspect_ratio`, `audio` and `output_duration_ms` are refused by name for a kind that doesn't have them.

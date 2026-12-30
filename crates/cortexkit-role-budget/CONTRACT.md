@@ -856,6 +856,19 @@ A spender in the middle, such as routing, tries once and answers `spend_check_un
 retryable; the runner that asked it does the waiting. `budget.release` and `budget.withdraw` are never waited
 for.
 
+**[pinned]** (added in 0.1.30) **An owner with a damaged database** stays ready and refuses every bind and
+every call with `store_damaged`, which isn't retryable. For a spender that is one more way of being away:
+the table above decides whether it goes on or waits. But the owner can't answer until somebody has repaired
+it, so the wait changes in two points:
+
+- **A new question** may be refused at once, without the 60 seconds. The code stays
+  `spend_check_unavailable`, because the same question can succeed after the repair.
+- The refusal carries the owner's cause under `detail.causes`, if the owner gave one, so that an app can say
+  which part needs a repair.
+
+**Work in progress** still pauses and doesn't fail. Nothing that it finished is lost, and it goes on by
+itself after the repair. Any other refusal of a bind that this contract doesn't name counts as no answer, too.
+
 **[pinned]** Alfonso media stays strict wherever an owner is installed: with no rule set, the owner
 asks the person every time, so no word lets a request with `media.use: "alfonso"` pass without a
 verdict. When the owner (listing `budget-media/v1`) is away, the spender waits up to the same 60

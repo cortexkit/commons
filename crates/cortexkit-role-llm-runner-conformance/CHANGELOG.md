@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.127
+
+- For `cortexkit-role-llm-runner` 0.10.118. No check changes.
+
 ## 0.19.126
 
 - New case `head_backup_valid_and_declared`: a `backup` on `session.head` has the contract's members and comes only from a runner that declares `head_backup`.

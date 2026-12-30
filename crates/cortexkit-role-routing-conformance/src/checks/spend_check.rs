@@ -15,13 +15,36 @@ async fn unavailable<R: RoutingRoute>(route: &R, params: &Value) -> Check {
         .await
         .map_err(|e| e.message)?
     {
-        Reply::Error(error) if error.code == SPEND_CHECK_UNAVAILABLE && error.detail.is_none() => {
+        Reply::Error(error)
+            if error.code == SPEND_CHECK_UNAVAILABLE && only_causes(error.detail.as_ref()) =>
+        {
             Ok(())
         }
         other => Err(format!(
-            "expected spend_check_unavailable error with no detail: {other:?}"
+            "expected spend_check_unavailable error with nothing but causes in its detail: {other:?}"
         )),
     }
+}
+
+/// The refusal is no decision, so it says nothing more than why nobody can answer.
+pub(super) fn only_causes(detail: Option<&Value>) -> bool {
+    detail.is_none_or(|detail| {
+        detail
+            .as_object()
+            .is_some_and(|detail| detail.keys().all(|member| member == "causes"))
+    })
+}
+
+#[test]
+fn a_refusal_that_is_no_decision_may_only_say_why() {
+    assert!(only_causes(None));
+    assert!(only_causes(Some(
+        &json!({"causes": [{"code": "database_damaged"}]})
+    )));
+    assert!(!only_causes(Some(
+        &json!({"causes": [], "retry_after_ms": 5})
+    )));
+    assert!(!only_causes(Some(&json!("later"))));
 }
 
 impl<S: RoutingSubject> Suite<'_, S> {

@@ -1,5 +1,5 @@
 use super::*;
-use crate::ContinueCredential;
+use crate::{checks::spend_check::only_causes, ContinueCredential};
 use cortexkit_role_routing::{
     errors::SPEND_CHECK_UNAVAILABLE, ACCOUNT_FINAL_ON_RESUME_CONSUMER, SPEND_CHECK_WAIT_CONSUMER,
 };
@@ -199,7 +199,7 @@ impl<S: RoutingSubject> Suite<'_, S> {
             .request(ops::ROUTE_ACCOUNT_FOR, &params)
             .await
             .map_err(|e| e.message)?;
-        if !matches!(&reply, Reply::Error(error) if error.code == SPEND_CHECK_UNAVAILABLE && error.detail.is_none())
+        if !matches!(&reply, Reply::Error(error) if error.code == SPEND_CHECK_UNAVAILABLE && only_causes(error.detail.as_ref()))
         {
             return Err(format!("unanswered billing spending question must not offer or record an answer: {reply:?}"));
         }

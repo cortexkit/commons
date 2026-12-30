@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.118
+
+- §9.36: a new send may end at once when spending limits can't be checked because the Spending Tracker's database is damaged. A run in progress still pauses. Contract text only.
+
 ## 0.10.117
 
 - New describe group `head_backup` (`head_backup::HeadBackup`, §9.43): `session.head` says when this computer doesn't back the chat's new messages up, since when and why. A chat can then show it where the person writes.

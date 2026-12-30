@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.46
+
+- For `cortexkit-role-routing` 0.10.38: the spending checks accept `causes` in the detail of `spend_check_unavailable`, and nothing else.
+
 ## 0.12.45
 
 - For `cortexkit-role-routing` 0.10.37. `select_media_video` expects a silent video from an engine that can make sound. New: `select_media_image` and `select_media_unmet`. The first needs a router that lists the kind `image`.
