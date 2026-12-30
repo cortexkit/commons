@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.116
+
+- Contract: a run that ends before it starts withdraws its open question about spending, too (section 6.2). For `answer_check`, the form in which an answer is delivered doesn't matter, and a shortened message still counts as the same one (section 9.42). No change to the types.
+
 ## 0.10.115
 
 - New describe group `answer_check` (`answer_check::AnswerCheck`, §9.42): when a person's message got no answer through the tool that the plan names, the runner tells the model once and lets it go on in the same run. It never files a card and never waits. The stored reminder has the host code `answer_check`.
