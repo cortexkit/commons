@@ -793,6 +793,13 @@ Placement no longer reads these, but `route.account_for`, a runner's
   Such a refusal keeps `reason: "quota_exhausted"` and follows the same
   `reset_at_ms` recheck rule as any quota refusal. Readers ignore `cause` and
   key on `reason`; absent `cause` remains valid.
+- [pinned] When a pinned engine of a non-llm kind is refused because it doesn't
+  meet the request's `requirements`, `reason` is `not_available` and
+  `detail.unmet` lists the members that it fails, by their names in the request
+  and in byte order, for example `["aspect_ratio", "audio"]`. So a caller can
+  tell a wish that this engine can't fulfil from an engine that is away. `unmet`
+  is absent when requirements aren't the reason. It is informative like `cause`:
+  readers key on `reason`, and a router before 0.10.37 doesn't send it.
 - [pinned] `no_route {reason, reset_at_ms?}`. `reason` is an open set:
   `no_available_model`, `missing_capability`, `context_too_small`,
   `quota_or_cooldown`, `all_inadequate`, `accounts_blocked` (§5.4),
@@ -3576,11 +3583,17 @@ breaking release, after callers have migrated to `route.select`.
   `requirements` object. A media kind admits §13's requirement members
   verbatim: `language`, `voice`, `format`, `duration_ms`, `input_bytes`,
   `reference_formats`, `bias`, `size`, `resolution`, `quality`, `latency_class`,
-  and `metric`, with the same types and matching rules. It additionally admits
-  video's `output_duration_ms` (unsigned milliseconds, no greater than the
-  catalog's output-duration limit), `aspect_ratio` (`"W:H"`, positive integer
-  components, a catalog-supported ratio), and `audio` (bool, matching catalog
-  support). It also admits `input_characters`, an unsigned count of Unicode
+  and `metric`, with the same types and matching rules. It additionally admits,
+  for `image` and `video`, `aspect_ratio` (`"W:H"`, positive integer components,
+  a catalog-supported ratio), and for `video` alone `output_duration_ms`
+  (unsigned milliseconds, no greater than the catalog's output-duration limit)
+  and `audio` (bool). As in the media contract (`media.engine.matching`),
+  `audio: true` requires a catalog row that says the engine makes sound, and
+  every engine meets `audio: false`, also one that can make sound and one whose
+  row says nothing about it. For any other media kind each of the three is
+  refused as `invalid_requirements {field}` with its name. (Until 0.10.36 this
+  read `audio` as an exact match, so that a silent video could go to no engine
+  that also makes sound, and it named `aspect_ratio` for video only.) It also admits `input_characters`, an unsigned count of Unicode
   scalar values in the text to synthesize, only for `synthesize`. A router
   pricing per character prefers this count over `input_bytes`; without it,
   bytes remain the ceiling. Either count gives only an estimate until the
@@ -3589,7 +3602,7 @@ breaking release, after callers have migrated to `route.select`.
   media kind as `invalid_requirements {field: "input_characters"}`. It needs no
   new group: a router that does not read it refuses it by name under §5.1,
   and `requirement_fields` lists it when read.
-  An absent fact fails a stated requirement. These media members
+  An absent fact fails a stated requirement, `audio: false` excepted. These media members
   are refused for `llm`. Conversely, non-llm kinds refuse `eq`,
   `context_window`, `max_output_tokens`, `tools`, `tool_capabilities`,
   `modalities`, `structured_output`, `questions`, `input_tokens`, and

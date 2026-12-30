@@ -33,7 +33,7 @@ pub(super) async fn selected<R: RoutingRoute>(route: &R, params: &Value) -> Resu
     let request = crate::wire::select_media::parse_select_media_request(
         params,
         capabilities::KNOWN,
-        &["transcribe", "video", "synthesize"],
+        &["transcribe", "image", "video", "synthesize"],
     )
     .map_err(|e| e.to_string())?;
     crate::wire::select_media::check_answer(&request, &decoded).map_err(|e| e.to_string())?;
@@ -71,7 +71,9 @@ impl<S: RoutingSubject> Suite<'_, S> {
         }
         let kind = if name == "select_media_input_characters" {
             "synthesize"
-        } else if name == "select_media_video" {
+        } else if name == "select_media_image" {
+            "image"
+        } else if matches!(name, "select_media_video" | "select_media_unmet") {
             "video"
         } else {
             "transcribe"
@@ -93,7 +95,10 @@ impl<S: RoutingSubject> Suite<'_, S> {
         }
         let required_fields: &[&str] = match name {
             "select_media_input_characters" => &["input_characters"],
-            "select_media_video" => &["output_duration_ms", "aspect_ratio", "audio"],
+            "select_media_video" | "select_media_unmet" => {
+                &["output_duration_ms", "aspect_ratio", "audio"]
+            }
+            "select_media_image" => &["aspect_ratio"],
             "select_media_metric_limit" | "select_media_ranking" => &["metric_limit"],
             "select_media_preferred_filters" => &["language"],
             name if name.starts_with("select_media_local_bias_") => &["bias"],
@@ -237,10 +242,15 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 params["requirements"] =
                     json!({"output_duration_ms":1000,"aspect_ratio":"16:9","audio":true});
                 selected(&route, &params).await?;
+                // Only `audio: true` asks something of the engine.
+                let mut silent = params.clone();
+                silent["requirements"]["audio"] = json!(false);
+                selected(&route, &silent).await.map_err(|e| {
+                    format!("a silent video from an engine that can make sound: {e}")
+                })?;
                 for (field, value) in [
                     ("output_duration_ms", json!(1001)),
                     ("aspect_ratio", json!("4:3")),
-                    ("audio", json!(false)),
                 ] {
                     let mut bad = params.clone();
                     bad["requirements"][field] = value;
@@ -264,6 +274,105 @@ impl<S: RoutingSubject> Suite<'_, S> {
                     "missing video facts",
                 )
                 .await?;
+                for (audio, met) in [(true, false), (false, true)] {
+                    let mut unstated = params.clone();
+                    unstated["requirements"] = json!({ "audio": audio });
+                    if met {
+                        selected(&route, &unstated)
+                            .await
+                            .map_err(|e| format!("audio: false without a fact: {e}"))?;
+                    } else {
+                        refused(
+                            &route,
+                            ops::ROUTE_SELECT,
+                            &unstated,
+                            RefusalCode::NoRoute,
+                            "audio: true without a fact",
+                        )
+                        .await?;
+                    }
+                }
+            }
+            "select_media_image" => {
+                let mut image = entry("model-c", false);
+                image["kind"] = json!("image");
+                self.subject
+                    .configure_catalog_declarations(&[module(vec![image])])
+                    .await?;
+                let mut facts = crate::SelectionFacts::new();
+                let mut media = crate::MediaRouteFacts::new();
+                media.aspect_ratios = vec!["16:9".into()];
+                facts
+                    .media
+                    .insert(format!("{}/model-c", fixture::SUBSCRIPTION_PROVIDER), media);
+                self.subject.configure_selection_facts(&facts).await?;
+                params["kind"] = json!("image");
+                params["requirements"] = json!({"aspect_ratio":"16:9"});
+                selected(&route, &params).await?;
+                let mut other = params.clone();
+                other["requirements"]["aspect_ratio"] = json!("4:3");
+                refused(
+                    &route,
+                    ops::ROUTE_SELECT,
+                    &other,
+                    RefusalCode::NoRoute,
+                    "an aspect ratio that the image engine doesn't have",
+                )
+                .await?;
+                // Members of video alone, and one that no transcription has.
+                let mut transcribe = request();
+                transcribe["requirements"] = json!({"aspect_ratio":"16:9"});
+                let mut wrong = vec![("aspect_ratio", transcribe)];
+                for (field, value) in [("audio", json!(false)), ("output_duration_ms", json!(1))] {
+                    let mut image = params.clone();
+                    image["requirements"][field] = value;
+                    wrong.push((field, image));
+                }
+                for (field, params) in wrong {
+                    if describe
+                        .kinds
+                        .iter()
+                        .any(|kind| params["kind"] == json!(kind.as_str()))
+                    {
+                        invalid(&route, &params, RefusalCode::InvalidRequirements, field).await?;
+                    }
+                }
+            }
+            "select_media_unmet" => {
+                let mut video = entry("model-c", false);
+                video["kind"] = json!("video");
+                self.subject
+                    .configure_catalog_declarations(&[module(vec![video])])
+                    .await?;
+                let pin = format!("{}/model-c", fixture::SUBSCRIPTION_PROVIDER);
+                let mut facts = crate::SelectionFacts::new();
+                let mut media = crate::MediaRouteFacts::new();
+                media.max_output_duration_ms = Some(1000);
+                media.aspect_ratios = vec!["16:9".into()];
+                facts.media.insert(pin.clone(), media);
+                self.subject.configure_selection_facts(&facts).await?;
+                params["kind"] = json!("video");
+                params["pin"] = json!(pin);
+                params["requirements"] =
+                    json!({"output_duration_ms":1000,"aspect_ratio":"4:3","audio":true});
+                let refusal = refused(
+                    &route,
+                    ops::ROUTE_SELECT,
+                    &params,
+                    RefusalCode::PinUnavailable,
+                    "a pinned engine that misses two requirements",
+                )
+                .await?;
+                if refusal.detail.get("reason") != Some(&json!("not_available"))
+                    || refusal.detail.get("unmet") != Some(&json!(["aspect_ratio", "audio"]))
+                {
+                    return Err(format!(
+                        "expected not_available with unmet [aspect_ratio, audio], got {:?}",
+                        refusal.detail
+                    ));
+                }
+                params["requirements"] = json!({"output_duration_ms":1000});
+                selected(&route, &params).await?;
             }
             "select_media_ranking" => {
                 if !describe.serves(capabilities::ENGINE_EVALS) {
@@ -1038,6 +1147,8 @@ mod tests {
         select_media_llm_refuses_media,
         select_media_refuses_llm,
         select_media_video,
+        select_media_image,
+        select_media_unmet,
         select_media_ranking,
         select_media_ladder,
         select_media_metric_limit,

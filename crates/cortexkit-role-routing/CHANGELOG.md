@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.37
+
+- `select_media`: every engine meets `audio: false`; only `audio: true` needs the catalog's fact, as in the media contract. Images take an `aspect_ratio` too. `aspect_ratio`, `audio` and `output_duration_ms` are refused by name for a kind that doesn't have them.
+- A pinned media engine that misses requirements is refused with their names in `detail.unmet`.
+
 ## 0.10.36
 
 - Contract: a grant for another key takes the conversation over at `admission_started` only if the active pin is still the one of the grant's time, renewed or not. The same words as for media jobs. Text only.

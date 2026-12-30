@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.45
+
+- For `cortexkit-role-routing` 0.10.37. `select_media_video` expects a silent video from an engine that can make sound. New: `select_media_image` and `select_media_unmet`. The first needs a router that lists the kind `image`.
+
 ## 0.12.44
 
 - `key_search_provisional` moves the conversation to a third key by naming it as the only candidate of the reassignment. Before, it expected any reassignment to leave a key that still works, which the contract doesn't ask for.
