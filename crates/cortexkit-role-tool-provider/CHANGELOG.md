@@ -3,6 +3,7 @@
 ## 0.15.50
 
 - §5: `tool.withdraw` takes an optional `reason`. With `person_stopped` (`withdraw::withdraw_reasons::PERSON_STOPPED`, `WithdrawArguments::with_reason`) a provider closes the question that the withdrawn call waits for. The answer and who may ask stay as they are.
+- A provider ignores a member of `tool.withdraw`'s arguments that it doesn't know. `withdraw::refuses_the_reason` tells a runner that an older one refused the reason, so it withdraws once more without it.
 
 ## 0.15.49
 

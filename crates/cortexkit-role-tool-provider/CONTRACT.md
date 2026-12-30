@@ -1927,6 +1927,9 @@ This includes a call whose first reply carries `held` (§4.1,
   - The question stays open for a call of another run that waits for the same answer.
   - Without this word, a provider may keep a question open after the call is withdrawn, so that the answer serves the
     same action in a later call. The withdrawn call itself never runs.
+  - **A provider ignores a member of `arguments` that it doesn't know.** Some providers from before 0.15.50 refuse one with
+    `invalid_request {field: "arguments.reason"}` and then withdraw nothing. A caller that gets exactly this refusal sends
+    the same withdrawal once more without `reason`; the stop itself must never fail because of the word.
 - The caller policy (`caller_verdict`):
 
   | Reply | Caller concludes | Retries |
