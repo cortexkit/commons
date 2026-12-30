@@ -81,7 +81,10 @@ nobody can guess what it asks for.
   first start. What was in the data folder before stands in the folder that **this document** names as `undo`, under the same relative path; the module may read
   it there at that start and changes nothing in it. `ck` may name a folder inside of the undo folder of the step, so a module takes the path from `restored.json` and
   compares it with none. The folder is always there; it's empty if nothing was here. **When the module has taken the data over, it deletes `restored.json`; that's how `ck`
-  knows.** If it can't use the data, it leaves the file, writes `restored-refused.json` with `{"code": "update_required"}` beside it, and
+  knows.** If it learns only later which of its old rows it still needs, for example because another module has to say so, it keeps the folder's path in its own data
+  before it deletes `restored.json` and doesn't wait (since 0.1.20). It may then read there, without changing anything, until it's done and for at most 30 days after
+  `restored_at_ms`. The folder can be gone any time; then the module gives up on those rows. A second restore moves the module's data, the kept path included, into a new
+  undo folder: at that start the module reads the path there and goes on with both folders. If it can't use the data, it leaves the file, writes `restored-refused.json` with `{"code": "update_required"}` beside it, and
   `ck` puts the old state back. The module writes each of these files under another name first and renames it, because `ck` reads them while the
   module runs. A module that has done neither after five minutes of running counts as failed. One that needs longer writes `restored-progress.json` with
   `{"progress": {…}}` as in section 4, again whenever work went on; the five minutes count from its last change. The codes are those of a refused command (section 4), or
