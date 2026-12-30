@@ -856,6 +856,22 @@ A spender in the middle, such as routing, tries once and answers `spend_check_un
 retryable; the runner that asked it does the waiting. `budget.release` and `budget.withdraw` are never waited
 for.
 
+**[pinned]** (added in 0.1.31) **The person's own voice goes on for a small amount.** Voice messages, live dictation and
+calls are how a person uses the app, and an update of the owner would stop them in the middle. So for these three a media
+spender may go on with the word `"set"` instead of waiting:
+
+- It counts what they cost by its own estimates and stops at **$0.50 for each outage**, all three together. After that it
+  waits as above. Work without a known price isn't covered.
+- The same `request_id` counts once. The count outlives a restart of the spender, and only an `allow` ends the outage and
+  starts a new amount.
+- It's not for a person who has reached a limit: after `refuse`, `pending`, `ask` or `declined` for such work, or during a
+  `wait`, the spender doesn't use it until a later `allow`. An open card stays open.
+- A running call or stream may use it beyond the 5 minutes.
+- It never covers `media.use: "alfonso"`, and no other kind of spending.
+
+The owner learns the real costs from the usual reports when it's back and counts them, so a limit can end up exceeded by
+at most this amount for each outage. An owner with a damaged database (below) is an outage like any other.
+
 **[pinned]** (added in 0.1.30) **An owner with a damaged database** stays ready and refuses every bind and
 every call with `store_damaged`, which isn't retryable. For a spender that is one more way of being away:
 the table above decides whether it goes on or waits. But the owner can't answer until somebody has repaired
