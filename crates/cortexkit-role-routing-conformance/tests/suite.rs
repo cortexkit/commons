@@ -40,17 +40,20 @@ fn has_its_own_suite(check: &str) -> bool {
         "select_search_",
         "key_search_",
         "nothing_extra_",
+        "account_first_step_",
     ]
     .iter()
     .any(|group| check.starts_with(group))
 }
 
-/// The search for another key also has checks that need no declaration, and
-/// the default fake has to pass them.
+/// The search for another key and the first step's price also have checks that
+/// need no declaration, and the default fake has to pass them.
 fn fits_the_default_fake(check: &str, outcome: &CheckOutcome) -> bool {
     match outcome {
         CheckOutcome::NotApplicable { reason } => !reason.is_empty(),
-        CheckOutcome::Passed => check.starts_with("key_search_"),
+        CheckOutcome::Passed => {
+            check.starts_with("key_search_") || check == "account_first_step_undeclared"
+        }
         _ => false,
     }
 }
