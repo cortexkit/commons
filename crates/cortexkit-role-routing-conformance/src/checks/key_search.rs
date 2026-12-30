@@ -114,7 +114,9 @@ impl<S: RoutingSubject> Suite<'_, S> {
         let a = "search-key-0";
         let b = "search-key-1";
         let scripted = match name {
-            "key_search_exhaustion" => vec![(a, OwnLimit), (b, OwnLimit)],
+            "key_search_exhaustion" | "key_search_raised_second" => {
+                vec![(a, OwnLimit), (b, OwnLimit)]
+            }
             "key_search_wider_limit" => vec![(a, OwnLimit), (b, ProjectLimit)],
             "key_search_another_key_limit" => vec![(a, OtherKeyLimit(b.into()))],
             "key_search_lost_answer" => vec![(a, OwnLimit), (b, NoAnswer)],
@@ -152,6 +154,20 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 a,
                 true,
             )?,
+            "key_search_raised_second" => {
+                assert_limit(
+                    budget_error(&runner, &request, "spend_limit_reached").await?,
+                    a,
+                    true,
+                )?;
+                budget.replies.retain(|(key, _)| key == a);
+                if !self.subject.configure_key_search_budget(&budget).await? {
+                    return Err("could not raise the limit of the second key".into());
+                }
+                if admitted(&runner, &request).await?.account.credential_id != b {
+                    return Err("the second key was not granted after its limit was raised".into());
+                }
+            }
             "key_search_wider_limit" | "key_search_another_key_limit" | "key_search_pinned" => {
                 if no_card {
                     request["card"] = json!("never");
@@ -216,6 +232,13 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 &[(a, true, true), (b, true, true)]
             }
             "key_search_exhaustion" => &[(a, true, true), (b, true, true), (a, false, true)],
+            "key_search_raised_second" => &[
+                (a, true, true),
+                (b, true, true),
+                (a, false, true),
+                (a, false, true),
+                (b, true, true),
+            ],
             "key_search_lost_answer" => &[(a, true, true), (b, true, true), (b, true, true)],
             "key_search_older_owner" => &[(a, false, false)],
             _ => &[(a, true, true)],
@@ -250,16 +273,18 @@ impl<S: RoutingSubject> Suite<'_, S> {
         if name == "key_search_lost_answer" && log.questions[1] != log.questions[2] {
             return Err("restart did not repeat the very same budget question".into());
         }
-        let max_cards = usize::from(
-            matches!(name, "key_search_exhaustion" | "key_search_older_owner")
-                || (!no_card
-                    && matches!(
-                        name,
-                        "key_search_pinned"
-                            | "key_search_wider_limit"
-                            | "key_search_another_key_limit"
-                    )),
-        );
+        // The question without the member is asked twice there.
+        let max_cards = usize::from(name == "key_search_raised_second") * 2
+            + usize::from(
+                matches!(name, "key_search_exhaustion" | "key_search_older_owner")
+                    || (!no_card
+                        && matches!(
+                            name,
+                            "key_search_pinned"
+                                | "key_search_wider_limit"
+                                | "key_search_another_key_limit"
+                        )),
+            );
         if log.cards_opened > max_cards {
             return Err(format!(
                 "{} cards opened; expected at most {max_cards}",

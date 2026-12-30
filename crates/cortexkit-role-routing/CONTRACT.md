@@ -2125,6 +2125,11 @@ may be sent on it.
 - [pinned] After a lost answer or a restart the router first repeats exactly the question that is open, an unsettled one with its `choice` included. With
   nothing stored that is the question about the first key. If the router can't build that one again exactly, it doesn't go on to another key: it
   answers by the rules for an owner that isn't settled (§9.1). Once a search is stored, it never begins again with the first key under the same id.
+- [pinned] **The same `admission_id` again after every key was refused by its own limit** (added in 0.10.39): a runner whose message waits for money repeats
+  it about once a minute, and the person may have raised the limit of any of the keys. The router first repeats the last question, the one about the first key.
+  If its own limit refuses it again, the router asks for each other key once more, in the usual order and with `card: "never"`. The first `allow` is the answer;
+  without one, the refusal that it has just got for the first key is. A wider limit or a card in that first answer ends it there. It stores each question before
+  it asks, as above.
 - [pinned] **During a run** a step can be too much for the run's key although the admission wasn't. The runner then
   asks `route.account_for` as for any admission, with a new `admission_id`, the same `conversation_key`, provider, model, service tier
   and `decision_id`, and with `other_key: {admission_id, limited_keys}`:

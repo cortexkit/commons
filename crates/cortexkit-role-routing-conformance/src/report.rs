@@ -227,6 +227,7 @@ pub const CHECKS: &[CheckSpec] = &[
     check("spend_check_only_opted_in", "an unanswered spending check refuses only a route that named spend-check-wait/v1 and account-final-on-resume/v1"),
     check("key_search_admits_second", "admission tries the next key only after the first key's own limit, always with strict placement and without a card"),
     check("key_search_exhaustion", "all keys full reports exhaustion only to an opted-in caller and may open only one card"),
+    check("key_search_raised_second", "the same admission gets the second key after its limit was raised"),
     check("key_search_wider_limit", "a wider limit stops the search and is named by a no-card refusal; a card question uses the key the wider limit refused"),
     check("key_search_another_key_limit", "a refusal naming another key's limit is not the asked key's own limit"),
     check("key_search_pinned", "an account pin is not left for an eligible second key"),

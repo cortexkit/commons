@@ -3,6 +3,7 @@ use super::*;
 const KEY_SEARCH_CASES: &[&str] = &[
     "key_search_admits_second",
     "key_search_exhaustion",
+    "key_search_raised_second",
     "key_search_wider_limit",
     "key_search_another_key_limit",
     "key_search_pinned",

@@ -14,6 +14,8 @@ pub(super) struct Budget {
     pub pending: HashMap<Identity, usize>,
     grants: HashMap<Identity, (Value, Value)>,
     ended: BTreeSet<Identity>,
+    /// Admissions whose every key was refused by its own limit.
+    exhausted: BTreeSet<Identity>,
     pins: HashMap<String, (usize, u64)>,
     /// A grant for another key: its conversation, its key, and the pin's
     /// generation when it was given.
@@ -190,7 +192,26 @@ impl FakeRoute {
         let offset = budget.pending.remove(&id).unwrap_or_default();
         let mut granted = None;
         let mut refused = None;
+        if search && !no_card && budget.exhausted.contains(&id) {
+            let key = &catalog.accounts[first].credential_id;
+            let Some(reply) = budget.ask(&id.1, key, strict, false) else {
+                budget.exhausted.remove(&id);
+                return self.search_key(state, params);
+            };
+            granted = available[1..].iter().copied().find(|&index| {
+                let key = &catalog.accounts[index].credential_id;
+                reply == KeySearchReply::OwnLimit
+                    && !fault("key_search_raised_second")
+                    && budget.ask(&id.1, key, strict, true).is_none()
+            });
+            if granted.is_none() {
+                return Err(limited(key, &reply, reply == KeySearchReply::OwnLimit));
+            }
+        }
         for (position, &index) in available.iter().enumerate().skip(offset) {
+            if granted.is_some() {
+                break;
+            }
             let key = &catalog.accounts[index].credential_id;
             let never = (search || no_card) && !(provisional && fault("key_search_provisional"));
             match budget.ask(&id.1, key, strict, never) {
@@ -231,6 +252,9 @@ impl FakeRoute {
             } else {
                 reply
             };
+            if search && !no_card && own {
+                budget.exhausted.insert(id);
+            }
             let exhausted = self.keys_exhausted_consumer
                 && own
                 && (search || strict_owner)
