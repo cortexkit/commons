@@ -33,7 +33,7 @@ Run the step after `release-manifest.json` is written:
     page: docs/module/striatum.md
     manifest: release-assets/release-manifest.json
     first-version: 0.1.0
-    changes: .cortexkit/release-notes/v${{ needs.verify.outputs.version }}.md
+    changelog: CHANGELOG.md
 ```
 
 In the same job, publish with:
@@ -42,22 +42,58 @@ In the same job, publish with:
 env:
   TITLE: ${{ steps.release-text.outputs.title }}
   TEXT_FILE: ${{ steps.release-text.outputs.text-file }}
-run: gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$TITLE" --notes-file "$TEXT_FILE"
+  CHANGELOG_FILE: ${{ steps.release-text.outputs.changelog-file }}
+run: |
+  files=()
+  if [[ -n "$CHANGELOG_FILE" ]]; then files+=("$CHANGELOG_FILE"); fi
+  gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "$TITLE" --notes-file "$TEXT_FILE" "${files[@]}"
 ```
 
 If another job publishes, upload the folder `release-text` as an artifact. It
-holds `title.txt` and `text.md`.
+holds `title.txt`, `text.md`, and a byte-for-byte copy of `CHANGELOG.md` if supplied.
 
-## The list of changes
+## `changelog`: What's new
 
-A module's first version has nothing to compare with, so its text ends with the
-docs link. Every later version adds "What's new" with the contents of `changes`:
-a few Markdown lines for people who use the module, not a list of commits. A
-first-level heading at the top of that file is left out, because the text has
-its own.
+Start `CHANGELOG.md` with `## <version>` and put versions in descending SemVer
+order, newest first. Include prereleases as needed, but no build metadata,
+dates, or preamble. The newest heading must match the release version exactly;
+its bullets become "What's new" in GitHub. Put 1 to 10 `- <text>` bullets under
+each heading. Each bullet has 1 to 200 characters of plain text, without links,
+images, HTML, control characters, or extra spaces at either end. A single blank
+line between sections is optional. Save as UTF-8 without a byte-order mark, with
+LF line endings and at most 32 KiB.
 
-Set `first-version` once and leave it there. Without the file, any other version
-stops the release.
+Write for the person who uses CortexKit: say what is different for them, with
+the most important change first. Leave out things only a developer needs.
+
+Good:
+
+- You can pause notifications while sharing your screen.
+- The search box keeps your last query when you reopen the app.
+
+Bad:
+
+- Refactored the notification handler into a separate module.
+- Updated the search test fixtures.
+
+Set `first-version` once and leave it there. The first release can omit both
+inputs. If it supplies `changelog`, the file must exist, and the action checks
+and shows its bullets. Later releases need `changelog` or `changes`, never both.
+`changes` is the old way: it takes a Markdown file for just this version, skips
+a first-level heading at the top, and is ignored on the first release.
+
+From the action directory, check a file for a release or preview the sections
+newer than an installed version and up to an update version:
+
+```sh
+python3 changelog.py check CHANGELOG.md --version 0.4.301
+python3 changelog.py show CHANGELOG.md --from 0.4.298 --to 0.4.300
+```
+
+The recorded `vectors/changelog.json` comes from `cortexkit/entorhinal`. Tests
+replay its parser and file requirement cases, not review selection or budgeting.
+The release action skips completeness and publish cases: it has no list of
+published and withdrawn releases and does not check Catalog package manifests.
 
 ## Inputs
 
@@ -69,7 +105,8 @@ stops the release.
 | `page` | The module's docs page. It starts with its name as a first-level heading, then a sentence that says what the module does |
 | `manifest` | `release-manifest.json` with `requires_core` |
 | `first-version` | The module's first public version |
-| `changes` | Markdown file with the changes of this version |
+| `changelog` | Path to the cumulative `CHANGELOG.md`; its checked copy is exposed as `changelog-file` |
+| `changes` | Old way: Markdown file with this version's changes, instead of `changelog` |
 | `docs` | Address of the docs page, if it isn't `https://docs.cortexkit.io/<module-id>/` |
 | `check-docs` | `true` or `false`; default: `true` when a tag is built |
-| `output` | Folder for the two files; default: `release-text` |
+| `output` | Folder for `title.txt`, `text.md`, and any `CHANGELOG.md`; default: `release-text` |

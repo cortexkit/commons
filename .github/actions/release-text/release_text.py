@@ -16,6 +16,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from changelog import read_changelog
+
 TEXT = """{sentence}
 
 CortexKit installs this for you: run `ck setup`, or `ck upgrade` if you already have it. You don't need to download the files below.
@@ -57,7 +59,10 @@ def read_changes(path, version, first_version):
     if version == first_version:
         return None
     if path is None:
-        raise ValueError(f"{version} isn't the first version ({first_version or 'none given'}), so it needs its changes")
+        raise ValueError(
+            f"{version} isn't the first version ({first_version or 'none given'}), so it needs its changes: "
+            "pass --changelog or --changes"
+        )
     changes = path.read_text(encoding="utf-8").strip()
     if not changes:
         raise ValueError(f"{path}: no changes given")
@@ -88,6 +93,8 @@ def check_docs(address):
 
 
 def write(args):
+    if args.changelog is not None and args.changes is not None:
+        raise ValueError("pass either --changelog or --changes, not both")
     if not VERSION.fullmatch(args.version):
         raise ValueError(f"{args.version!r} is not a version such as 0.1.0")
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", args.module_id):
@@ -100,7 +107,12 @@ def write(args):
     if not core:
         raise ValueError(f"{args.manifest.name} names no requires_core")
     text = TEXT.format(sentence=sentence, core=core, docs=docs)
-    changes = read_changes(args.changes, args.version, args.first_version)
+    changelog = None
+    if args.changelog is not None:
+        changelog, sections = read_changelog(args.changelog, args.version)
+        changes = sections[0].bullets()
+    else:
+        changes = read_changes(args.changes, args.version, args.first_version)
     if changes:
         text += f"\n## What's new\n\n{changes}\n"
     if args.check_docs:
@@ -110,10 +122,15 @@ def write(args):
     # Bytes keep the line endings the same on every system.
     (args.output / "title.txt").write_bytes(f"{title}\n".encode())
     (args.output / "text.md").write_bytes(text.encode())
+    changelog_file = args.output / "CHANGELOG.md"
+    if changelog is not None:
+        changelog_file.write_bytes(changelog)
     # Set only inside a GitHub workflow step.
     if outputs := os.environ.get("GITHUB_OUTPUT"):
         with open(outputs, "a", encoding="utf-8", newline="\n") as file:
             file.write(f"title={title}\ntext-file={(args.output / 'text.md').as_posix()}\n")
+            if changelog is not None:
+                file.write(f"changelog-file={changelog_file.as_posix()}\n")
     print(f"{title}\n\n{text}")
 
 
@@ -128,11 +145,12 @@ def main():
     parser.add_argument("--version", required=True)
     parser.add_argument("--page", type=Path, required=True, help="the module's docs page")
     parser.add_argument("--manifest", type=Path, required=True, help="release-manifest.json")
-    parser.add_argument("--changes", type=optional_path, help="Markdown file with the changes of this version")
+    parser.add_argument("--changelog", type=optional_path, help="cumulative CHANGELOG.md")
+    parser.add_argument("--changes", type=optional_path, help="legacy Markdown file with this version's changes")
     parser.add_argument("--first-version", default="", help="the module's first public version")
     parser.add_argument("--docs", default="", help="public address of the docs page")
     parser.add_argument("--check-docs", action="store_true", help="stop unless the docs address answers 200")
-    parser.add_argument("--output", type=Path, required=True, help="folder for title.txt and text.md")
+    parser.add_argument("--output", type=Path, required=True, help="folder for title.txt, text.md and any CHANGELOG.md")
     try:
         write(parser.parse_args())
     except (OSError, ValueError) as error:
