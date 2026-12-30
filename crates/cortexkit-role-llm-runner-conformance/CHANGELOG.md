@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.124
+
+- Uses `cortexkit-role-llm-runner` 0.10.116. No change to the cases.
+
 ## 0.19.123
 
 - Exercise `answer_check`: one durable reminder in the same run for an
