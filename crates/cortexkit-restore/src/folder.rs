@@ -6,6 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
+use cortexkit_causes::Causes;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -928,13 +929,22 @@ impl Restored {
     /// place and writes `restored-refused.json` with `{"code": ...}` beside it,
     /// so `ck` puts the old state back.
     pub fn refuse(&self, code: &str) -> Result<(), FolderError> {
-        write_refusal(&self.sibling(REFUSED_NAME), code)
+        self.refuse_with(&Refusal::new(code))
+    }
+
+    /// [`Self::refuse`] with more than the code, so that `ck` can tell the
+    /// person why the module kept its old data.
+    pub fn refuse_with(&self, refusal: &Refusal) -> Result<(), FolderError> {
+        write_refusal(&self.sibling(REFUSED_NAME), refusal)
     }
 
     /// [`Self::refuse`] for a `restored.json` that [`Self::take`] can't read: a
     /// newer format, another module's document, broken JSON.
     pub fn refuse_in(data_folder: impl AsRef<Path>, code: &str) -> Result<(), FolderError> {
-        write_refusal(&data_folder.as_ref().join(REFUSED_NAME), code)
+        write_refusal(
+            &data_folder.as_ref().join(REFUSED_NAME),
+            &Refusal::new(code),
+        )
     }
 
     /// The code of an earlier start that refused this data. Ask this right after
@@ -943,7 +953,12 @@ impl Restored {
     ///
     /// A refusal file that can't be read is an error, never "not refused".
     pub fn already_refused(&self) -> Result<Option<String>, FolderError> {
-        read_refusal(&self.sibling(REFUSED_NAME))
+        Ok(read_refusal(&self.sibling(REFUSED_NAME))?.map(|refusal| refusal.code))
+    }
+
+    /// The whole refusal in a module's data folder, for `ck`.
+    pub fn refusal(data_folder: impl AsRef<Path>) -> Result<Option<Refusal>, FolderError> {
+        read_refusal(&data_folder.as_ref().join(REFUSED_NAME))
     }
 
     /// Writes `restored-progress.json` with `{"progress": ...}` to reset `ck`'s
@@ -1061,38 +1076,82 @@ fn remove_if_there(path: &Path) -> Result<(), FolderError> {
     }
 }
 
-#[derive(Serialize, Deserialize)]
-struct CodeFile {
-    code: String,
+/// What `restored-refused.json` holds. Only the code is always there: `values`
+/// and `causes` mean the same as in the answer of a command that refuses.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
+pub struct Refusal {
+    pub code: String,
+    #[serde(
+        default,
+        deserialize_with = "values_or_none",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub values: BTreeMap<String, Value>,
+    /// Rows of `cortexkit.causes/v1`, as they were written. A reader that can't
+    /// use them still has the code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub causes: Option<Value>,
 }
 
-fn write_refusal(path: &Path, code: &str) -> Result<(), FolderError> {
-    if !valid_code(code) {
+/// Values in a shape that this version doesn't know must not hide the code.
+fn values_or_none<'de, D>(deserializer: D) -> Result<BTreeMap<String, Value>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match Value::deserialize(deserializer)? {
+        Value::Object(values) => values.into_iter().collect(),
+        _ => BTreeMap::new(),
+    })
+}
+
+impl Refusal {
+    pub fn new(code: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            values: BTreeMap::new(),
+            causes: None,
+        }
+    }
+
+    /// Such as `needs_bytes` and `free_bytes` with `no_room`.
+    pub fn with_value(mut self, name: impl Into<String>, value: impl Into<Value>) -> Self {
+        self.values.insert(name.into(), value.into());
+        self
+    }
+
+    /// A refusal with a code of the module's own needs this, because only the
+    /// module's list says what the code means.
+    pub fn with_causes(mut self, causes: &Causes) -> Self {
+        self.causes = Some(serde_json::to_value(causes).expect("causes are plain data"));
+        self
+    }
+}
+
+fn write_refusal(path: &Path, refusal: &Refusal) -> Result<(), FolderError> {
+    if !valid_code(&refusal.code) {
         return Err(FolderError::InvalidRefusalCode {
-            code: code.to_owned(),
+            code: refusal.code.clone(),
         });
     }
-    let bytes = serde_json::to_vec(&CodeFile {
-        code: code.to_owned(),
-    })
-    .map_err(|error| FolderError::MalformedDocument {
+    let bytes = serde_json::to_vec(refusal).map_err(|error| FolderError::MalformedDocument {
         message: format!("could not encode restored-refused.json: {error}"),
     })?;
     write_file_no_link(path, &bytes)
 }
 
-fn read_refusal(path: &Path) -> Result<Option<String>, FolderError> {
+fn read_refusal(path: &Path) -> Result<Option<Refusal>, FolderError> {
     let Some(bytes) = read_bounded_no_link(path)? else {
         return Ok(None);
     };
-    let file: CodeFile =
+    let refusal: Refusal =
         serde_json::from_slice(&bytes).map_err(|error| FolderError::MalformedDocument {
             message: format!("restored-refused.json is not valid: {error}"),
         })?;
-    if !valid_code(&file.code) {
-        return Err(FolderError::InvalidRefusalCode { code: file.code });
+    if !valid_code(&refusal.code) {
+        return Err(FolderError::InvalidRefusalCode { code: refusal.code });
     }
-    Ok(Some(file.code))
+    Ok(Some(refusal))
 }
 
 /// What [`Restored::status`] reports to `ck` about a module's first start.
@@ -1105,14 +1164,15 @@ pub enum RestoredStatus {
     Pending { progress: Option<ProgressStatus> },
     /// `restored-refused.json` is present; `ck` puts the old state back.
     /// Checked first because `restored.json` also remains on a refusal.
+    /// [`Restored::refusal`] has the values and causes, too.
     Refused { code: String },
 }
 
 impl RestoredStatus {
     pub fn read(data_folder: impl AsRef<Path>) -> Result<Self, FolderError> {
         let folder = data_folder.as_ref();
-        if let Some(code) = read_refusal(&folder.join(REFUSED_NAME))? {
-            return Ok(Self::Refused { code });
+        if let Some(refusal) = read_refusal(&folder.join(REFUSED_NAME))? {
+            return Ok(Self::Refused { code: refusal.code });
         }
 
         let restored_path = folder.join(RESTORED_NAME);

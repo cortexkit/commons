@@ -1,10 +1,11 @@
 use std::fs;
 use std::path::Path;
 
+use cortexkit_causes::{Cause, Causes};
 use cortexkit_restore::answer::codes;
 use cortexkit_restore::folder::{
-    restore_json_sha256, FolderEntry, FolderError, Handoff, Restored, RestoredStatus, Undone,
-    DOCUMENT_NAME, FORMAT, MAX_DOCUMENT_BYTES, MAX_ENTRIES, PROGRESS_NAME, REFUSED_NAME,
+    restore_json_sha256, FolderEntry, FolderError, Handoff, Refusal, Restored, RestoredStatus,
+    Undone, DOCUMENT_NAME, FORMAT, MAX_DOCUMENT_BYTES, MAX_ENTRIES, PROGRESS_NAME, REFUSED_NAME,
     RESTORED_NAME, UNDONE_NAME,
 };
 use cortexkit_restore::plan::{LostComputer, Plan};
@@ -756,6 +757,43 @@ fn a_document_that_cant_be_read_is_refused_too() {
     assert_eq!(
         format!("{:?}", Restored::status(dir.path()).unwrap()),
         r#"Refused { code: "update_required" }"#
+    );
+}
+
+#[test]
+fn a_start_can_say_why_it_refuses_the_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let handoff = Handoff::from_value(good_doc(), "example").unwrap();
+    Restored::write(dir.path(), &handoff, 1_798_290_000_000).unwrap();
+    let taken = Restored::take(dir.path()).unwrap().expect("present");
+    let causes = Causes::new(vec![Cause::new("chat_key_unreadable", "permission")]).unwrap();
+    let refusal = Refusal::new("chat_key_unreadable")
+        .with_value("chats", 3)
+        .with_causes(&causes);
+    taken.refuse_with(&refusal).unwrap();
+
+    assert_eq!(Restored::refusal(dir.path()).unwrap(), Some(refusal));
+    // Whoever only knows the code still has it.
+    assert_eq!(
+        taken.already_refused().unwrap().as_deref(),
+        Some("chat_key_unreadable")
+    );
+    assert_eq!(
+        Restored::status(dir.path()).unwrap(),
+        RestoredStatus::Refused {
+            code: "chat_key_unreadable".into()
+        }
+    );
+
+    // What a newer version writes there never hides the code.
+    std::fs::write(
+        dir.path().join(REFUSED_NAME),
+        r#"{"code":"no_room","values":[1],"later":[1]}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        Restored::refusal(dir.path()).unwrap(),
+        Some(Refusal::new("no_room"))
     );
 }
 
