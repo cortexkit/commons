@@ -2,6 +2,7 @@
 
 ## 0.10.119
 
+- New refusal `harness_move_media_gone` (`errors::HARNESS_MOVE_MEDIA_GONE`, §9.29.5): a chat can change its program although a picture in it doesn't exist any more. The message keeps the reference, and the model is told in the picture's place that it is missing. The same holds for sealed parts (§9.31).
 - §9.42: which end counts for the check of an answer. The finish reason decides only when it says that the reply was cut, refused, filtered or failed; an unknown reason and none at all are a natural end. Contract text only.
 
 ## 0.10.118

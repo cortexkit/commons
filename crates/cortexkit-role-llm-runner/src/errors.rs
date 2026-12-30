@@ -803,6 +803,8 @@ pub const HARNESS_MOVE_PACKAGE_INVALID: &str = "harness_move_package_invalid";
 /// Import couldn't reach the source runner to read the package. Retryable
 /// with the same request.
 pub const HARNESS_MOVE_SOURCE_UNAVAILABLE: &str = "harness_move_source_unavailable";
+/// The bytes of a media item no longer exist at the source (§9.29.5).
+pub const HARNESS_MOVE_MEDIA_GONE: &str = "harness_move_media_gone";
 /// `harness_move.freeze` while an agent-data cut holds the session.
 /// Retryable after the agent-data move ends.
 pub const HARNESS_MOVE_CONFLICT: &str = "harness_move_conflict";
@@ -1021,6 +1023,7 @@ pub const CODES: &[&str] = &[
     HARNESS_MOVE_PACKAGE_GONE,
     HARNESS_MOVE_PACKAGE_INVALID,
     HARNESS_MOVE_SOURCE_UNAVAILABLE,
+    HARNESS_MOVE_MEDIA_GONE,
     HARNESS_MOVE_CONFLICT,
     HARNESS_MOVE_STARTED,
     SEALED_HISTORY_REQUIRED,
@@ -2267,6 +2270,7 @@ mod harness_move_tests {
                 "harness_move_source_unavailable",
                 true,
             ),
+            (HARNESS_MOVE_MEDIA_GONE, "harness_move_media_gone", false),
             (HARNESS_MOVE_CONFLICT, "harness_move_conflict", true),
             (HARNESS_MOVE_STARTED, "harness_move_started", false),
         ] {

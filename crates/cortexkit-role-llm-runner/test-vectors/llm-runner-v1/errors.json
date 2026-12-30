@@ -287,6 +287,7 @@
     {"code": "harness_move_package_gone", "retryable": false},
     {"code": "harness_move_package_invalid", "retryable": false, "detail": {"reason": "page_digest_mismatch", "line": 4}},
     {"code": "harness_move_source_unavailable", "retryable": true},
+    {"code": "harness_move_media_gone", "retryable": false, "detail": {"sha256": "5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e"}},
     {"code": "harness_move_conflict", "retryable": true},
     {"code": "harness_move_started", "retryable": false},
     {
