@@ -36,6 +36,14 @@ pub enum Network {
     /// access to the caller's machine or local network; the runner must enforce
     /// that isolation.
     Outbound,
+    /// The caller wants no internet access for this job, whatever the default
+    /// of its Remote Builds settings says. Never upgraded to another access.
+    ///
+    /// Only the caller's own Remote Builds needs it: it settles the question and
+    /// then sends the job to a build server with the field absent, which a server
+    /// has always taken as offline. A program that is older than this value reads
+    /// it as [`Network::Unknown`] and refuses the job before it starts.
+    Offline,
     /// A network mode this version does not recognise. A runner receiving it in
     /// a request must refuse the job before start with
     /// [`RefusalReason::NetworkUnsupported`], not downgrade or upgrade access.
@@ -46,6 +54,7 @@ impl From<String> for Network {
     fn from(network: String) -> Self {
         match network.as_str() {
             "outbound" => Self::Outbound,
+            "offline" => Self::Offline,
             _ => Self::Unknown(network),
         }
     }
@@ -55,6 +64,7 @@ impl From<Network> for String {
     fn from(network: Network) -> Self {
         match network {
             Network::Outbound => "outbound".into(),
+            Network::Offline => "offline".into(),
             Network::Unknown(network) => network,
         }
     }
@@ -122,8 +132,11 @@ pub struct RunRequest {
     pub queue_wait_limit_s: Option<u64>,
     #[serde(default)]
     pub siblings: Vec<String>,
-    /// Requested network access. Absent means offline. The runner enforces the
-    /// isolation and reports the access actually granted in [`Accepted::network`].
+    /// Requested network access. What an absent field means depends on who sends
+    /// it. From a caller to its own Remote Builds, it means "as Remote Builds'
+    /// settings say", which can be online; a caller that needs a job to stay off
+    /// the internet says [`Network::Offline`]. On its way to a build server, it
+    /// means offline. The runner enforces the isolation and reports the access actually granted in [`Accepted::network`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<Network>,
     /// Requested execution platform. Absent means Linux; the runner reports the
@@ -377,13 +390,15 @@ impl RunRequest {
         self
     }
 
-    /// Request network access; the runner must acknowledge what it granted.
+    /// Request network access; the runner must acknowledge what it granted. Use
+    /// [`Network::Offline`] only after checking [`NETWORK_OFFLINE_CAPABILITY`].
     pub fn with_network(mut self, network: Network) -> Self {
         self.network = Some(network);
         self
     }
 
-    /// Requested network access, or `None` for an offline job.
+    /// Requested network access, or `None` when the request doesn't say, which
+    /// is not the same as offline: see the field of the same name.
     pub fn network(&self) -> Option<&Network> {
         self.network.as_ref()
     }
@@ -954,6 +969,11 @@ pub const MEMORY_CAPABILITY: &str = "exec-remote-memory/v1";
 pub const MEMORY_MAX_MIB: u64 = 262_144;
 /// Capability a runner advertises when it accepts [`RunRequest::ignored_files`].
 pub const NAMED_IGNORED_FILES_CAPABILITY: &str = "named_ignored_files";
+
+/// The caller's Remote Builds understands [`Network::Offline`]. It declares this
+/// always, whatever its settings say. Ask for an offline job only after checking
+/// it: an older Remote Builds refuses such a job before it starts.
+pub const NETWORK_OFFLINE_CAPABILITY: &str = "exec-remote-offline/v1";
 /// Maximum number of named ignored files per run.
 pub const IGNORED_FILES_MAX_COUNT: usize = 64;
 /// Maximum total bytes of named ignored files per run.
@@ -2545,7 +2565,8 @@ pub struct Accepted {
     /// Network access the runner actually granted. `None` means the runner
     /// predates this field, so the caller cannot assume access. If a caller asked
     /// for [`Network::Outbound`] and this is not `Some(Network::Outbound)`, the
-    /// job runs offline.
+    /// job runs offline. It stays absent for a job that runs offline, also when
+    /// the caller asked for [`Network::Offline`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub network: Option<Network>,
     /// Execution platform the runner will use. Runners that understand the

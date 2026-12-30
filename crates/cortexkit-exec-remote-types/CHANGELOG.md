@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.27
+
+- Add `Network::Offline` (`"offline"`): one job stays off the internet although the
+  caller's Remote Builds makes Linux jobs online by default. The caller's Remote
+  Builds settles it before the job goes to a build server, so servers keep getting
+  an absent field. A program that is older than this value reads
+  `Network::Unknown("offline")` and refuses the job before it starts, so ask for it
+  only when Remote Builds declares the new `NETWORK_OFFLINE_CAPABILITY`
+  (`"exec-remote-offline/v1"`).
+- The documentation of `RunRequest::network` said that an absent field means
+  offline. That is so for a build server; from a caller it means the settings of
+  its Remote Builds.
+
 ## 0.2.26
 
 - Add optional display-only `Progress.inputs_captured_at_ms`: when the producer

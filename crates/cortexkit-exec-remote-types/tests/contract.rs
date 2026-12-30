@@ -47,6 +47,7 @@ const LOCAL_OUTCOMES: &[&str] = &[
     "crate-local-runner-draining",
     "crate-local-runner-disk-full",
     "crate-local-started",
+    "crate-local-network-offline",
     "crate-local-network-outbound",
     "crate-local-unknown-network",
     "crate-local-network-unsupported",
@@ -270,9 +271,9 @@ fn golden_vector_inventory_is_complete() {
     }
     assert_eq!(COPIED_OUTCOMES.len(), 20);
     assert_eq!(COPIED_REPLIES.len(), 14);
-    assert_eq!(LOCAL_OUTCOMES.len(), 39);
+    assert_eq!(LOCAL_OUTCOMES.len(), 40);
     assert_eq!(LOCAL_REPLIES.len(), 3);
-    assert_eq!(cases().len(), 76);
+    assert_eq!(cases().len(), 77);
 }
 
 #[test]
@@ -1946,6 +1947,25 @@ fn network_outbound_vector_matches_known_variant_and_builders() {
 }
 
 #[test]
+fn a_caller_can_ask_for_a_job_without_internet_access() {
+    let case: OutcomeCase =
+        serde_json::from_slice(&bytes("outcomes", "crate-local-network-offline")).unwrap();
+    assert_eq!(case.request.network(), Some(&Network::Offline));
+    let [StreamRecord::Accepted(accepted), StreamRecord::Terminal(_)] = case.stream.as_slice()
+    else {
+        panic!("expected acceptance followed by a terminal record")
+    };
+    assert_eq!(accepted.network(), None);
+    assert_eq!(Network::from("offline".to_owned()), Network::Offline);
+    assert_eq!(String::from(Network::Offline), "offline");
+    assert_eq!(NETWORK_OFFLINE_CAPABILITY, "exec-remote-offline/v1");
+    assert_eq!(
+        serde_json_canonicalizer::to_vec(&case).unwrap(),
+        bytes("outcomes", "crate-local-network-offline")
+    );
+}
+
+#[test]
 fn network_unknown_vector_retains_string_and_refusal_before_start() {
     let case: OutcomeCase =
         serde_json::from_slice(&bytes("outcomes", "crate-local-unknown-network")).unwrap();
@@ -1996,7 +2016,7 @@ fn network_unsupported_vector_uses_known_refusal_reason() {
 
 #[test]
 fn network_tags_reject_non_string_shapes() {
-    string_tags_reject_malformed_shapes::<Network>(&["outbound", "future_network"]);
+    string_tags_reject_malformed_shapes::<Network>(&["outbound", "offline", "future_network"]);
 }
 
 #[test]
