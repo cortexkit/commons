@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.22
+
+- **For modules:** `ck` asks only a running module what is newer here than the backup (`restore.here_since`). It asks a stopped one `restore --here`, without `--since`. Contract text only.
+
 ## 0.1.21
 
 - **For modules:** the contract says which variables a restore command gets, and that the program of a `running` module also gets `SUBC_CONNECTION_FILE`. Contract text only.

@@ -145,7 +145,7 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
 
 ```
 <program> restore --here [--run <id>] --json                changes nothing; says what a restore would delete here
-<program> restore --here --since <ms> --json                the same for a backup of this computer itself; only for a module that lists `restore.here_since`
+<program> restore --here --since <ms> --json                the same for a backup of this computer itself, by hand; only for a module that lists `restore.here_since`
 <program> restore <folder> --check [--run <id>] --json      changes no data; says whether it would work
 <program> restore <folder> [--run <id>] [--replace] --json  takes the data over, all or nothing
 <program> restore --undo <undo folder> [--run <id>] --json  puts back what was replaced
@@ -358,9 +358,11 @@ module's own: then there is no plan at all, and the person sees why. It may stan
   beside the running module.
 - **A backup of this computer's own older state (`this_computer: true`) takes away what is newer than the backup** (since 0.1.18). A module where that is more
   than a person would expect lists a second query, `restore.here_since`. For such a backup `ck` asks it before the yes, and then **in place of** `restore.here`:
-  `{"method": "restore.here_since", "params": {"since_ms": <n>}}`, with the same answer. `since_ms` is the start of the backup minus one hour. If the module is
-  stopped, `ck` calls `restore --here --since <n> --json` of its program (`command` and `running`). The module names everything that was begun at that time or
-  later, and everything whose begin it doesn't know. It may so name something that the backup has after all: less lost than agreed is allowed, more is `plan_changed`.
+  `{"method": "restore.here_since", "params": {"since_ms": <n>}}`, with the same answer. `since_ms` is the start of the backup minus one hour. The module names everything
+  that was begun at that time or later, and everything whose begin it doesn't know. It may so name something that the backup has after all: less lost than agreed is allowed, more is `plan_changed`.
+  `restore --here --since <n> --json` of the program gives the same answer
+  by hand. `ck` doesn't call it: only a running module can say that it lists the query. If the module is stopped, `ck` asks `restore --here --json`, and
+  its check before the change (`--here --run`) refuses if more would be lost than that named.
   A module that doesn't list the query is asked `restore.here` as always, and never gets `--since`.
 - `ck` calls no program of a `copy` module. If such a module deletes something for good at its next start, it has to list the query.
   Nobody asks it again once all modules are stopped, and a stopped one counts as empty. So a module that has to stop a restore because of what it
