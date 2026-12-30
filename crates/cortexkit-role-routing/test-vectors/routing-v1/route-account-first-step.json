@@ -1,0 +1,32 @@
+{
+  "about": "First-step pricing on admission; send the three new members only with account_first_step.",
+  "requests": [
+    {"name": "first_step_with_cache_and_run", "params": {"provider": "p", "model": "m", "conversation_key": "c", "admission_id": "a", "request_input_tokens": 24000, "expected_cache_read_tokens": 18000, "run_id": "runner-run"}}
+  ],
+  "answers": [
+    {
+      "name": "placement_covers_first_step",
+      "answer": {
+        "admission": {"id": "a", "state": "admitted"},
+        "account": {"provider": "p", "account_id": "account", "credential_id": "key", "method": "apikey"},
+        "pin": {"id": "pin", "generation": 1, "affinity_expires_at_ms": 300, "admission_valid_until_ms": 200, "lease_valid_until_ms": 100, "mode": "admit"},
+        "reason": {"code": "first_available", "decision_id": "decision", "policy_version": "1", "quota_age_band": "no_reading"},
+        "budget_hold": {"hold_id": "hold", "expires_at_ms": 200, "owner": "budget-owner", "first_step_nanos": 54000000}
+      }
+    }
+  ],
+  "refused": [
+    {"name": "non_positive_input", "params": {"provider": "p", "model": "m", "conversation_key": "c", "admission_id": "a", "request_input_tokens": 0}, "refusal": {"code": "invalid_request", "detail": {"field": "request_input_tokens"}}},
+    {"name": "cache_reads_without_input", "params": {"provider": "p", "model": "m", "conversation_key": "c", "admission_id": "a", "expected_cache_read_tokens": 0}, "refusal": {"code": "invalid_request", "detail": {"field": "expected_cache_read_tokens"}}},
+    {"name": "cache_reads_exceed_input", "params": {"provider": "p", "model": "m", "conversation_key": "c", "admission_id": "a", "request_input_tokens": 1, "expected_cache_read_tokens": 2}, "refusal": {"code": "invalid_request", "detail": {"field": "expected_cache_read_tokens"}}},
+    {"name": "run_without_input", "params": {"provider": "p", "model": "m", "conversation_key": "c", "admission_id": "a", "run_id": "runner-run"}, "refusal": {"code": "invalid_request", "detail": {"field": "run_id"}}},
+    {"name": "invalid_run_id", "params": {"provider": "p", "model": "m", "conversation_key": "c", "admission_id": "a", "request_input_tokens": 1, "run_id": "run\n"}, "refusal": {"code": "invalid_request", "detail": {"field": "run_id"}}},
+    {"name": "only_on_admit", "params": {"provider": "p", "model": "m", "conversation_key": "c", "admission_id": "a", "mode": "renew", "expected_pin": {"id": "pin", "generation": 1}, "request_input_tokens": 1}, "refusal": {"code": "invalid_request", "detail": {"field": "request_input_tokens"}}},
+    {"name": "not_for_other_key", "params": {"provider": "p", "model": "m", "conversation_key": "c", "admission_id": "a", "other_key": {"admission_id": "earlier", "limited_keys": ["key"]}, "request_input_tokens": 1}, "refusal": {"code": "invalid_request", "detail": {"field": "request_input_tokens"}}}
+  ],
+  "refused_without_group": [
+    {"name": "undeclared_input", "params": {"provider": "p", "model": "m", "conversation_key": "c", "admission_id": "a", "request_input_tokens": 1}, "refusal": {"code": "invalid_request", "detail": {"field": "request_input_tokens"}}},
+    {"name": "undeclared_cache_reads", "params": {"provider": "p", "model": "m", "conversation_key": "c", "admission_id": "a", "expected_cache_read_tokens": 0}, "refusal": {"code": "invalid_request", "detail": {"field": "expected_cache_read_tokens"}}},
+    {"name": "undeclared_run_id", "params": {"provider": "p", "model": "m", "conversation_key": "c", "admission_id": "a", "run_id": "runner-run"}, "refusal": {"code": "invalid_request", "detail": {"field": "run_id"}}}
+  ]
+}

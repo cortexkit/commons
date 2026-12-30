@@ -235,6 +235,8 @@ pub mod capabilities {
     pub const ACCOUNT_CONTINUE_BILLING: &str = "account_continue_billing";
     /// Preserve a fresh conversation's last-used credential on admission.
     pub const ACCOUNT_WARM_CREDENTIAL: &str = "account_warm_credential";
+    /// `route.account_for` can price the first model step at placement.
+    pub const ACCOUNT_FIRST_STEP: &str = "account_first_step";
 
     /// Fork admission on an earlier admission's exact account and credential.
     pub const ACCOUNT_FORK_OF: &str = "account_fork_of";
@@ -362,6 +364,7 @@ pub mod capabilities {
         ACCOUNT_CONTINUE_SIGNED_OUT,
         ACCOUNT_CONTINUE_BILLING,
         ACCOUNT_WARM_CREDENTIAL,
+        ACCOUNT_FIRST_STEP,
         ACCOUNT_FORK_OF,
         ACCOUNT_FOR_CARD,
         ACCOUNT_FOR_OTHER_KEY,

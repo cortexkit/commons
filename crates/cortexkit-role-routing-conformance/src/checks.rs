@@ -8,6 +8,7 @@ mod continuation;
 mod credit;
 mod decision_inputs;
 mod extensions;
+mod first_step;
 mod fork_of;
 mod gateway;
 mod harness_capabilities;
@@ -273,6 +274,9 @@ impl<'a, S: RoutingSubject> Suite<'a, S> {
         }
         if name.starts_with("key_search_") {
             return self.key_search(name).await;
+        }
+        if name.starts_with("account_first_step_") {
+            return self.account_first_step(name).await;
         }
         if name.starts_with("nothing_extra_") {
             return self.nothing_extra(name).await;

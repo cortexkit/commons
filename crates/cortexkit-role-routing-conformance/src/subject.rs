@@ -634,7 +634,7 @@ pub trait RoutingSubject: Send + Sync {
         Ok(None)
     }
 
-    /// Install replies at the budget owner for the named credentials. Unlisted
+    /// Install replies and advertise the requested capabilities at the budget owner. Unlisted
     /// credentials are allowed. Keep existing admissions and the question log.
     /// Configure the fixture's unpinned credentials in ascending preference
     /// (`search-key-0`, then `search-key-1`, and so on).
@@ -679,6 +679,8 @@ pub enum KeySearchReply {
 pub struct KeySearchBudget {
     pub strict_placement: bool,
     pub replies: Vec<(String, KeySearchReply)>,
+    /// Additional capabilities to list in the budget owner's `role.describe`.
+    pub capabilities: Vec<String>,
 }
 
 impl KeySearchBudget {
@@ -686,7 +688,13 @@ impl KeySearchBudget {
         Self {
             strict_placement,
             replies,
+            capabilities: Vec::new(),
         }
+    }
+
+    pub fn with_capability(mut self, capability: impl Into<String>) -> Self {
+        self.capabilities.push(capability.into());
+        self
     }
 }
 

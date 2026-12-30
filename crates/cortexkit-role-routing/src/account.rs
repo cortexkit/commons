@@ -213,6 +213,15 @@ pub struct AccountForRequest {
     /// request repeats an admission id.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub other_key: Option<OtherKey>,
+    /// The whole first model request, including cached input. Send only with `account_first_step`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub request_input_tokens: Option<u64>,
+    /// The part of `request_input_tokens` expected to be read from the cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_cache_read_tokens: Option<u64>,
+    /// The runner's stable run id, as it is named to the budget owner on each step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
 }
 
 impl AccountForRequest {
@@ -247,6 +256,9 @@ impl AccountForRequest {
             choice: None,
             cost: None,
             other_key: None,
+            request_input_tokens: None,
+            expected_cache_read_tokens: None,
+            run_id: None,
         }
     }
 
@@ -358,6 +370,21 @@ impl AccountForRequest {
         self
     }
 
+    pub fn with_request_input_tokens(mut self, tokens: u64) -> Self {
+        self.request_input_tokens = Some(tokens);
+        self
+    }
+
+    pub fn with_expected_cache_read_tokens(mut self, tokens: u64) -> Self {
+        self.expected_cache_read_tokens = Some(tokens);
+        self
+    }
+
+    pub fn with_run_id(mut self, run_id: impl Into<String>) -> Self {
+        self.run_id = Some(run_id.into());
+        self
+    }
+
     /// The mode, with its default applied.
     pub fn mode(&self) -> AccountMode {
         self.mode.clone().unwrap_or(AccountMode::Admit)
@@ -378,7 +405,11 @@ impl AccountForRequest {
             .affinity_model
             .get_or_insert_with(|| self.model.clone());
         normalized.mode = Some(self.mode());
-        normalized.initial_input_bytes.get_or_insert(0);
+        if self.request_input_tokens.is_some() {
+            normalized.initial_input_bytes = None;
+        } else {
+            normalized.initial_input_bytes.get_or_insert(0);
+        }
         normalized.initial_input_estimated.get_or_insert(false);
         normalized
             .hold_wait_max_s
@@ -476,6 +507,9 @@ pub struct BudgetHold {
         skip_serializing_if = "Option::is_none"
     )]
     pub owner: Option<String>,
+    /// The amount the owner was asked to reserve for the first step alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_step_nanos: Option<u64>,
 }
 
 /// Only a missing owner means a hold from before owners were named. `null` or a
@@ -501,11 +535,17 @@ impl BudgetHold {
             hold_id: hold_id.into(),
             expires_at_ms,
             owner: None,
+            first_step_nanos: None,
         }
     }
 
     pub fn with_owner(mut self, owner: impl Into<String>) -> Self {
         self.owner = Some(owner.into());
+        self
+    }
+
+    pub fn with_first_step_nanos(mut self, amount: u64) -> Self {
+        self.first_step_nanos = Some(amount);
         self
     }
 
@@ -603,7 +643,7 @@ pub fn parse_account_for_request(params: &Value) -> Result<AccountForRequest, Re
 }
 
 /// Capability-aware admission. Undeclared `warm_credential`, `fork_of`, `head_turn` and
-/// `card` members are refused by name.
+/// `card` members and the `account_first_step` members are refused by name.
 /// Without `service_tier`,
 /// preserve the legacy parser's treatment of that unknown member: ignore it.
 pub fn parse_account_for_request_serving<C: AsRef<str>>(
@@ -621,6 +661,8 @@ pub fn parse_account_for_request_with_consumers<C: AsRef<str>>(
 ) -> Result<AccountForRequest, Refusal> {
     let members = Members::of(params)?;
     let cost = crate::cost::parse(&members, capabilities)?;
+    let mode = members.optional("mode")?;
+    let first_step = parse_first_step(&members, capabilities, mode.as_ref())?;
     let other_key = parse_other_key(&members, capabilities)?;
     let fork_of: Option<ForkOf> = members.optional("fork_of")?;
     if let Some(fork_of) = &fork_of {
@@ -682,9 +724,13 @@ pub fn parse_account_for_request_with_consumers<C: AsRef<str>>(
         affinity_model: members.optional_text("affinity_model", None)?,
         conversation_key: members.text("conversation_key", Some(CONVERSATION_KEY_MAX_CHARS))?,
         admission_id: members.text("admission_id", Some(ADMISSION_ID_MAX_CHARS))?,
-        mode: members.optional("mode")?,
+        mode,
         expected_pin: members.optional("expected_pin")?,
-        initial_input_bytes: members.optional("initial_input_bytes")?,
+        initial_input_bytes: if first_step.input_tokens.is_none() {
+            members.optional("initial_input_bytes")?
+        } else {
+            None
+        },
         initial_input_estimated: members.optional("initial_input_estimated")?,
         candidates: members.optional("candidates")?,
         requested_account: members.optional("requested_account")?,
@@ -699,6 +745,9 @@ pub fn parse_account_for_request_with_consumers<C: AsRef<str>>(
         choice: parse_choice(&members, consumer_capabilities)?,
         cost,
         other_key,
+        request_input_tokens: first_step.input_tokens,
+        expected_cache_read_tokens: first_step.cache_read_tokens,
+        run_id: first_step.run_id,
     };
     if request.cost.is_some()
         && (request.decision_id.is_some() || request.mode() != AccountMode::Admit)
@@ -725,6 +774,91 @@ pub fn parse_account_for_request_with_consumers<C: AsRef<str>>(
         }
     }
     Ok(request)
+}
+
+#[derive(Default)]
+struct FirstStep {
+    input_tokens: Option<u64>,
+    cache_read_tokens: Option<u64>,
+    run_id: Option<String>,
+}
+
+fn parse_first_step<C: AsRef<str>>(
+    members: &Members<'_>,
+    capabilities: &[C],
+    mode: Option<&AccountMode>,
+) -> Result<FirstStep, Refusal> {
+    let fields = [
+        "request_input_tokens",
+        "expected_cache_read_tokens",
+        "run_id",
+    ];
+    let Some(field) = fields
+        .into_iter()
+        .find(|field| members.object.contains_key(*field))
+    else {
+        return Ok(FirstStep::default());
+    };
+    if !capabilities
+        .iter()
+        .any(|cap| cap.as_ref() == crate::capabilities::ACCOUNT_FIRST_STEP)
+    {
+        return Err(members.refuse(field, "account_first_step is not declared"));
+    }
+    if members
+        .object
+        .get("other_key")
+        .is_some_and(|value| !value.is_null())
+    {
+        return Err(members.refuse(
+            "request_input_tokens",
+            "other_key excludes first-step pricing",
+        ));
+    }
+    if mode.is_some_and(|mode| *mode != AccountMode::Admit) {
+        return Err(members.refuse(field, "first-step pricing is only valid on admit"));
+    }
+    if field != "request_input_tokens" {
+        return Err(members.refuse(field, "this member requires request_input_tokens"));
+    }
+
+    let input_tokens = members.required::<u64>("request_input_tokens")?;
+    if input_tokens == 0 {
+        return Err(members.refuse(
+            "request_input_tokens",
+            "request_input_tokens must be positive",
+        ));
+    }
+    let cache_read_tokens = members
+        .object
+        .contains_key("expected_cache_read_tokens")
+        .then(|| members.required::<u64>("expected_cache_read_tokens"))
+        .transpose()?;
+    if cache_read_tokens.is_some_and(|count| count > input_tokens) {
+        return Err(members.refuse(
+            "expected_cache_read_tokens",
+            "cache read tokens exceed the input",
+        ));
+    }
+    let run_id = members
+        .object
+        .contains_key("run_id")
+        .then(|| members.required::<String>("run_id"))
+        .transpose()?;
+    if run_id.as_ref().is_some_and(|id| {
+        // The budget owner reads the same id on the run's later steps.
+        id.is_empty() || id.chars().take(513).count() > 512 || id.chars().any(char::is_control)
+    }) {
+        return Err(members.refuse(
+            "run_id",
+            "run_id must have 1 to 512 characters without controls",
+        ));
+    }
+    Ok(FirstStep {
+        input_tokens: Some(input_tokens),
+        cache_read_tokens,
+        run_id,
+    })
 }
 
 fn parse_other_key<C: AsRef<str>>(

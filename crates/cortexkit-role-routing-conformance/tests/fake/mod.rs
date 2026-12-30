@@ -1515,6 +1515,13 @@ impl FakeRoute {
             }
         }
         let mut describe = RoleDescribe::new(consumers, true);
+        if self.defects.extension.is_some_and(|name| {
+            name.starts_with("account_first_step_") && name != "account_first_step_undeclared"
+        }) {
+            describe = describe.with_capability(
+                cortexkit_role_routing_conformance::wire::capabilities::ACCOUNT_FIRST_STEP,
+            );
+        }
         if self
             .defects
             .extension
@@ -2822,6 +2829,12 @@ impl FakeRoute {
                 .push(cortexkit_role_routing_conformance::wire::capabilities::ACCOUNT_HEAD_TURN);
         }
         let mut params = params.clone();
+        if self.fault("account_first_step_undeclared") {
+            params
+                .as_object_mut()
+                .unwrap()
+                .remove("request_input_tokens");
+        }
         if params.get("fork_of").is_some() {
             for field in [
                 "requested_account",

@@ -95,6 +95,9 @@ pub const ROUTE_SELECT_TASK_REF_JSON: &str =
 pub const ROUTE_SELECT_WORKLOAD_JSON: &str =
     include_str!("../test-vectors/routing-v1/route-select-workload.json");
 
+/// First-step pricing requests, their refusals and a hold that covers the first step.
+pub const ROUTE_ACCOUNT_FIRST_STEP_JSON: &str =
+    include_str!("../test-vectors/routing-v1/route-account-first-step.json");
 /// Optional account-allocation members added after the original v1 vectors.
 pub const ROUTE_ACCOUNT_FOR_OPTIONAL_JSON: &str =
     include_str!("../test-vectors/routing-v1/route-account-for-optional.json");
@@ -185,6 +188,10 @@ pub const FILES: &[(&str, &str)] = &[
     ("refusals.json", REFUSALS_JSON),
     ("reply-envelope.json", REPLY_ENVELOPE_JSON),
     ("role-describe.json", ROLE_DESCRIBE_JSON),
+    (
+        "route-account-first-step.json",
+        ROUTE_ACCOUNT_FIRST_STEP_JSON,
+    ),
     ("route-account-continue.json", ROUTE_ACCOUNT_CONTINUE_JSON),
     (
         "route-account-for-optional.json",

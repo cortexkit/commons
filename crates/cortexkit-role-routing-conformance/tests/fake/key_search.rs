@@ -3,6 +3,7 @@ use cortexkit_role_routing_conformance::{
     wire::errors::{NoOtherKeyDetail, SpendLimitReached},
     KeySearchBudget, KeySearchBudgetTrace, KeySearchReply,
 };
+use serde_json::Map;
 
 type Identity = (String, String);
 
@@ -33,6 +34,7 @@ impl Budget {
         credential: &str,
         strict: bool,
         no_card: bool,
+        first_step: Option<&Map<String, Value>>,
     ) -> Option<KeySearchReply> {
         let mut question = json!({"request_id":id,"credential_id":credential});
         if strict {
@@ -40,6 +42,9 @@ impl Budget {
         }
         if no_card {
             question["card"] = json!("never");
+        }
+        if let Some(first_step) = first_step {
+            question.as_object_mut().unwrap().extend(first_step.clone());
         }
         self.questions.push(question);
         let result = self
@@ -86,21 +91,80 @@ impl FakeRoute {
         let req =
             cortexkit_role_routing_conformance::wire::account::parse_account_for_request_serving(
                 params,
-                &["account_for_card", "account_for_other_key"],
+                &[
+                    "account_for_card",
+                    "account_for_other_key",
+                    "account_first_step",
+                ],
             )?;
         let id = (self.principal().into(), req.admission_id.clone());
         let fault = |name| req.admission_id.starts_with(name) && self.fault(name);
         if let Some((first, grant)) = budget.grants.get(&id) {
-            if first != params {
+            if first != params
+                && !(req.admission_id.starts_with("account_first_step_repeat")
+                    && self.fault("account_first_step_repeat_accepts_changed_input"))
+            {
                 return Err(Refusal::new(
                     RefusalCode::AdmissionConflict,
                     "admission changed",
                 ));
             }
             if !fault("key_search_repeat_after_prior_end") || req.other_key.is_none() {
+                if fault("account_first_step_repeat") {
+                    let mut changed = grant.clone();
+                    changed["budget_hold"]["first_step_nanos"] = json!(1);
+                    return Ok(changed);
+                }
                 return Ok(grant.clone());
             }
         }
+        let first_step = req.request_input_tokens.map(|input| {
+            let fixture = budget.fixture.as_ref().unwrap();
+            let serves = |cap: &str| fixture.capabilities.iter().any(|entry| entry == cap);
+            let key = format!("{}/{}", req.provider, req.model);
+            let rates = state.selection_facts.list_rates.get(&key);
+            let whole_run = serves("budget-run-estimate/v1")
+                && state.selection_facts.estimates.contains_key(&key);
+            let mut question = Map::new();
+            question.insert("kind".into(), json!("model"));
+            if whole_run {
+                let usd = state.selection_facts.estimates[&key].as_u64().unwrap();
+                question.insert("est_covers".into(), json!("run"));
+                question.insert("est_cost_nanos".into(), json!(usd * 1_000_000_000));
+            } else if let Some(rates) = rates {
+                let cache = req.expected_cache_read_tokens.unwrap_or(0);
+                let input_rate = rates.input.as_u64().unwrap();
+                let cache_rate = rates
+                    .cache_read
+                    .as_ref()
+                    .and_then(|rate| rate.as_u64())
+                    .unwrap_or(input_rate);
+                let output_rate = rates.output.as_u64().unwrap();
+                let amount =
+                    ((input - cache) * input_rate + cache * cache_rate + 500 * output_rate) * 1_000;
+                question.insert(
+                    "est_cost_nanos".into(),
+                    json!(if fault("account_first_step_price") {
+                        1
+                    } else {
+                        amount
+                    }),
+                );
+            }
+            if let Some(run_id) = &req.run_id {
+                if !whole_run
+                    && (serves("budget-run-approval-placement/v1")
+                        || self.fault("account_first_step_run_leaks_to_older_owner"))
+                    && !fault("account_first_step_run")
+                {
+                    question.insert(
+                        "run".into(),
+                        json!({"runner":self.principal(), "run_id":run_id}),
+                    );
+                }
+            }
+            question
+        });
         let mut available: Vec<_> = catalog
             .accounts
             .iter()
@@ -194,7 +258,7 @@ impl FakeRoute {
         let mut refused = None;
         if search && !no_card && budget.exhausted.contains(&id) {
             let key = &catalog.accounts[first].credential_id;
-            let Some(reply) = budget.ask(&id.1, key, strict, false) else {
+            let Some(reply) = budget.ask(&id.1, key, strict, false, first_step.as_ref()) else {
                 budget.exhausted.remove(&id);
                 return self.search_key(state, params);
             };
@@ -202,7 +266,9 @@ impl FakeRoute {
                 let key = &catalog.accounts[index].credential_id;
                 reply == KeySearchReply::OwnLimit
                     && !fault("key_search_raised_second")
-                    && budget.ask(&id.1, key, strict, true).is_none()
+                    && budget
+                        .ask(&id.1, key, strict, true, first_step.as_ref())
+                        .is_none()
             });
             if granted.is_none() {
                 return Err(limited(key, &reply, reply == KeySearchReply::OwnLimit));
@@ -214,7 +280,7 @@ impl FakeRoute {
             }
             let key = &catalog.accounts[index].credential_id;
             let never = (search || no_card) && !(provisional && fault("key_search_provisional"));
-            match budget.ask(&id.1, key, strict, never) {
+            match budget.ask(&id.1, key, strict, never, first_step.as_ref()) {
                 None => {
                     granted = Some(index);
                     break;
@@ -248,7 +314,9 @@ impl FakeRoute {
             };
             let key = &catalog.accounts[index].credential_id;
             let final_reply = if search && !no_card {
-                budget.ask(&id.1, key, strict, false).unwrap_or(reply)
+                budget
+                    .ask(&id.1, key, strict, false, first_step.as_ref())
+                    .unwrap_or(reply)
             } else {
                 reply
             };
@@ -275,12 +343,27 @@ impl FakeRoute {
                 .insert(req.conversation_key.clone(), (index, generation));
         }
         let selected = &catalog.accounts[index];
-        let grant = json!({
+        let mut grant = json!({
             "admission":{"id":id.1,"state":"admitted"},
             "account":{"provider":req.provider,"account_id":selected.account_id,"credential_id":selected.credential_id,"method":"apikey"},
             "pin":{"id":"key-search-pin","generation":generation,"affinity_expires_at_ms":1900000300000_u64,"admission_valid_until_ms":1900000300000_u64,"lease_valid_until_ms":1900000300000_u64,"mode":"admit"},
             "reason":{"code":"decision","decision_id":req.decision_id,"policy_version":"fixture","quota_age_band":"unknown"},
         });
+        if let Some(question) = first_step {
+            grant["budget_hold"] =
+                json!({"hold_id":"first-step-hold", "expires_at_ms":1900000300000_u64});
+            if fault("account_first_step_whole_run")
+                || fault("account_first_step_unpriced")
+                || (req.admission_id.starts_with("account_first_step_price")
+                    && self.fault("account_first_step_price_echo"))
+            {
+                grant["budget_hold"]["first_step_nanos"] = json!(1);
+            } else if question.get("est_covers").is_none() {
+                if let Some(amount) = question.get("est_cost_nanos") {
+                    grant["budget_hold"]["first_step_nanos"] = amount.clone();
+                }
+            }
+        }
         budget.grants.insert(id, (params.clone(), grant.clone()));
         Ok(grant)
     }

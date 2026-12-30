@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.48
+
+- Check the price of a run's first step against the budget question, including what happens on repeat, when the owner can approve the run, and when the question instead covers the whole run or has no price.
+
 ## 0.12.47
 
 - For `cortexkit-role-routing` 0.10.39. New: `key_search_raised_second`. Both keys are refused, the limit of the second one is raised, and the same `admission_id` gets it.

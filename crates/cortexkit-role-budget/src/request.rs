@@ -22,6 +22,51 @@ pub enum CardPolicy {
     Never,
 }
 
+/// A run named by the router when placing its budget hold.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+#[non_exhaustive]
+pub struct PlacementRun {
+    /// Runner module id attested by the service, not supplied in the routing request body.
+    pub runner: String,
+    pub run_id: String,
+}
+
+impl PlacementRun {
+    pub fn new(runner: impl Into<String>, run_id: impl Into<String>) -> Self {
+        Self {
+            runner: runner.into(),
+            run_id: run_id.into(),
+        }
+    }
+
+    fn validate(
+        &self,
+        kind: Kind,
+        has_credential: bool,
+        has_hold: bool,
+        has_run_id: bool,
+        has_run_estimate: bool,
+    ) -> Result<(), ValidationError> {
+        if kind != Kind::Model
+            || !has_credential
+            || has_hold
+            || has_run_id
+            || has_run_estimate
+            || !(1..=255).contains(&self.runner.len())
+            || matches!(self.runner.as_str(), "." | "..")
+            || self
+                .runner
+                .chars()
+                .any(|c| c.is_control() || matches!(c, '/' | '\\'))
+            || !crate::is_run_id(&self.run_id)
+        {
+            return Err(ValidationError::new("run"));
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -100,6 +145,13 @@ pub struct VerdictRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub run_id: Option<String>,
+    /// Only for a router placing a model hold with `budget-run-approval-placement/v1`.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub run: Option<PlacementRun>,
 }
 
 impl VerdictRequest {
@@ -119,6 +171,7 @@ impl VerdictRequest {
             est_covers: None,
             strict_placement: None,
             run_id: None,
+            run: None,
         }
     }
 
@@ -179,10 +232,16 @@ impl VerdictRequest {
         self
     }
 
+    pub fn with_run(mut self, run: PlacementRun) -> Self {
+        self.run = Some(run);
+        self
+    }
+
     /// After looking up a prior request by id whose hold or card is open, or whose hold a
     /// call was matched to, the owner can use this member name in a `malformed` refusal if
     /// the facts of a media spend have changed. This does not compare strict placement
-    /// terms; use [`VerdictAsk::strict_placement_is_covered_by`] for those.
+    /// terms; use [`VerdictAsk::strict_placement_is_covered_by`] for those. On an ordinary
+    /// repeat a placement's original `run` stays in force even if this request differs.
     pub fn first_repeat_difference(&self, prior: &Self) -> Option<&'static str> {
         if self.media.is_none() && prior.media.is_none() {
             None
@@ -210,6 +269,15 @@ impl VerdictRequest {
             .is_some_and(|max| !(self.est_cost_nanos..=MAX_NANOS).contains(&max))
         {
             return Err(ValidationError::new("max_cost_nanos"));
+        }
+        if let Some(run) = &self.run {
+            run.validate(
+                self.kind,
+                self.credential_id.is_some(),
+                self.hold_id.is_some(),
+                self.run_id.is_some(),
+                self.est_covers.is_some(),
+            )?;
         }
         validate_placement_and_run(
             self.kind,
@@ -293,6 +361,9 @@ pub struct UnpricedVerdictRequest {
     /// The run taking this model step. Send only with `budget-run-approval/v1`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,
+    /// Only for a router placing a model hold with `budget-run-approval-placement/v1`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run: Option<PlacementRun>,
 }
 
 impl UnpricedVerdictRequest {
@@ -308,6 +379,7 @@ impl UnpricedVerdictRequest {
             card: None,
             strict_placement: None,
             run_id: None,
+            run: None,
         }
     }
 
@@ -354,10 +426,24 @@ impl UnpricedVerdictRequest {
         self
     }
 
+    pub fn with_run(mut self, run: PlacementRun) -> Self {
+        self.run = Some(run);
+        self
+    }
+
     /// Check the bounds of a constructed or decoded request.
     pub fn validate(&self) -> Result<(), ValidationError> {
         if !crate::is_wire_id(&self.request_id) {
             return Err(ValidationError::new("request_id"));
+        }
+        if let Some(run) = &self.run {
+            run.validate(
+                self.kind,
+                self.credential_id.is_some(),
+                self.hold_id.is_some(),
+                self.run_id.is_some(),
+                false,
+            )?;
         }
         validate_placement_and_run(
             self.kind,
@@ -395,6 +481,7 @@ impl VerdictAsk {
             && earlier.agent_id == repeat.agent_id
             && earlier.project_id == repeat.project_id
             && earlier.est_covers == repeat.est_covers
+            && earlier.run == repeat.run
             && amount_covers(earlier.est_cost_nanos, repeat.est_cost_nanos)
             && amount_covers(earlier.max_cost_nanos, repeat.max_cost_nanos)
     }
@@ -407,6 +494,7 @@ impl VerdictAsk {
                 agent_id: request.agent_id.as_deref(),
                 project_id: request.project_id.as_deref(),
                 est_covers: request.est_covers.as_ref(),
+                run: request.run.as_ref(),
                 est_cost_nanos: Some(request.est_cost_nanos),
                 max_cost_nanos: Some(request.max_cost_nanos.unwrap_or(request.est_cost_nanos)),
             },
@@ -416,6 +504,7 @@ impl VerdictAsk {
                 agent_id: request.agent_id.as_deref(),
                 project_id: request.project_id.as_deref(),
                 est_covers: None,
+                run: request.run.as_ref(),
                 est_cost_nanos: None,
                 max_cost_nanos: None,
             },
@@ -429,6 +518,7 @@ struct PlacementTerms<'a> {
     agent_id: Option<&'a str>,
     project_id: Option<&'a str>,
     est_covers: Option<&'a EstCovers>,
+    run: Option<&'a PlacementRun>,
     est_cost_nanos: Option<u64>,
     max_cost_nanos: Option<u64>,
 }
@@ -472,10 +562,11 @@ pub fn decode_verdict_ask(params: &Value) -> Result<VerdictAsk, ValidationError>
     if members.contains_key("est_cost_nanos") {
         return validate_verdict_request(params).map(VerdictAsk::Priced);
     }
+    check_run_members(members)?;
     for field in members.keys() {
         match field.as_str() {
             "request_id" | "kind" | "agent_id" | "project_id" | "credential_id" | "decision_id"
-            | "hold_id" | "card" | "strict_placement" | "run_id" => {}
+            | "hold_id" | "card" | "strict_placement" | "run_id" | "run" => {}
             _ => return Err(ValidationError::new(field)),
         }
     }
@@ -490,6 +581,7 @@ pub fn decode_verdict_ask(params: &Value) -> Result<VerdictAsk, ValidationError>
         card: optional(members, "card")?,
         strict_placement: optional(members, "strict_placement")?,
         run_id: optional(members, "run_id")?,
+        run: optional(members, "run")?,
     };
     request.validate()?;
     Ok(VerdictAsk::Unpriced(request))
@@ -526,7 +618,8 @@ impl std::error::Error for ValidationError {}
 
 /// Decode and validate the closed `budget.verdict` params object.
 /// The budget owner separately checks the caller's principal and looks up
-/// prior verdicts by request id. Only the owner can tell whether a `hold_id`
+/// prior verdicts by request id. Only a caller that serves `routing/v1` may send
+/// `run`. Only the owner can tell whether a `hold_id`
 /// refers to a hold originally placed for a request with `media.use: "alfonso"`.
 pub fn validate_verdict_request(params: &Value) -> Result<VerdictRequest, ValidationError> {
     let members = params
@@ -536,10 +629,11 @@ pub fn validate_verdict_request(params: &Value) -> Result<VerdictRequest, Valida
         match field.as_str() {
             "request_id" | "kind" | "est_cost_nanos" | "max_cost_nanos" | "agent_id"
             | "project_id" | "credential_id" | "decision_id" | "hold_id" | "media" | "card"
-            | "est_covers" | "strict_placement" | "run_id" => {}
+            | "est_covers" | "strict_placement" | "run_id" | "run" => {}
             _ => return Err(ValidationError::new(field)),
         }
     }
+    check_run_members(members)?;
     // Without this, a missing estimate would be named instead of the member that needs one.
     if members.contains_key("est_covers") && !members.contains_key("est_cost_nanos") {
         return Err(ValidationError::new("est_covers"));
@@ -567,9 +661,21 @@ pub fn validate_verdict_request(params: &Value) -> Result<VerdictRequest, Valida
         est_covers: optional(members, "est_covers")?,
         strict_placement: optional(members, "strict_placement")?,
         run_id: optional(members, "run_id")?,
+        run: optional(members, "run")?,
     };
     request.validate()?;
     Ok(request)
+}
+
+fn check_run_members(members: &Map<String, Value>) -> Result<(), ValidationError> {
+    if members.contains_key("run")
+        && ["hold_id", "run_id", "est_covers"]
+            .iter()
+            .any(|field| members.contains_key(*field))
+    {
+        return Err(ValidationError::new("run"));
+    }
+    Ok(())
 }
 
 fn parse_media(kind: Kind, value: &Value) -> Result<MediaSpend, ValidationError> {
