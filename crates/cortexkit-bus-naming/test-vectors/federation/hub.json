@@ -581,6 +581,54 @@
       "bucket": "residence",
       "history": 1
     },
+    "spend_totals_hosted": {
+      "backing_stream": {
+        "allow_direct": true,
+        "allow_rollup_hdrs": false,
+        "deny_delete": true,
+        "discard": "new",
+        "duplicate_window_seconds": null,
+        "kind": "kv_spend_totals",
+        "max_age_seconds": 0,
+        "max_bytes": 1048576,
+        "max_consumers": 256,
+        "max_message_size": 65536,
+        "max_msgs_per_subject": 1,
+        "name": "KV_astrocyte-spend-totals",
+        "replicas": 3,
+        "storage": "file",
+        "subjects": [
+          "$KV.astrocyte-spend-totals.>"
+        ],
+        "work_queue": false
+      },
+      "bucket": "astrocyte-spend-totals",
+      "history": 1
+    },
+    "spend_totals_self_hosted": {
+      "backing_stream": {
+        "allow_direct": true,
+        "allow_rollup_hdrs": false,
+        "deny_delete": true,
+        "discard": "new",
+        "duplicate_window_seconds": null,
+        "kind": "kv_spend_totals",
+        "max_age_seconds": 0,
+        "max_bytes": 1048576,
+        "max_consumers": 256,
+        "max_message_size": 65536,
+        "max_msgs_per_subject": 1,
+        "name": "KV_astrocyte-spend-totals",
+        "replicas": 1,
+        "storage": "file",
+        "subjects": [
+          "$KV.astrocyte-spend-totals.>"
+        ],
+        "work_queue": false
+      },
+      "bucket": "astrocyte-spend-totals",
+      "history": 1
+    },
     "vault_manifest_active_hosted": {
       "backing_stream": {
         "allow_direct": true,

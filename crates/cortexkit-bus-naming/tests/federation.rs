@@ -230,6 +230,14 @@ fn federation_hub_streams_keep_their_bounds_and_do_not_enter_local_rows() {
                 false,
             ),
             (
+                spend_totals_bucket(hub),
+                "astrocyte-spend-totals",
+                "KV_astrocyte-spend-totals",
+                64 * 1024,
+                MIB,
+                false,
+            ),
+            (
                 fleet_records_bucket(hub),
                 "fleet-records",
                 "KV_fleet-records",
@@ -793,6 +801,8 @@ fn federation_golden_matches_bytes() {
             "vault_recovery_key_hosted": bucket_json(vault_recovery_key_bucket(HubKind::Hosted)),
             "vault_synced_items_self_hosted": bucket_json(vault_synced_items_bucket(HubKind::SelfHosted)),
             "vault_synced_items_hosted": bucket_json(vault_synced_items_bucket(HubKind::Hosted)),
+            "spend_totals_self_hosted": bucket_json(spend_totals_bucket(HubKind::SelfHosted)),
+            "spend_totals_hosted": bucket_json(spend_totals_bucket(HubKind::Hosted)),
             "fleet_records_self_hosted": bucket_json(fleet_records_bucket(HubKind::SelfHosted)),
             "fleet_records_hosted": bucket_json(fleet_records_bucket(HubKind::Hosted)),
             "fleet_record_results_self_hosted": bucket_json(fleet_record_results_bucket(HubKind::SelfHosted)),
@@ -804,6 +814,14 @@ fn federation_golden_matches_bytes() {
             "engram_deletions_hosted": bucket_json(engram_deletions_bucket(HubKind::Hosted)),
         },
     });
+    // A hub that is set up from this file alone needs every stream in it.
+    let listed = document["streams"].to_string();
+    for hub in [HubKind::SelfHosted, HubKind::Hosted] {
+        for spec in hub_streams(&box_id, &hub_name, hub) {
+            let name = format!("\"name\":\"{}\"", spec.stream.name);
+            assert!(listed.contains(&name), "{name} isn't in hub.json");
+        }
+    }
     assert_golden(
         "hub.json",
         &document,

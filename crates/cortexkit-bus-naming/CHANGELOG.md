@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.41
+
+- `test-vectors/federation/hub.json` lists the bucket `astrocyte-spend-totals`, for a person's own hub and for a hosted one. The bucket itself hasn't changed. A test checks that every hub stream stands in that file.
+
 ## 0.5.40
 
 - Two small hub stores for shared memories, which will take the place of `HUB_MEMORY`: the mailbox `HUB_MEMORY_BOX` (8 MiB) and the packed files `HUB_MEMORY_FILE` (128 MiB), with their subjects, limits, reader name and permissions. `federation::hub_memory_box_streams` returns them. They aren't in `hub_streams`, because their presence tells a computer to stop using `HUB_MEMORY`.

@@ -303,28 +303,40 @@ impl<S: RoutingSubject> Suite<'_, S> {
         Ok(Ending::Passed)
     }
 
-    /// Reassigns the conversation until its pin is on another key than the
-    /// provisional grant; on the same key nobody could tell which pin counts.
+    /// Moves the conversation's pin to a key that is neither the old one nor the
+    /// provisional grant's; on one of those nobody could tell which pin counts.
+    /// It is the only candidate, because a router may keep a pin whose account
+    /// still works and is among the candidates.
     async fn pin_on_another_key<R: RoutingRoute>(
         &self,
         runner: &R,
         request: &Value,
+        count: usize,
         old: &AccountForAnswer,
         provisional: &AccountForAnswer,
     ) -> Result<AccountForAnswer, String> {
+        let used = [
+            &old.account.credential_id,
+            &provisional.account.credential_id,
+        ];
+        let free = (0..count)
+            .find(|i| !used.contains(&&format!("search-key-{i}")))
+            .ok_or("the check needs a third key")?;
         let mut request = request.clone();
         request["mode"] = json!("reassign");
-        let mut pin = old.pin.clone();
-        for attempt in 1..=2 {
-            request["admission_id"] = json!(format!("key-search-reassign-{attempt}"));
-            request["expected_pin"] = json!({"id":pin.id, "generation":pin.generation});
-            let moved = admitted(runner, &request).await?;
-            if moved.account.credential_id != provisional.account.credential_id {
-                return Ok(moved);
-            }
-            pin = moved.pin;
+        request["admission_id"] = json!("key-search-reassign");
+        request["expected_pin"] = json!({"id":old.pin.id, "generation":old.pin.generation});
+        request["candidates"] = json!({"view_digest":"key-search-reassign", "accounts":[
+            {"account_id":format!("search-account-{free}"), "credential_id":format!("search-key-{free}")}
+        ]});
+        let moved = admitted(runner, &request).await?;
+        if moved.account.credential_id != format!("search-key-{free}") {
+            return Err(format!(
+                "the reassignment answered {} instead of its only candidate search-key-{free}",
+                moved.account.credential_id
+            ));
         }
-        Err("two reassignments in a row gave the same key".into())
+        Ok(moved)
     }
 
     /// Without another pin in between the granted key takes the conversation over
@@ -440,7 +452,7 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 } else {
                     // Another pin comes in between: it stays when the granted key starts.
                     let moved = self
-                        .pin_on_another_key(runner, &request, &old, &grant)
+                        .pin_on_another_key(runner, &request, count, &old, &grant)
                         .await?;
                     observe(runner, &grant, "admission_started").await?;
                     request["admission_id"] = json!("key-search-after-newer-pin");
