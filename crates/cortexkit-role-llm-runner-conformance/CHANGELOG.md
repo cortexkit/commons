@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.125
+
+- The `follows_folder` cases accept a refusal that carries `causes` beside the folder. If one of them is `folder_missing`, it has to name the same folder.
+
 ## 0.19.124
 
 - Uses `cortexkit-role-llm-runner` 0.10.116. No change to the cases.

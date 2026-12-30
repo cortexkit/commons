@@ -460,6 +460,15 @@ pub(super) fn detail(world: &World, path: &str) -> Value {
     if fault(world) == Some("drops_path") {
         detail.as_object_mut().unwrap().remove("path");
     }
+    let folder = match fault(world) {
+        Some("names_it_in_causes") => path,
+        Some("another_folder_in_causes") => "/another/folder",
+        _ => return detail,
+    };
+    detail["causes"] = json!([
+        {"module": "fake-runner", "code": "folder_missing", "group": "not_found",
+         "values": {"folder": folder}}
+    ]);
     detail
 }
 

@@ -8,6 +8,11 @@ const FAULTS: &[(&str, &str, &str)] = &[
         "wrong workdir_missing detail",
     ),
     (
+        "follows_folder_missing_direct",
+        "another_folder_in_causes",
+        "wrong workdir_missing detail",
+    ),
+    (
         "follows_folder_missing_queued",
         "skips_queued_check",
         "queued workdir refusal",
@@ -254,5 +259,17 @@ async fn follows_folder_faults_fail_each_case_by_name() {
         let reason = failed(&report, name);
         assert!(reason.contains(expected), "{name}: {reason}");
         assert_none_failed_but(&report, &[name]);
+    }
+}
+
+#[tokio::test]
+async fn follows_folder_refusals_may_carry_causes() {
+    for name in [
+        "follows_folder_missing_direct",
+        "follows_folder_missing_queued",
+        "follows_folder_file_in_its_place",
+    ] {
+        let report = exercise(&subject(true, true, Some((name, "names_it_in_causes")))).await;
+        assert_none_failed_but(&report, &[]);
     }
 }
