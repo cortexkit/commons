@@ -524,6 +524,8 @@ card for the router's placement and another one at the run's second step.
 - **[pinned]** The owner may then offer the approval for a run on this card, as at a step. It counts for that runner and that
   `run_id`, exactly as if the run's own step had been approved, and ends in the same ways. The run's steps are asked as
   always; nothing in them says where the approval came from.
+- **[pinned]** A hold that is released or expires before a step of the run has extended it takes this approval with it, whoever
+  releases it. Nobody else would say that such a run has ended.
 - **[pinned]** `run` is part of the question. A repeat that names another run, or leaves it out, keeps the terms of the first one.
 - **[pinned]** Readers first: a router sends it only while the owner lists `budget-run-approval-placement/v1`, and only when the runner
   named its run (`routing/v1` §9.1.6).
