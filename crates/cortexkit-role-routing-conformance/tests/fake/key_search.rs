@@ -106,6 +106,12 @@ impl FakeRoute {
             .filter(|(_, a)| a.provider == req.provider)
             .map(|(i, _)| i)
             .collect();
+        if let Some(candidates) = &req.candidates {
+            available.retain(|i| {
+                let key = &catalog.accounts[*i].credential_id;
+                candidates.accounts.iter().any(|c| c.credential_id == *key)
+            });
+        }
         let pin = budget.pins.get(&req.conversation_key).copied();
         let mut force = req
             .requested_account

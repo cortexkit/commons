@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.44
+
+- `key_search_provisional` moves the conversation to a third key by naming it as the only candidate of the reassignment. Before, it expected any reassignment to leave a key that still works, which the contract doesn't ask for.
+
 ## 0.12.43
 
 - `key_search_provisional` no longer expects that a renewal makes a new pin generation. A reassignment comes in between now, and its pin has to stay. In a second conversation the old key is only renewed, and the granted key has to take over.
