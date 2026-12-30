@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.50
+
+- §5: `tool.withdraw` takes an optional `reason`. With `person_stopped` (`withdraw::withdraw_reasons::PERSON_STOPPED`, `WithdrawArguments::with_reason`) a provider closes the question that the withdrawn call waits for. The answer and who may ask stay as they are.
+
 ## 0.15.49
 
 - Defines the capability tag `mail.read/v1`, "Assigned mail": a tool that lists and opens the messages that the

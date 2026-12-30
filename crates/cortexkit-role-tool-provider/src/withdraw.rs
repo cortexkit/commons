@@ -59,6 +59,14 @@ pub mod reasons {
     pub const SCOPE_ENDED: &str = "scope_ended";
 }
 
+/// Why a caller withdraws. Open: another word means the same as no reason to a
+/// provider that doesn't know it.
+pub mod withdraw_reasons {
+    /// A person stopped the agent or the run that raised the call. The question
+    /// that the call waits for closes, and a later answer to it allows nothing.
+    pub const PERSON_STOPPED: &str = "person_stopped";
+}
+
 /// The outcome an `already_started` answer carries when the provider cannot
 /// tell whether the call settled. Never replaced by a guessed success.
 pub const OUTCOME_UNKNOWN: &str = "unknown";
@@ -80,6 +88,10 @@ pub struct WithdrawArguments {
     /// route's stamp; never authority.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<ScopeIdentity>,
+    /// Why the caller withdraws ([`withdraw_reasons`]). Never changes the
+    /// answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 impl WithdrawArguments {
@@ -89,7 +101,19 @@ impl WithdrawArguments {
             call_key: call_key.into(),
             carrier: None,
             scope: None,
+            reason: None,
         }
+    }
+
+    /// Say why the call is withdrawn.
+    pub fn with_reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+
+    /// Whether a person's stop is behind the withdrawal.
+    pub fn is_person_stop(&self) -> bool {
+        self.reason.as_deref() == Some(withdraw_reasons::PERSON_STOPPED)
     }
 
     /// Name the principal that carried the call.
@@ -539,6 +563,34 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn withdraw_requests_say_whether_a_person_stopped_the_run() {
+        let vectors = vectors::load("withdraw-requests.json");
+        for case in vectors["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let request: ToolCallRequest =
+                serde_json::from_value(case["request"].clone()).expect(name);
+            let arguments = parse_withdraw_request(&request).expect(name);
+            assert_eq!(
+                arguments.is_person_stop(),
+                case["person_stop"] == true,
+                "{name}"
+            );
+            assert_eq!(
+                serde_json::to_value(arguments.into_request()).unwrap(),
+                case["request"],
+                "{name}"
+            );
+        }
+        assert_eq!(
+            serde_json::to_value(
+                WithdrawArguments::new("call-1").with_reason(withdraw_reasons::PERSON_STOPPED)
+            )
+            .unwrap(),
+            json!({"call_key": "call-1", "reason": "person_stopped"})
+        );
     }
 
     #[test]
