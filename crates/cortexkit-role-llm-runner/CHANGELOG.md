@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.119
+
+- §9.42: which end counts for the check of an answer. The finish reason decides only when it says that the reply was cut, refused, filtered or failed; an unknown reason and none at all are a natural end. Contract text only.
+
 ## 0.10.118
 
 - §9.36: a new send may end at once when spending limits can't be checked because the Spending Tracker's database is damaged. A run in progress still pauses. Contract text only.

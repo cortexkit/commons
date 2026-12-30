@@ -10189,6 +10189,8 @@ group the runner notices it at the end of the turn, tells the model once, and le
 - [pinned] **When the runner checks.** The model has ended a run by itself: the run would now end `completed`, its last reply has no
   open tool call, and nothing that may join this run is waiting. A message that may still join goes in first, by its own
   delivery rules, and the check applies at the next such end. A queued message that starts a run of its own does so after this run, as always.
+  The provider's finish reason decides this only when it says that the reply was cut, refused, filtered or failed. `stop`, a reason that
+  the runner doesn't know, and no reason at all (some gateways send none) are a natural end here.
 - [pinned] **When it reminds.** All of these hold:
   1. The run holds at least one message of the person: a stored message whose attested sender is a plan sender with `person: true`,
      without `notice: true` and without `speaks_for`. What the person typed into the host's own interface counts the same.
