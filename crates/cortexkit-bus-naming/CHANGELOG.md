@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.39
+
+- `basal` may hear the live hint of `cerebellum` and `plexus` that the matches of a mail rule have changed (`mail_matches_changed` v1). It gets no other subscription, no stored events and no durable consumer.
+
 ## 0.5.38
 
 - `broca` may hear the live hint that the routing preferences have changed, so that a message that waits for a model is tried again at once. It gets no other subscription, no stored events and no durable consumer.

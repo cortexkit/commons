@@ -552,6 +552,34 @@ fn steps_committed_is_a_versioned_live_only_hint() {
 }
 
 #[test]
+fn basal_hears_that_mail_matches_changed_from_the_two_mail_sources_only() {
+    use cortexkit_bus_naming::{live_hint_subscriptions, LIVE_HINT_READERS};
+    let names = AccountNames::derive("box_hints").unwrap();
+    let heard: Vec<_> = live_hint_subscriptions(&names, "basal")
+        .unwrap()
+        .into_iter()
+        .filter(|subject| subject.contains(".mail_"))
+        .collect();
+    assert_eq!(
+        heard,
+        ["cerebellum", "plexus"].map(|source| {
+            names
+                .live_subject(source, "mail_matches_changed", 1)
+                .unwrap()
+        })
+    );
+    // Nobody else hears it, and nobody can read it from a stream.
+    let others = LIVE_HINT_READERS
+        .iter()
+        .filter(|row| row.module_id != "basal")
+        .flat_map(|row| row.subjects)
+        .chain(EVENT_CONSUMERS.iter().flat_map(|row| row.filter_subjects));
+    assert!(!others
+        .into_iter()
+        .any(|subject| subject.contains("mail_matches_changed")));
+}
+
+#[test]
 fn only_the_reviewed_readers_receive_a_model_list_trust_change() {
     use cortexkit_bus_naming::{may_fetch_event_body, EVENT_CONSUMERS};
     let subject = "event.fusiform.catalog_trust.v1";

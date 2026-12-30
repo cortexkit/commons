@@ -228,6 +228,12 @@ with the smallest id if there are several, `Yes` before `CannotTell`.
 - **It counts while the guard is paused, too.** A pause stops permissions, never a no: a deny
   from before can only be too strict.
 
+**When a computer moves to another account and keeps its work,** the denies of the fleet that it left
+no longer count, although the person never took them back. `Guard::denies_kept` reads them from the
+state by that fleet's id, before or after the change. The module makes them its own, in the same
+transaction in which it ends its permissions, and repeats that later for the ids in `unread`, once a
+newer version can read them.
+
 **An unread deny counts for nothing yet**, because nobody here can tell what it forbids. It
 stays in the state, and a later version of the module reads it from there.
 `InEffect::unread_denies` holds the ids of those that would be in force. Say it in the module's

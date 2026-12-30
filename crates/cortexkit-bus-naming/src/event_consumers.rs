@@ -327,6 +327,14 @@ pub const LIVE_HINT_READERS: &[LiveHintReader] = &[
             "event.striatum.preferences_changed.v1",
         ],
     ),
+    // Mail that somebody assigned to an agent, or to a rule, is looked for at once.
+    LiveHintReader::new(
+        "basal",
+        &[
+            "event.cerebellum.mail_matches_changed.v1",
+            "event.plexus.mail_matches_changed.v1",
+        ],
+    ),
     // Messages that wait for a model are tried again at once.
     LiveHintReader::new("broca", &["event.striatum.preferences_changed.v1"]),
     // The EVENT filter for plugin changes already grants its live counterpart.

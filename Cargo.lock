@@ -711,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-bus-naming"
-version = "0.5.38"
+version = "0.5.39"
 dependencies = [
  "serde_json",
 ]
@@ -877,7 +877,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-fleet-guard"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "base64 0.22.1",
  "cingulate-grant",

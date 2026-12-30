@@ -2,11 +2,11 @@ use cortexkit_fleet_records::{self as records, Computers, Kind, Refusal as WireR
 use sha2::{Digest, Sha256};
 
 use crate::{
-    effect::{evaluate, Evaluation},
+    effect::{denies_kept, evaluate, Evaluation},
     held::{Grant, Held, SignedBy, KINDS},
     state::{CaughtUp, Container, Entry, OwnRecord, Phase, Place, Room, State, Wait},
-    Answer, Env, InEffect, InventoryPage, Mark, OwnKind, Page, PageLimit, Record, RecordToSign,
-    Refusal, Step, Waiting,
+    Answer, DeniesKept, Env, InEffect, InventoryPage, Mark, OwnKind, Page, PageLimit, Record,
+    RecordToSign, Refusal, Step, Waiting,
 };
 
 /// What only the module can say about a grant.
@@ -304,6 +304,17 @@ impl<R: Rules> Guard<R> {
     /// keys, the fleet, the time, [`Env::tap`] or the module itself have changed.
     pub fn waiting(&self, state: &State, env: &Env<'_>) -> Vec<Waiting> {
         evaluate(&self.rules, &mut state.clone(), env).waiting
+    }
+
+    /// The denies that are in force in the fleet `fleet_id`, also when the computer belongs to
+    /// another one by now, or to none.
+    ///
+    /// For a computer that moves to another account and keeps its work: the module turns them
+    /// into denies of its own, because [`InEffect::denies`] names only those of the current
+    /// fleet.
+    #[must_use]
+    pub fn denies_kept(&self, state: &State, fleet_id: &str, env: &Env<'_>) -> DeniesKept {
+        denies_kept(state, fleet_id, env)
     }
 
     /// Everything that the fleet had for this computer has been delivered.
