@@ -465,6 +465,26 @@
       ],
       "work_queue": false
     },
+    "hub_plexus_events_hosted": {
+      "allow_direct": false,
+      "allow_rollup_hdrs": false,
+      "deny_delete": false,
+      "discard": "old",
+      "duplicate_window_seconds": 86400,
+      "kind": "hub_plexus_events",
+      "max_age_seconds": 604800,
+      "max_bytes": 268435456,
+      "max_consumers": 256,
+      "max_message_size": 1048576,
+      "max_msgs_per_subject": null,
+      "name": "HUB_PLEXUS_EVENTS",
+      "replicas": null,
+      "storage": "file",
+      "subjects": [
+        "ck.fleet.plexus.events.>"
+      ],
+      "work_queue": false
+    },
     "hub_rooms": {
       "allow_direct": true,
       "allow_rollup_hdrs": false,
