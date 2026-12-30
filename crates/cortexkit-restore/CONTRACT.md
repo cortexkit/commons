@@ -154,6 +154,9 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
 - `ck` always passes `--run`. The program then asks the service about the run (section 5), over a connection of its own that needs no
   registration, because it's called while its module is stopped. From there it has its step, its folders, where its data lies and what may
   be deleted. It refuses if the arguments say something else.
+- **The environment is small.** `ck` passes on `HOME`, `USERPROFILE`, `LOCALAPPDATA`, `APPDATA`, `SystemRoot`, `TMPDIR`, `TMP`, `TEMP`, `XDG_CONFIG_HOME`,
+  `XDG_DATA_HOME`, `XDG_RUNTIME_DIR` and `LANG`, nothing else. The program of a `running` module also gets `SUBC_CONNECTION_FILE`, the connection of the service
+  that this restore belongs to (from CortexKit 0.25.68 on), because it hands the call to its running module.
 - **Without `--run` it's a restore by hand.** If it would delete something for good, the program refuses with `would_delete` and names it in
   `here_now`, unless it's called with `--replace`: "the person has confirmed what `--check` named". `ck` never passes `--replace` in a run.
 - `--here` answers `nothing` with `here_now`, or `refused`. It reads the module's data without changing it, whether the module runs or not; a module that lists

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.21
+
+- **For modules:** the contract says which variables a restore command gets, and that the program of a `running` module also gets `SUBC_CONNECTION_FILE`. Contract text only.
+
 ## 0.1.20
 
 - **For modules:** a module that learns only later which of its old rows it still needs may keep the path of the old folder and read there for up to 30 days, instead of copying everything before it is ready. Contract only.
