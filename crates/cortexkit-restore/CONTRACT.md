@@ -85,7 +85,9 @@ nobody can guess what it asks for.
   `ck` puts the old state back. The module writes each of these files under another name first and renames it, because `ck` reads them while the
   module runs. A module that has done neither after five minutes of running counts as failed. One that needs longer writes `restored-progress.json` with
   `{"progress": {…}}` as in section 4, again whenever work went on; the five minutes count from its last change. The codes are those of a refused command (section 4), or
-  one of the module's own; each puts the old state back.
+  one of the module's own; each puts the old state back. The file may also carry `values` and `causes` (since 0.1.17), with the meaning that they
+  have in a command's refusal (section 4): a code of the module's own needs `causes`, or the person only reads a general sentence. A reader that
+  doesn't know them, or can't use them, still goes by `code`.
 - **[pinned] The module registers within its usual time, restored data or not.** The service ends a program that hasn't registered within that time (120 seconds, if
   the module's entry sets no other), whatever progress it writes. So what can take longer than a few seconds, such as converting or checking a large database, comes
   after the registration, and the module isn't ready until it's done. A takeover that is quick may come before, as with any start.

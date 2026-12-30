@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.17
+
+- **For modules:** a start that refuses restored data can say why: `Restored::refuse_with` writes `values` and `causes` beside the code into `restored-refused.json`. `Restored::refusal` reads them. A reader of an older version goes by the code, as before.
+
 ## 0.1.16
 
 - Contract: the rule on removed rights is about rights that another module holds or was told about. A permission that only the module itself holds comes back at an undo. Text only.
