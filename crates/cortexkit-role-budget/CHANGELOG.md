@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.34
+
+- An `allow` with `hold_id` carries `hold_expires_at_ms`, too, and that time may lie in the past. Contract text only.
+
 ## 0.1.33
 
 - **For owners and routers:** an approval given at a placement can cover the run. The router passes on the run that the runner named, `run: {runner, run_id}`. Capability `budget-run-approval-placement/v1` (`BUDGET_RUN_APPROVAL_PLACEMENT_CAPABILITY`).

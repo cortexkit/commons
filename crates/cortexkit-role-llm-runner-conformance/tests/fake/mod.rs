@@ -4906,12 +4906,14 @@ impl Module {
                 Some("spend_check" | "spending_unsettled")
             )
         {
-            return respond(
-                SendReply::new(send_states::PENDING)
-                    .with_submission_id(&run.run_id)
-                    .with_run_id(&run.run_id)
-                    .with_send_awaits(run.awaits.clone().unwrap()),
-            );
+            let reply = SendReply::new(send_states::PENDING)
+                .with_submission_id(&run.run_id)
+                .with_run_id(&run.run_id);
+            return respond(if spend_check_wait::never_shown(&self.world, session) {
+                reply
+            } else {
+                reply.with_send_awaits(run.awaits.clone().unwrap())
+            });
         }
         // The defect answers a run that has ended as still active, on the
         // second retry only, so the first and second retries differ.
@@ -6057,6 +6059,11 @@ impl Module {
                         .with_send_awaits(awaits),
                 ));
             }
+        }
+        if admitted && spend_check_wait::shown_later(&self.world, session) {
+            return Ok(respond(
+                SendReply::new(send_states::PENDING).with_submission_id(&request.send_id),
+            ));
         }
         if admitted && self.world.pending_opening_send {
             // Only the first reply is pending; status and retries see the run.

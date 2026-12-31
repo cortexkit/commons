@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use cortexkit_role_llm_runner::{
     awaits::{AwaitParty, RunAwaits},
     errors::SPEND_CHECK_UNAVAILABLE,
@@ -17,6 +19,8 @@ use crate::{
 };
 
 const BOUND_MS: u64 = 60_000;
+/// How long a runner may take to say that a new send waits for the check.
+const WAIT_SHOWN: Duration = Duration::from_secs(10);
 const NEW_SEND: &str = "spend_check_wait_new_send";
 const RESUMES: &str = "spend_check_wait_resumes_on_same_account";
 const NO_CARD: &str = "spend_check_wait_no_card";
@@ -136,9 +140,22 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
                 "new send should be pending during spending outage, got {reply:?}"
             ));
         }
-        check_wait(reply.send_awaits.as_ref(), true)?;
-        let current = send_status(&session.route, &send_id).await?;
-        if current.send_state() != SendState::Pending || current.send_awaits != reply.send_awaits {
+        // A runner that has to start its program first answers before it knows
+        // that the check doesn't come.
+        let mut current = send_status(&session.route, &send_id).await?;
+        let started = tokio::time::Instant::now();
+        while reply.send_awaits.is_none()
+            && current.send_awaits.is_none()
+            && current.send_state() == SendState::Pending
+            && started.elapsed() < WAIT_SHOWN
+        {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            current = send_status(&session.route, &send_id).await?;
+        }
+        check_wait(current.send_awaits.as_ref(), true)?;
+        if current.send_state() != SendState::Pending
+            || reply.send_awaits.is_some() && current.send_awaits != reply.send_awaits
+        {
             return Err(format!(
                 "send status lost its pending spend_check wait: {current:?}"
             ));

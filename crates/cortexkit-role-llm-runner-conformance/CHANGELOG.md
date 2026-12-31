@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.132
+
+- Checks runner contract 0.10.122. `spend_check_wait_new_send` and `spend_check_wait_no_card` read `send_awaits` from `session.send_status`, too, when the first answer doesn't have it yet.
+- The scripted budget owner sends `hold_expires_at_ms` with each hold.
+
 ## 0.19.131
 
 - Checks runner contract 0.10.121. A person's stop must leave a handed-back call alone and withdraw a call held as `running` that the run still waits for.
