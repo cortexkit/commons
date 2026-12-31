@@ -275,11 +275,10 @@ mod tests {
                     let expected: AdoptReply = vectors::round_trip(name, &case["reply"]);
                     assert_eq!(reply, expected, "{name}");
                     assert!(reply.owner_bound, "{name}");
-                    let replayed = case["earlier"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .any(|earlier| earlier["request"] == case["request"]);
+                    let replayed = case["earlier"].as_array().unwrap().iter().any(|earlier| {
+                        earlier["request"] == case["request"]
+                            && earlier["reply"]["applied_plan_digest"] == case["sent_plan_digest"]
+                    });
                     let writes = if replayed { "nothing" } else { "adoption" };
                     assert_eq!(case["writes"], writes, "{name}");
                     seen.insert(if replayed { "replay" } else { "bound" });
@@ -295,7 +294,9 @@ mod tests {
                             vectors::round_trip(name, &refusal["detail"]);
                         assert_eq!(
                             detail.frozen.as_deref(),
-                            case["session"]["applied_plan_digest"].as_str(),
+                            case["session"]["accepted_plan_digest"]
+                                .as_str()
+                                .or(case["session"]["applied_plan_digest"].as_str()),
                             "{name}"
                         );
                     }
