@@ -2,6 +2,7 @@
 
 ## 0.19.134
 
+- `answer_check_never_waits` counts its five seconds from the question about the extra step. Until now the start of the runner's program used them up on slow machines.
 - Checks runners against contract 0.10.124. No new case yet for a person's no to a spending card.
 
 ## 0.19.133
