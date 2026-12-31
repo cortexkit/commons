@@ -541,3 +541,11 @@ guards! {
     selected_turn_guards_model_fallback: Fallback => "selected_turn_never_uses_a_fallback_model",
     selected_turn_guards_recorded_queued_proof: LoseQueuedProof => "selected_turn_accepts_proven_queued_refusal",
 }
+
+/// A runner that declares the group is found by the group's name.
+#[test]
+fn the_kit_knows_the_group_by_its_name() {
+    use cortexkit_role_llm_runner_conformance::Capability;
+    let name = Capability::SelectedTurn.group().unwrap();
+    assert_eq!(Capability::from_group(name), Some(Capability::SelectedTurn));
+}
