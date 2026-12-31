@@ -56,6 +56,7 @@ enum ReplyMode {
     LateAllow,
     Immediate,
     AnswerCheck { silent: bool },
+    Decline { allow_first_step: bool },
 }
 
 #[derive(Debug, Default)]
@@ -67,6 +68,8 @@ struct Journal {
     hold_repeat_verdict: bool,
     late_verdict_waiting: bool,
     allow_fresh_requests: bool,
+    person_declined: bool,
+    declined_at: Option<usize>,
 }
 
 /// Scripted budget owner for the `card_withdrawal` cases. Forward the actual
@@ -103,6 +106,24 @@ impl CardWithdrawalBudgetPeer {
         Self::new(ReplyMode::AnswerCheck { silent }, limit)
     }
 
+    pub(crate) fn declining(limit: Value, allow_first_step: bool) -> Self {
+        Self::new(ReplyMode::Decline { allow_first_step }, limit)
+    }
+
+    pub(crate) fn decline(&self) -> Check<String> {
+        let mut journal = self.journal.lock().unwrap();
+        let id = journal
+            .card_request
+            .clone()
+            .ok_or("budget owner filed no card")?;
+        journal.person_declined = true;
+        Ok(id)
+    }
+
+    pub(crate) fn declined_at(&self) -> Option<usize> {
+        self.journal.lock().unwrap().declined_at
+    }
+
     /// Record the request and return the raw JSON RESPONSE body, including
     /// its `result` envelope. Forward the body unchanged, even if a scripted
     /// reply is unreadable as a budget answer. Poll requests independently:
@@ -118,7 +139,26 @@ impl CardWithdrawalBudgetPeer {
                         .as_str()
                         .filter(|id| !id.is_empty())
                         .ok_or_else(|| HarnessError::new("budget.verdict has no request_id"))?;
-                    if let ReplyMode::AnswerCheck { silent } = self.mode {
+                    if let ReplyMode::Decline { allow_first_step } = self.mode {
+                        if journal.person_declined && journal.card_request.as_deref() == Some(id) {
+                            let index = journal.requests.len() - 1;
+                            journal.declined_at.get_or_insert(index);
+                            let mut limit = self.limit.clone();
+                            limit["reason"] = json!("declined");
+                            json!({"decision":"refuse", "limit":limit})
+                        } else if params["kind"] != "model"
+                            || journal.declined_at.is_some()
+                            || allow_first_step
+                                && journal.first_verdict.get_or_insert_with(|| id.into()) == id
+                        {
+                            allowed(&format!("hold-{id}"))
+                        } else if params["card"] == "never" {
+                            json!({"decision":"refuse", "limit":self.limit})
+                        } else {
+                            journal.card_request.get_or_insert_with(|| id.into());
+                            json!({"decision":"pending", "limit":self.limit, "card_id":"open-card"})
+                        }
+                    } else if let ReplyMode::AnswerCheck { silent } = self.mode {
                         if journal.first_verdict.get_or_insert_with(|| id.into()) == id {
                             allowed(NEXT_HOLD)
                         } else {

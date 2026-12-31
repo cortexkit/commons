@@ -361,6 +361,12 @@ where
         name if name.starts_with("spending_key_") => {
             Box::pin(async move { crate::spending_key::run(case, name).await })
         }
+        crate::spend_declined::OTHER_KEY => {
+            Box::pin(async move { crate::spending_key::run(case, name).await })
+        }
+        name if name.starts_with("spend_declined_") => {
+            Box::pin(async move { crate::spend_declined::run(case, name).await })
+        }
         name if name.starts_with("wait_for_account_") => {
             Box::pin(async move { crate::wait_for_account::run(case, name).await })
         }
