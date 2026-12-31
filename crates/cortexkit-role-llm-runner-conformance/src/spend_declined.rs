@@ -33,6 +33,9 @@ struct RefusedSend {
     id: String,
     params: Value,
     detail: Value,
+    /// The receipt from before the decline, if the runner had already put the
+    /// words into the chat. It stays as it is then.
+    kept: Option<SendReply>,
     peer: CardWithdrawalBudgetPeer,
 }
 
@@ -100,8 +103,14 @@ async fn exercise<S: LlmRunnerSubject<Route: RunnerRoute>>(
     let run = require_send_run(case.subject, &session.route, case.declared, &id, &initial).await?;
     check_pause(case.subject, &session.route, &run, &limit).await?;
     expect_models(case.subject, &session.name, usize::from(mid_run)).await?;
+    let kept = if name == RECEIPT {
+        Some(send_status(&session.route, &id).await?).filter(|reply| reply.delivered.is_some())
+    } else {
+        None
+    };
+    let in_chat = usize::from(kept.is_some());
     if name == RECEIPT {
-        check_not_stored(&session.route, &prompt).await?;
+        check_in_chat(&session.route, &prompt, in_chat).await?;
     }
 
     let next = if name == NEXT_SEND {
@@ -126,7 +135,7 @@ async fn exercise<S: LlmRunnerSubject<Route: RunnerRoute>>(
     let mut declined = limit;
     declined["reason"] = json!("declined");
     let ended = terminal(case.subject, &session.route, &run).await?;
-    let detail = check_end(ended, &declined, mid_run, case.declared)?;
+    let detail = check_end(ended, &declined, mid_run, kept.is_some(), case.declared)?;
 
     if mid_run {
         let (_, messages) = read_all(&session.route).await?;
@@ -140,7 +149,7 @@ async fn exercise<S: LlmRunnerSubject<Route: RunnerRoute>>(
         }
     }
     if name == RECEIPT {
-        check_not_stored(&session.route, &prompt).await?;
+        check_in_chat(&session.route, &prompt, in_chat).await?;
     }
     if let Some((id, queued)) = &next {
         let next_run = wait_send_run_after(
@@ -174,6 +183,7 @@ async fn exercise<S: LlmRunnerSubject<Route: RunnerRoute>>(
         id,
         params,
         detail,
+        kept,
         peer,
     }))
 }
@@ -228,6 +238,7 @@ fn check_end(
     ended: RunResult,
     limit: &Value,
     mid_run: bool,
+    words_in_chat: bool,
     declared: &BTreeSet<Capability>,
 ) -> Check<Value> {
     if ended.state != states::ERROR || ended.spend_limit.is_some() {
@@ -244,6 +255,10 @@ fn check_end(
     let error = ended.error.ok_or("declined run omitted its error")?;
     if mid_run && error.nothing_ran {
         return Err("a run whose first step was answered says nothing_ran".into());
+    }
+    // The ordinary receipt doesn't say it, so only the run can.
+    if words_in_chat && !error.nothing_ran {
+        return Err("the words stand in the chat, but the run doesn't say nothing_ran".into());
     }
     if error.provider_code != SPEND_LIMIT_REACHED || error.cause.is_some() {
         return Err(format!(
@@ -306,10 +321,13 @@ async fn expect_models<S: LlmRunnerSubject>(subject: &S, session: &str, count: u
     Ok(())
 }
 
-async fn check_not_stored<R: RunnerRoute>(route: &R, prompt: &str) -> Check<()> {
+async fn check_in_chat<R: RunnerRoute>(route: &R, prompt: &str, times: usize) -> Check<()> {
     let (_, messages) = read_all(route).await?;
-    if holding(&messages, prompt) != 0 {
-        return Err("the undelivered prompt appeared in the transcript".into());
+    let found = holding(&messages, prompt);
+    if found != times {
+        return Err(format!(
+            "expected the prompt {times} times in the transcript, found it {found} times"
+        ));
     }
     Ok(())
 }
@@ -321,6 +339,14 @@ async fn check_receipt<R: RunnerRoute>(route: &R, refused: &RefusedSend, when: &
         ("session.send_status", &status),
         ("repeat session.send", &replay),
     ] {
+        if let Some(kept) = &refused.kept {
+            if reply != kept {
+                return Err(format!(
+                    "{op} {when} changed the receipt of words that stand in the chat: {reply:?}, before {kept:?}"
+                ));
+            }
+            continue;
+        }
         if reply.send_state() != SendState::NotDelivered
             || reply.reason.as_deref() != Some(REASON_SPEND_LIMIT_REACHED)
             || reply.delivered.is_some()

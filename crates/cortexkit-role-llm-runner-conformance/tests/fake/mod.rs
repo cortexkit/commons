@@ -320,6 +320,8 @@ pub struct Defects {
     pub on_spend_limit: Option<(&'static str, &'static str)>,
     pub spending_key: Option<&'static str>,
     pub spend_declined: Option<&'static str>,
+    /// The run itself asks for the money, after the words are in the chat.
+    pub declined_words_in_chat: bool,
     pub spend_check_wait: Option<(&'static str, &'static str)>,
     pub spending_unsettled: Option<(&'static str, &'static str)>,
     /// Break one rule of the refused-send causes fixture.
@@ -6079,7 +6081,7 @@ impl Module {
                     "hold_before_chat": spend_check_wait::hold_before_chat(&self.world, session)
                         || billing_owner::hold_before_chat(&self.world, session)
                         || spending_unsettled::hold_before_chat(&self.world, session)
-                        || spend_declined::hold_before_chat(session) }),
+                        || spend_declined::hold_before_chat(&self.world, session) }),
         )?;
         follows_folder::record_run(&self.world, session, &run_id, workdir);
         if let Some(old) = &interrupted {

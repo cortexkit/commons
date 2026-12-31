@@ -8,10 +8,19 @@ const KEY: &str = "spend_declined_other_key";
 const DECLINE_CASES: [&str; 5] = [FIRST, RECEIPT, MID, NEXT, KEY];
 
 async fn exercise(opt_in: bool, usage: bool, fault: Option<&'static str>) -> SuiteReport {
-    let mut subject = FakeSubject::new(Defects {
-        spend_declined: fault,
-        ..Defects::default()
-    });
+    exercise_with(
+        opt_in,
+        usage,
+        Defects {
+            spend_declined: fault,
+            ..Defects::default()
+        },
+    )
+    .await
+}
+
+async fn exercise_with(opt_in: bool, usage: bool, defects: Defects) -> SuiteReport {
+    let mut subject = FakeSubject::new(defects);
     subject
         .capabilities
         .extend([Capability::OtherKeyAtLimit, Capability::SendStatus]);
@@ -89,5 +98,24 @@ async fn spend_declined_faults_fail_only_their_own_case() {
             "{name}: expected {expected:?} in {reason}"
         );
         assert_none_failed_but(&report, &[name]);
+    }
+}
+
+#[tokio::test]
+async fn spend_declined_receipt_stays_when_the_words_are_in_the_chat() {
+    for (fault, broken) in [(None, false), (Some(RECEIPT), true)] {
+        let defects = Defects {
+            spend_declined: fault,
+            declined_words_in_chat: true,
+            ..Defects::default()
+        };
+        let report = exercise_with(true, true, defects).await;
+        if broken {
+            let reason = failed(&report, RECEIPT);
+            assert!(reason.contains("doesn't say nothing_ran"), "{reason}");
+            assert_none_failed_but(&report, &[RECEIPT]);
+        } else {
+            assert_feature_passed(&report, RECEIPT);
+        }
     }
 }
