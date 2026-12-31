@@ -1776,7 +1776,9 @@ pub struct SendReply {
     /// carrying request did not show.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<String>,
-    /// Opaque detail of a refused send, when supplied. Ignore it on other replies.
+    /// Opaque detail of a refused send, or of a `not_delivered` one with the reason
+    /// [`REASON_SPEND_LIMIT_REACHED`] (the `detail` of `budget/v1`; §9.33). Ignore it on
+    /// other replies.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<serde_json::Value>,
 }
@@ -2293,6 +2295,23 @@ mod tests {
             .unwrap(),
             bytes
         );
+    }
+
+    #[test]
+    fn a_persons_no_stands_in_the_receipt_and_in_the_runs_error() {
+        let sample = vectors::load("on-spend-limit.json");
+        let case = &sample["declined_before_a_step"];
+        let receipt: SendReply = serde_json::from_value(case["send_status"].clone()).unwrap();
+        assert_eq!(receipt.send_state(), SendState::NotDelivered);
+        assert_eq!(receipt.reason.as_deref(), Some(REASON_SPEND_LIMIT_REACHED));
+        assert_eq!(serde_json::to_value(&receipt).unwrap(), case["send_status"]);
+        for detail in [
+            receipt.detail.as_ref().unwrap(),
+            &case["run_result"]["error"]["detail"],
+        ] {
+            assert_eq!(detail["limit"]["reason"], "declined");
+        }
+        assert!(case["run_result"].get("usage").is_none());
     }
 
     #[test]

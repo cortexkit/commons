@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.36
+
+- **For the budget owner and spenders:** `limit.reason: "declined"` says that a person answered no to the card of this request. The work that asked ends: no waiting for room, no other key or model, no new question by itself. New: `RefuseReason::Declined`, a sample.
+
 ## 0.1.35
 
 - **For spenders and the budget owner:** `budget.release` may say `nothing_sent: true` when no request under the hold has gone to a provider; the reservation then ends at once instead of after two minutes. Only with `budget-release-unused/v1`. New: `ReleaseRequest::with_nothing_sent`.

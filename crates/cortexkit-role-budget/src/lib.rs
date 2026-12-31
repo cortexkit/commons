@@ -180,6 +180,8 @@ impl From<Period> for String {
 pub enum RefuseReason {
     LimitReached,
     TotalsUnsynced,
+    /// A person answered no to the card of this request. The work ends; nobody looks for another key.
+    Declined,
     Other(String),
 }
 
@@ -188,6 +190,7 @@ impl RefuseReason {
         match self {
             Self::LimitReached => "limit_reached",
             Self::TotalsUnsynced => "totals_unsynced",
+            Self::Declined => "declined",
             Self::Other(value) => value.as_str(),
         }
     }
@@ -198,6 +201,7 @@ impl From<String> for RefuseReason {
         match value.as_str() {
             "limit_reached" => Self::LimitReached,
             "totals_unsynced" => Self::TotalsUnsynced,
+            "declined" => Self::Declined,
             _ => Self::Other(value),
         }
     }
@@ -208,6 +212,7 @@ impl From<RefuseReason> for String {
         match value {
             RefuseReason::LimitReached => "limit_reached".into(),
             RefuseReason::TotalsUnsynced => "totals_unsynced".into(),
+            RefuseReason::Declined => "declined".into(),
             RefuseReason::Other(value) => value,
         }
     }

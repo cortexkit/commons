@@ -28,6 +28,7 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `verdict-refuse-card-never.json` | The project limit would have prompted a card, so the owner refuses without filing one |
 | `verdict-refuse-would-ask.json` | The same refusal from an owner that says it: without `card`, it would open a card now |
 | `verdict-refuse-totals-unsynced.json` | The totals could not be checked for a limit |
+| `verdict-refuse-declined.json` | A person answered no to the card of this request |
 | `verdict-refuse-unknown-reason.json` | The owner sent a reason the reader does not recognise |
 | `verdict-pending.json` | A card is open; do not spend yet |
 | `verdict-pending-before-filing.json` | The owner has assigned a `card_id` but has not filed the card |
