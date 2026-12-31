@@ -161,8 +161,12 @@ impl Second {
     }
 
     fn kill(mut self) {
+        // `wait` closes the input first, and the second process ends properly when
+        // that closes. A killed process can still get as far on another thread.
+        let input = self.0.stdin.take();
         self.0.kill().unwrap();
         self.0.wait().unwrap();
+        drop(input);
     }
 }
 
