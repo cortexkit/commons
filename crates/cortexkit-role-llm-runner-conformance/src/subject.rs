@@ -2989,8 +2989,9 @@ pub trait LlmRunnerSubject: Harness {
     }
 
     /// Whether the adapter can start a host session with a person's turn
-    /// outside the runner. Return false to make the eight host adoption
-    /// cases inapplicable. The `adopt_open` cases use a different fixture.
+    /// outside the runner. Return false to make the adoption cases that use
+    /// this fixture inapplicable. Cases that adopt an unknown session do not
+    /// need the host to start it first.
     fn supports_adopt_host_sessions(&self) -> bool {
         true
     }

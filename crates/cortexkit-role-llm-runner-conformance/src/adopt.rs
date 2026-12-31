@@ -37,6 +37,7 @@ type Check = Result<(), String>;
 
 mod import;
 mod open;
+mod pending;
 
 /// What the transcript holds: the head metadata and every message.
 type Transcript = (HeadMeta, Vec<ReadMessage>);
@@ -282,6 +283,9 @@ where
         return Ok(Ending::Inapplicable(
             "the adapter cannot start a host session with a person's outside turn".into(),
         ));
+    }
+    if name == "adopt_while_a_change_waits" {
+        return pending::run(case).await;
     }
     let check = match name {
         "adopt_binds_owner_without_a_run" => binds_owner(case).await,

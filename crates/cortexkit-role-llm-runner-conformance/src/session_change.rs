@@ -108,7 +108,7 @@ pub(crate) async fn baseline<R: RunnerRoute>(route: &R) -> Result<Baseline, Stri
 
 /// The tools-surface rungs the session states, cheapest first. A runner
 /// declaring `session_change` states them in every ready baseline.
-fn tool_rungs(baseline: &Baseline) -> Result<Vec<String>, String> {
+pub(crate) fn tool_rungs(baseline: &Baseline) -> Result<Vec<String>, String> {
     let rungs = baseline.rungs.as_ref().ok_or(
         "a runner declaring session_change stated no rungs in session.baseline, so no policy \
          can be chosen",
@@ -120,7 +120,7 @@ fn tool_rungs(baseline: &Baseline) -> Result<Vec<String>, String> {
         .collect())
 }
 
-fn plan_for<S: LlmRunnerSubject>(
+pub(crate) fn plan_for<S: LlmRunnerSubject>(
     case: &Case<'_, S>,
     session: &str,
     variant: RefreshVariant,
@@ -143,7 +143,7 @@ pub(crate) async fn refresh<R: RunnerRoute>(
     .await
 }
 
-async fn accepted<R: RunnerRoute>(
+pub(crate) async fn accepted<R: RunnerRoute>(
     route: &R,
     plan: &Map<String, Value>,
     policy: &str,

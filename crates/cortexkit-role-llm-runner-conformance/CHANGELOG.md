@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.133
+
+- Checks runner contract 0.10.123. `adopt_while_a_change_waits` checks that an owner can adopt with either the effective plan or the latest accepted plan, and that each reply names the plan requested without applying or dropping the waiting change. A different plan must report drift against the latest accepted plan, and an exact repeat must replay the original reply.
+
 ## 0.19.132
 
 - Checks runner contract 0.10.122. `spend_check_wait_new_send` and `spend_check_wait_no_card` read `send_awaits` from `session.send_status`, too, when the first answer doesn't have it yet.

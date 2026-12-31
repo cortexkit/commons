@@ -42,6 +42,7 @@ use cortexkit_role_llm_runner_conformance::{
         awaits::{AwaitParty, RunAwaits},
         baseline::{Baseline, BaselineItem, BaselineReply},
         capabilities as groups,
+        content_digest::content_digest,
         delivery_order::{self as order, DeliveryOrder, Mode},
         describe::{Major, Retention, RoleDescribe},
         errors, ops, points,
@@ -56,6 +57,7 @@ use cortexkit_role_llm_runner_conformance::{
             OnSpendLimit, SendReply, SendRequest, CLIENT_MESSAGE_ID_FIELD, DELIVERY_FIELD,
             ON_SPEND_LIMIT_FIELD,
         },
+        session_change::check_send_drift,
         structured_output::{SkippedSibling, StructuredOutputResult, SUBMIT_RESULT_TOOL},
         subscribe::{SubscribeFrom, SubscribeRequest},
         PROVIDES,
@@ -279,6 +281,15 @@ fn queues_plain_sends(session: &str) -> bool {
         || session.starts_with("cf-follows_folder_head_barrier_queued_start-")
         || session.starts_with("cf-billing_owner_queued-")
         || session.starts_with("cf-wait_for_account")
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AdoptPendingFault {
+    ReplyWithEffective,
+    RefuseAccepted,
+    ApplyOnAdopt,
+    DropOnAdopt,
+    DriftAgainstEffective,
 }
 
 /// Fixture configuration and deliberate defects. Defect fields make the
@@ -660,6 +671,8 @@ pub struct Defects {
     /// A deliberately incorrect implementation of opening or replaying adoption.
     pub adopt_open: Option<&'static str>,
     pub adopt_import: Option<(&'static str, &'static str)>,
+    pub adopt_pending: Option<AdoptPendingFault>,
+    pub apply_refresh_before_adoption: bool,
     /// Opt in to host start; `faithful` serves the contract, other values
     /// select one isolated host-start defect.
     pub host_start: Option<&'static str>,
@@ -1762,14 +1775,8 @@ fn respond<T: serde::Serialize>(value: T) -> Reply {
     Reply::Response(serde_json::to_value(value).expect("fake replies serialize"))
 }
 
-/// The fake's identity of a plan: a hash of its JSON text, so a refusal
-/// names plans without carrying their content. A real runner uses the
-/// identity admission uses; the suite only compares identities.
 fn plan_digest(plan: &Map<String, Value>) -> String {
-    use std::hash::{Hash, Hasher};
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    Value::Object(plan.clone()).to_string().hash(&mut hasher);
-    format!("plan-{:016x}", hasher.finish())
+    content_digest(&Value::Object(plan.clone()))
 }
 
 fn baseline() -> Baseline {
@@ -4513,9 +4520,9 @@ impl Module {
     }
 
     /// `session.adopt`, checked in the order the contract pins: the caller,
-    /// then the `send_id`, then the plan's identity against the one the
-    /// session runs under. It records the owner and the reply, and writes no
-    /// message and starts no run.
+    /// then the `send_id`, then the effective and latest accepted plan
+    /// identities. It records the owner and reply without writing a message
+    /// or starting a run.
     fn adopt(&self, stamp: &RouteStamp, session: &str, params: Value) -> Result<Reply, Killed> {
         if let Some(reply) = self.refuse_fork(session) {
             return Ok(reply);
@@ -4585,7 +4592,17 @@ impl Module {
         }
         let sent = plan_digest(&request.plan);
         let applied = sess.as_ref().and_then(|sess| sess.plan_digest.as_deref());
-        if let Err(detail) = check_drift(applied, &sent) {
+        let pending = sess.as_ref().and_then(|sess| sess.change.pending_digest());
+        let matches_pending = pending == Some(sent.as_str());
+        let fault = self.world.defects.adopt_pending;
+        let drift = if (matches_pending && fault == Some(AdoptPendingFault::RefuseAccepted))
+            || (!matches_pending && fault == Some(AdoptPendingFault::DriftAgainstEffective))
+        {
+            check_drift(applied, &sent)
+        } else {
+            check_send_drift(applied, pending, &sent)
+        };
+        if let Err(detail) = drift {
             if !opens && !imports && self.world.defects.adopt_open != Some("reapply") {
                 return Ok(refuse(
                     errors::PLAN_DRIFT,
@@ -4633,7 +4650,13 @@ impl Module {
                 ));
             }
         }
-        let mut reply = AdoptReply::new(sent.clone());
+        let reply_digest =
+            if matches_pending && fault == Some(AdoptPendingFault::ReplyWithEffective) {
+                applied.expect("a waiting change has an effective plan")
+            } else {
+                &sent
+            };
+        let mut reply = AdoptReply::new(reply_digest);
         if import_fault != Some("forget_ordinal") {
             if let Some(last) = sess.as_ref().and_then(|sess| sess.messages.last()) {
                 reply = reply.with_last_ordinal(last.ordinal);
@@ -4648,6 +4671,15 @@ impl Module {
                     "selection": if imports { request.plan.get("model") } else { None },
                     "reapplied_plan": (self.world.defects.adopt_open == Some("reapply")).then_some(&sent) }),
         )?;
+        if matches_pending {
+            match fault {
+                Some(AdoptPendingFault::ApplyOnAdopt) => self.apply_change(session, "append")?,
+                Some(AdoptPendingFault::DropOnAdopt) => {
+                    self.commit(session, json!({"kind": "change_dropped"}))?;
+                }
+                _ => {}
+            }
+        }
         if self.world.defects.adopt_writes_message
             || (opens && self.world.defects.adopt_open == Some("write_message"))
         {

@@ -17,6 +17,15 @@ call the model. The sender case requires both `head_sender` and `delivery_order`
 It uses a plan with an explicit `model`; if the adapter cannot capture the model
 selection at dispatch, only that rule is inapplicable.
 
+`adopt_while_a_change_waits` uses the host-start fixture and a
+`RefreshVariant::ChangedTools` plan on a runner declaring `adopt` and
+`session_change`. Supply distinct original, refreshed and alternate host plans.
+The case uses `on_prefix_rebuild` and starts no run. If the change is already
+applied at the first baseline read after refresh, the case is inapplicable.
+While it waits, adoption must name the requested plan without moving the
+change or writing messages, and a third plan must report drift against the
+latest accepted plan. An exact repeat must give back the original reply.
+
 Version **0.17.78** pins runner **0.8.64**. Checked `session.head` replies
 reject `model.default_variant` alongside `model.variant`.
 
