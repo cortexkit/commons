@@ -79,8 +79,8 @@ async fn media_kit_fixed_catalog_non_stream_cases() {
         assert_eq!(engines[0].kind.as_str(), "transcribe", "{case}");
         assert!(engines[0].local, "{case}");
     }
-    assert_eq!((passed, not_applicable), (23, 42));
-    assert_eq!(passed + not_applicable, 65);
+    assert_eq!((passed, not_applicable), (24, 42));
+    assert_eq!(passed + not_applicable, 66);
 }
 
 #[tokio::test]
