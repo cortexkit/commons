@@ -57,6 +57,7 @@ enum ReplyMode {
     Immediate,
     AnswerCheck { silent: bool },
     Decline { allow_first_step: bool },
+    BillingOwner,
 }
 
 #[derive(Debug, Default)]
@@ -110,6 +111,10 @@ impl CardWithdrawalBudgetPeer {
         Self::new(ReplyMode::Decline { allow_first_step }, limit)
     }
 
+    pub(crate) fn billing_owner(limit: Value) -> Self {
+        Self::new(ReplyMode::BillingOwner, limit)
+    }
+
     pub(crate) fn decline(&self) -> Check<String> {
         let mut journal = self.journal.lock().unwrap();
         let id = journal
@@ -157,6 +162,19 @@ impl CardWithdrawalBudgetPeer {
                         } else {
                             journal.card_request.get_or_insert_with(|| id.into());
                             json!({"decision":"pending", "limit":self.limit, "card_id":"open-card"})
+                        }
+                    } else if self.mode == ReplyMode::BillingOwner {
+                        if params["kind"] != "model"
+                            || journal.first_verdict.get_or_insert_with(|| id.into()) == id
+                            || *self.release_answer.borrow()
+                        {
+                            let new_hold = format!("hold-{id}");
+                            allowed(params["hold_id"].as_str().unwrap_or(&new_hold))
+                        } else if params["card"] == "never" {
+                            json!({"decision":"refuse", "limit":self.limit})
+                        } else {
+                            journal.card_request.get_or_insert_with(|| id.into());
+                            json!({"decision":"pending", "limit":self.limit,"card_id":"open-card"})
                         }
                     } else if let ReplyMode::AnswerCheck { silent } = self.mode {
                         if journal.first_verdict.get_or_insert_with(|| id.into()) == id {

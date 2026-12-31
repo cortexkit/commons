@@ -254,6 +254,26 @@ identify the in-flight turn; it cannot report idle. With
 from another computer cannot start work while its owner is silent. Missing
 fixtures for declared `follows_folder` cases are reported as not checked.
 
+For `billing_owner` (§9.40), `arrange_billing_scope` may restart the CortexKit
+service (not the runner) to change the payer for the same scope ref. Keep the
+budget peer and its observations; the kit reopens its management routes. For
+`billing_owner_same` and `billing_owner_unlinked`, arrange the epoch change
+without interrupting the tool call: neither change requires replacing a
+linked payer. `billing_owner_queued` and `billing_owner_in_flight` hold a
+provider request that does not cross the service, so it can still finish.
+
+`billing_owner_agent`, `billing_owner_project`, `billing_owner_new_link`,
+`billing_owner_returned`, and `billing_owner_changed_while_down` use
+`install_card_withdrawal_budget_peer` with the billing-scope fixture. The peer
+grants one paid step and keeps the next question pending on a spending card.
+It advertises `budget-run-approval/v1` through the adapter. Once the payer
+changes, the kit makes the answer allowing without requiring any open call
+to survive. In the first three cases, the runner may recheck the same question
+but must not send another provider request, keep a grant from a recheck, or
+rewrite finished history; it releases the original hold with `ended_run_id`.
+If the adapter can't combine the two fixtures, these five cases are not
+applicable.
+
 Version **0.17.19** pins `cortexkit-role-llm-runner =0.8.15`. The independent
 `media_refs_*` cases use the defaulted `media_tool_result` fixture and check
 media references, unchanged large inline payloads, descriptor identities, and

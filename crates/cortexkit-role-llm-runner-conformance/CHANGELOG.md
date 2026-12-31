@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.138
+
+- `billing_owner_agent`, `billing_owner_project`, `billing_owner_new_link`, `billing_owner_returned`, and `billing_owner_changed_while_down` now pause at a spending card after a paid step. They use the existing scripted budget-peer hook alongside the billing-scope fixture. The first three cases allow a repeat of the card's question, but no provider request or unreleased grant.
+- Billing-owner cases reopen management routes after changing the scope, so a payer change can be arranged by restarting the service without restarting the runner. A held request in `billing_owner_queued` or `billing_owner_in_flight` stays open at the provider, independently of the service.
+
 ## 0.19.137
 
 - A runner can declare `selected_turn`. The kit knew the group but left it out of its list, so `role_describe_groups_complete` failed for it.

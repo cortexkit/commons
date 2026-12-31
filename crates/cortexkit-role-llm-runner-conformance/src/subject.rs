@@ -2208,6 +2208,13 @@ pub trait LlmRunnerSubject: Harness {
     /// checks the first model step before handing the prompt to a host. For
     /// the two-step script, route one distinct budget request per model step
     /// to the peer. Keep the same request ID on a retry of the step's check.
+    /// For a session set up by [`Self::arrange_billing_scope`], use this peer
+    /// as the budget owner for that fixture, also advertise
+    /// `budget-run-approval/v1`, and keep the peer and its observations across
+    /// service restarts. Route a distinct question for each model step. The
+    /// peer grants the first step and returns a pending spending card for the
+    /// next. It allows a recheck of the next step once the kit approves the
+    /// card. Return false if the two fixtures cannot be combined.
     async fn install_card_withdrawal_budget_peer(
         &self,
         _session: &str,
@@ -2239,9 +2246,14 @@ pub trait LlmRunnerSubject: Harness {
         Ok(None)
     }
 
-    /// Set the session's service-side scope; replace previous fixture state
-    /// without touching the runner's storage. Close its outbound scoped routes
-    /// when replacing the state so a later paid step must establish freshness.
+    /// Set the session's service-side scope without touching the runner's
+    /// storage. The adapter may restart the CortexKit service, but not the
+    /// runner, to change the payer for the same scope ref. On success, close
+    /// the session's outbound scoped routes so that a later paid step must
+    /// establish freshness. The kit treats every route it held as closed,
+    /// opens any routes it still needs again, and does not rely on outstanding
+    /// calls over the service surviving. A provider request that bypasses the
+    /// service can remain in flight.
     /// Live stamps and `scope.describe` must agree. For the clocked waits,
     /// `scope.describe` reports `owner_synced: true`. For a live scope, give the
     /// runner a real budget peer that grants a hold and run approval, with the
