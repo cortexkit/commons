@@ -1424,7 +1424,7 @@ that a model meant as content; it does not tell decoration from content.
   carries `resume_not_before_ms`, the earliest automatic resume time as `u64`
   Unix-epoch milliseconds, when the runner knows one (§6.1). The head alone therefore tells an app that
   the run is waiting for the account and until when, without a status read.
-- [pinned] `last_run_error?: {class, retry_after_secs?, resets_at_ms?, provider_code?, limit_window?, cause?}`
+- [pinned] `last_run_error?: {class, retry_after_secs?, resets_at_ms?, provider_code?, limit_window?, cause?, spend_limit?, nothing_ran?}`
   (`read::LastRunError`, added in 0.7.5) may be present only with
   `last_run_state` whose `state` is `"error"`, and describes that same run.
   A `paused` run (for example `account_changed`) or an `interrupted` run
@@ -1447,6 +1447,11 @@ that a model meant as content; it does not tell decoration from content.
   before adopting 0.8.41. The head intentionally leaves out `message`,
   `status`, `account_ref` and provider diagnostics; a reader wanting the text
   calls `run.status` once.
+- [pinned] The optional `spend_limit` (added in 0.10.124) is the `budget/v1` detail of a run that ended at a spending
+  limit, equal to the run error's `detail` and only with the `provider_code` `spend_limit_reached`. It keeps `limit.reason`, so an app can
+  tell a person's no (`declined`, §9.33) from a full limit. Unlike `last_run_spend_limit`, which exists only while a run is paused, it stays with the
+  ended run, also for a closed chat and after a restart. Without it an app says only that a spending limit ended the turn.
+- [pinned] The optional `nothing_ran: true` (added in 0.10.124) equals the run error's.
 - [pinned] The optional `cause` (added in 0.10.54) lets an app word a stopped
   run from the head alone where one `provider_code` covers several cases, as
   `catalog_withdrawn` does (§14.8). It is the same open string as
@@ -2822,7 +2827,7 @@ exclusion no longer applies. An id and an ordinal never derive from each other.
 - [pinned] A run error (`RunResult::error`) is `{class, message,
   provider_code, status?, retry_after_secs?, resets_at_ms?, account_ref?,
   provider?, reason?, provider_detail_code?, routing_code?, cause?, detail?,
-  limit_window?}`. `class`, `message` and
+  limit_window?, nothing_ran?}`. `class`, `message` and
   `provider_code` are required strings; `class` and `provider_code` are
   decoded open. `status` is an HTTP status when applicable;
   `retry_after_secs` is a number of seconds and may be fractional;
@@ -2855,6 +2860,10 @@ exclusion no longer applies. An id and an ordinal never derive from each other.
   `resets_at_ms` when present, and word an unknown value or an absent member
   as a plain usage limit. Readers ignore the member until they adopt it, so
   runners may send it at once.
+- [pinned] `nothing_ran: true` (added in 0.10.124) says that no model request of this run left the computer, so nothing was
+  sent and nothing paid. A runner states it only when it knows it, for any `provider_code`, and otherwise leaves the member out; it never sends `false`.
+  A first answer that broke off and then met a refusal has run, although no step finished and `usage` is absent. Readers take a missing
+  member as "not known" and don't work it out from `usage` or from the messages.
 - [pinned] `provider_code` is the code callers branch on.
   `errors::provider_codes` lists the ones this role names (§12.2).
 - [pinned] `provider_code` stays required on every run error. A runner with
@@ -9715,9 +9724,9 @@ that is long over. Such a sender says so with the send.
   this group. That covers a run that is paused at the card, a send that still waits, and a continuation. Nobody looks for another key or model, no
   tool starts, no request leaves the computer, and what the run finished stays.
 - [pinned] **The no belongs to the request, not to its sender.** The next send in line starts as usual and may ask again.
-- [pinned] **Had anything run?** In a runner with `run_usage` the end says it: `usage` is absent when the run ended before a model step
-  finished, and present otherwise, also when the provider reported zero tokens. A send that ends `not_delivered` had nothing. An app says
-  "it wasn't sent" for the first two and "it stopped here" for the third.
+- [pinned] **Had anything run?** The run's error says it with `nothing_ran: true` (§6.1), and the head repeats it beside the limit
+  (`last_run_error.nothing_ran` and `.spend_limit`). A send that ends `not_delivered` had nothing. An app says "it wasn't
+  sent" for those two, "it stopped here" where the member is absent and the turn has a reply or a tool call, and a general sentence otherwise.
 - [pinned] The group says nothing about the account's own limits: a pause for
   `account_limit` stays as it is.
 - [pinned] (added in 0.10.108) With `keys_exhausted: true` in the detail (`budget/v1`), no key of that provider

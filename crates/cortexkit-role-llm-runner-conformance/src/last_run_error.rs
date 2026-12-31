@@ -133,6 +133,10 @@ fn check(name: &str, head: &HeadMeta, status: Option<(&str, &RunStatus)>) -> Res
                 || error
                     .cause()
                     .is_some_and(|cause| Some(cause) != expected.cause.as_deref())
+                || error.spend_limit.is_some()
+                    && error.spend_limit
+                        != cortexkit_role_llm_runner::read::LastRunError::from(expected).spend_limit
+                || error.nothing_ran && !expected.nothing_ran
             {
                 return Err(format!(
                     "last_run_error {error:?} differs from run.status RunError {expected:?}"

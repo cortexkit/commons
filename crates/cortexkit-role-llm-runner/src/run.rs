@@ -436,6 +436,22 @@ pub struct RunError {
         deserialize_with = "crate::pool_reset::deserialize_optional"
     )]
     pub pool_reset: Option<crate::pool_reset::PoolReset>,
+    /// No model request of this run left the computer. `false` means not
+    /// stated: the runner may not know, or be older than the member.
+    #[serde(
+        default,
+        deserialize_with = "crate::run::read_true",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub nothing_ran: bool,
+}
+
+/// Anything but `true` counts as not stated, so a wrong value never costs the
+/// rest of the error.
+pub(crate) fn read_true<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<bool, D::Error> {
+    Ok(serde_json::Value::deserialize(deserializer)? == serde_json::Value::Bool(true))
 }
 
 /// Known `limit_window` values. The member is an open string: a reader keeps
@@ -474,8 +490,16 @@ impl RunError {
             detail: None,
             limit_window: None,
             pool_reset: None,
+            nothing_ran: false,
         }
     }
+
+    /// State that no model request of this run left the computer.
+    pub fn with_nothing_ran(mut self) -> Self {
+        self.nothing_ran = true;
+        self
+    }
+
     pub fn with_pool_reset(mut self, pool_reset: crate::pool_reset::PoolReset) -> Self {
         self.pool_reset = Some(pool_reset);
         self

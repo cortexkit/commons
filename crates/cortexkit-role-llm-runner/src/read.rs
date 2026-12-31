@@ -2918,6 +2918,17 @@ pub struct LastRunError {
         deserialize_with = "crate::pool_reset::deserialize_optional"
     )]
     pub pool_reset: Option<crate::pool_reset::PoolReset>,
+    /// The spending limit that ended the run, as in the run error's `detail`.
+    /// Only with the `provider_code` `spend_limit_reached`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spend_limit: Option<cortexkit_role_budget::SpendLimitReached>,
+    /// The run error's `nothing_ran`. `false` means not stated.
+    #[serde(
+        default,
+        deserialize_with = "crate::run::read_true",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
+    pub nothing_ran: bool,
 }
 
 impl From<&crate::run::RunError> for LastRunError {
@@ -2930,6 +2941,12 @@ impl From<&crate::run::RunError> for LastRunError {
             limit_window: error.limit_window.clone(),
             cause: error.cause.clone(),
             pool_reset: error.pool_reset.clone(),
+            spend_limit: error
+                .detail
+                .as_ref()
+                .filter(|_| error.provider_code == crate::errors::SPEND_LIMIT_REACHED)
+                .and_then(|detail| serde_json::from_value(detail.clone()).ok()),
+            nothing_ran: error.nothing_ran,
         }
     }
 }
@@ -2944,6 +2961,8 @@ impl LastRunError {
             limit_window: None,
             cause: None,
             pool_reset: None,
+            spend_limit: None,
+            nothing_ran: false,
         }
     }
 
@@ -3410,6 +3429,19 @@ mod tests {
             let head: HeadMeta = vectors::round_trip(name, &case["answer"]);
             assert!(head.snapshot_consistent());
             assert_eq!(head.last_run_state.as_ref().unwrap().state, "error");
+            if let Some(limit) = &head.last_run_error().unwrap().spend_limit {
+                assert_eq!(
+                    limit.limit.effective_reason().as_str(),
+                    "declined",
+                    "{name}"
+                );
+                assert_eq!(
+                    head.last_run_error().unwrap().nothing_ran,
+                    name == "a person's no before anything ran",
+                    "{name}"
+                );
+                continue;
+            }
             assert_eq!(head.last_run_error().unwrap().retry_after_secs(), Some(1.5));
             // The seven-day and credit answers pin limit_window; the original
             // answer predates the member, so absent still means unknown.
@@ -3425,6 +3457,34 @@ mod tests {
                 expected,
                 "{name}"
             );
+        }
+    }
+
+    #[test]
+    fn the_heads_error_takes_the_limit_and_nothing_ran_from_the_runs_error() {
+        let sample = vectors::load("on-spend-limit.json");
+        for (case, nothing_ran) in [
+            ("declined_before_a_step", true),
+            ("declined_in_the_middle", false),
+        ] {
+            let error: crate::run::RunError =
+                vectors::round_trip(case, &sample[case]["run_result"]["error"]);
+            let head = LastRunError::from(&error);
+            assert_eq!(head.nothing_ran, nothing_ran, "{case}");
+            assert_eq!(
+                serde_json::to_value(head.spend_limit.unwrap()).unwrap(),
+                error.detail.clone().unwrap(),
+                "{case}"
+            );
+            // Another code's detail is no spending limit, whatever it looks like.
+            let mut other = error;
+            other.provider_code = "provider_error".into();
+            assert!(LastRunError::from(&other).spend_limit.is_none(), "{case}");
+        }
+        for wrong in ["false", "null", "1", "\"true\""] {
+            let text = format!(r#"{{"class":"permanent","nothing_ran":{wrong}}}"#);
+            let error: LastRunError = serde_json::from_str(&text).unwrap();
+            assert!(!error.nothing_ran, "{wrong}");
         }
     }
 

@@ -3,6 +3,7 @@
 ## 0.10.124
 
 - **For runners, owners and apps:** when a person answers no to the cost of a step, the run ends with `spend_limit_reached` and `limit.reason: "declined"` instead of waiting (§9.33). A send that never started ends `not_delivered` with the same detail, and nobody sends it again by itself.
+- **For runners and apps:** a run's error says `nothing_ran: true` when no model request left the computer, and the head's `last_run_error` carries that and `spend_limit`. New: `RunError::nothing_ran`, `LastRunError::{spend_limit, nothing_ran}`.
 
 ## 0.10.123
 
