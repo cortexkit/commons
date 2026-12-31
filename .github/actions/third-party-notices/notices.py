@@ -87,6 +87,8 @@ CC_BY = "CC-BY-4.0"
 LGPL_LIBRARY = {"LGPL-2.0-or-later", "LGPL-2.1-or-later"}
 # These licenses are accepted only for a component and only with exactly this text.
 PINNED_LICENSES = {
+    # Adobe's width tables of the 14 standard PDF fonts, which PDF libraries carry.
+    "APAFML": "ec5bf851ddcbcfc287ab98e88a37749387a96d18e7283fbb025f44f25da055bc",
     CC_BY: "9ba9550ad48438d0836ddab3da480b3b69ffa0aac7b7878b5a0039e7ab429411",
     # The exception's own text. It allows a program under any terms to contain GCC's runtime libraries.
     "GPL-3.0-or-later WITH GCC-exception-3.1": "9d6b43ce4d8de0c878bf16b54d8e7a10d9bd42b75178153e3af6a815bdc90f74",

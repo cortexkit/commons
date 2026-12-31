@@ -285,6 +285,7 @@ exact text, pinned by checksum. Any other text or `LicenseRef-` is refused.
 
 | License | Text file |
 |---|---|
+| `APAFML`, for Adobe's width tables of the 14 standard PDF fonts | [APAFML.txt](https://spdx.org/licenses/APAFML.txt) |
 | `CC-BY-4.0`, for data such as recordings | [legalcode.txt](https://creativecommons.org/licenses/by/4.0/legalcode.txt). The entry also needs `attribution` |
 | `GPL-3.0-or-later WITH GCC-exception-3.1`, for GCC's runtime libraries | [COPYING.RUNTIME](https://github.com/gcc-mirror/gcc/blob/releases/gcc-14.2.0/COPYING.RUNTIME) |
 | `LicenseRef-Dijkstra-Sqrt-Public-Domain` | [common_audio/third_party/spl_sqrt_floor/LICENSE](https://webrtc.googlesource.com/src/+/95554e4a0c5c343fdc989387d9d0ce18e2a2294b/common_audio/third_party/spl_sqrt_floor/LICENSE) in WebRTC |
