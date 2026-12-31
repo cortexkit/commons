@@ -38,8 +38,8 @@ async fn media_kit_full_featured_case_count() {
         passed += 1;
     }
     assert_eq!(
-        passed, 131,
-        "107 general, eleven gemini_live, nine openai_live and four privacy cases"
+        passed, 132,
+        "108 general, eleven gemini_live, nine openai_live and four privacy cases"
     );
 }
 
