@@ -342,6 +342,7 @@ pub struct Defects {
     pub follows_folder_rule: Option<&'static str>,
     pub billing_owner_fixture: bool,
     pub no_billing_unscoped_routes: bool,
+    pub no_billing_spending_peer: bool,
     pub billing_owner: Option<(&'static str, &'static str)>,
     /// Enable the optional stable-prefix plan-note fixture.
     pub plan_notes_fixture: bool,
@@ -988,6 +989,7 @@ struct World {
     intakes: Mutex<BTreeMap<String, history_intake::Intake>>,
     folders: Mutex<BTreeMap<String, follows_folder::Fixture>>,
     billing_scopes: Mutex<BTreeMap<String, billing_owner::Fixture>>,
+    billing_route_generation: AtomicU64,
     routing_peers:
         Mutex<BTreeMap<String, cortexkit_role_llm_runner_conformance::RecordingRoutingPeer>>,
     routed_methods: Vec<String>,
@@ -2064,7 +2066,10 @@ impl Module {
             .flat_map(|(name, sess)| {
                 sess.runs
                     .iter()
-                    .filter(|run| run.state == "active")
+                    .filter(|run| {
+                        run.state == "active"
+                            || billing_owner::waiting_for_card(&self.world, name, run)
+                    })
                     .map(move |run| (name.clone(), run.run_id.clone()))
             })
             .collect();
@@ -3032,6 +3037,16 @@ impl Module {
                     && billing_owner::fault(&self.world, &session) == Some("forgets_refusal"))
                 {
                     sess.billing_refused = true;
+                }
+                if record["rewrite"] == true {
+                    if let Some(message) = sess
+                        .messages
+                        .iter_mut()
+                        .find(|m| m.body["role"] == "assistant")
+                    {
+                        message.body =
+                            json!({"role":"assistant","text":"rewritten after payer change"});
+                    }
                 }
             }
             "billing_accept_prompt" => {
@@ -8141,11 +8156,23 @@ pub struct FakeRoute {
     stamp: RouteStamp,
     refusal_consumer: Option<bool>,
     billing_without_scope: bool,
+    billing_route_generation: u64,
 }
 
 #[async_trait]
 impl RunnerRoute for FakeRoute {
     async fn request(&self, method: &str, params: Value) -> Result<Reply, RouteFailure> {
+        if self.billing_route_generation
+            != self
+                .module
+                .world
+                .billing_route_generation
+                .load(Ordering::SeqCst)
+        {
+            return Err(RouteFailure::new(
+                "the service closed this route when the billing scope changed",
+            ));
+        }
         if let Some(reply) = billing_owner::unscoped(self, method, &params)? {
             return Ok(reply);
         }
@@ -8649,6 +8676,7 @@ impl FakeSubject {
                     intakes: Mutex::new(BTreeMap::new()),
                     folders: Mutex::new(BTreeMap::new()),
                     billing_scopes: Mutex::new(BTreeMap::new()),
+                    billing_route_generation: AtomicU64::new(0),
                     routed_methods: self.routed_methods.clone(),
                     host_created_at: Mutex::new(BTreeMap::new()),
                     read_tool_times: Mutex::new(BTreeMap::new()),
@@ -9052,6 +9080,9 @@ impl LlmRunnerSubject for FakeSubject {
         session: &str,
         peer: cortexkit_role_llm_runner_conformance::CardWithdrawalBudgetPeer,
     ) -> Result<bool, HarnessError> {
+        if billing_owner::has_scope(&self.world(), session) {
+            return Ok(billing_owner::install_peer(&self.world(), session, peer));
+        }
         if !session.starts_with("cf-spend_declined_") {
             return Ok(false);
         }
@@ -10410,6 +10441,7 @@ impl LlmRunnerSubject for FakeSubject {
             stamp: stamp.clone(),
             refusal_consumer: None,
             billing_without_scope: false,
+            billing_route_generation: self.world().billing_route_generation.load(Ordering::SeqCst),
         })
     }
 
@@ -11377,6 +11409,9 @@ impl LlmRunnerSubject for FakeSubject {
         for module in self.modules.lock().unwrap().clone() {
             module.poll_routing_pauses();
             spend_declined::recheck(&module);
+            if self.defects.billing_owner_fixture {
+                let _ = billing_owner::recheck_cards(&module);
+            }
             if module.alive.load(Ordering::SeqCst) && self.defects.follows_folder_fixture {
                 follows_folder::retry_pending(&module);
             }

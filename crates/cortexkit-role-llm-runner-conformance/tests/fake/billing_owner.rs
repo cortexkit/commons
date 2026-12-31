@@ -1,14 +1,15 @@
 //! A scripted scope service, budget peer, and provider journal for paid steps.
 
 use super::{
-    errors, json, ops, refuse, respond, FakeRoute, Killed, Module, Reply, RouteFailure, Sess,
-    Value, World,
+    errors, json, ops, refuse, respond, FakeRoute, Killed, Module, Reply, RouteFailure, RunRec,
+    Sess, Value, World,
 };
 use cortexkit_role_llm_runner_conformance::{
     wire::{run::RunState, BillingOwner},
     BillingBudgetQuestion, BillingHoldRelease, BillingOwnerActivity, BillingProviderRequest,
-    BillingScope,
+    BillingScope, CardWithdrawalBudgetPeer,
 };
+use futures_util::FutureExt;
 use std::{collections::BTreeMap, sync::atomic::Ordering};
 
 pub(super) const PARENT_PRINCIPAL: &str = "reserved:payer-agent";
@@ -17,9 +18,20 @@ pub(super) struct Fixture {
     scope: BillingScope,
     holds: BTreeMap<String, String>,
     activity: BillingOwnerActivity,
+    peer: Option<CardWithdrawalBudgetPeer>,
 }
 
 pub(super) fn arrange(world: &World, session: &str, scope: BillingScope) {
+    world
+        .billing_route_generation
+        .fetch_add(1, Ordering::SeqCst);
+    if matches!((self::scope(world, session), &scope),
+        (Some(BillingScope::Live { owner: old, .. }), BillingScope::Live { owner: new, .. })
+        if !BillingOwner::stays(Some(&old), new, true))
+    {
+        // A service restart also cuts hanging tool calls, but not provider requests.
+        world.held.lock().unwrap().clear();
+    }
     world
         .billing_scopes
         .lock()
@@ -30,7 +42,37 @@ pub(super) fn arrange(world: &World, session: &str, scope: BillingScope) {
             scope,
             holds: BTreeMap::new(),
             activity: BillingOwnerActivity::default(),
+            peer: None,
         });
+}
+
+pub(super) fn has_scope(world: &World, session: &str) -> bool {
+    world.billing_scopes.lock().unwrap().contains_key(session)
+}
+
+pub(super) fn install_peer(world: &World, session: &str, peer: CardWithdrawalBudgetPeer) -> bool {
+    if world.defects.no_billing_spending_peer {
+        return false;
+    }
+    world
+        .billing_scopes
+        .lock()
+        .unwrap()
+        .get_mut(session)
+        .unwrap()
+        .peer = Some(peer);
+    true
+}
+
+pub(super) fn waiting_for_card(world: &World, session: &str, run: &RunRec) -> bool {
+    run.state == "paused"
+        && run.reason.as_deref() == Some("spend_limit")
+        && world
+            .billing_scopes
+            .lock()
+            .unwrap()
+            .get(session)
+            .is_some_and(|fixture| fixture.peer.is_some())
 }
 
 pub(super) fn activity(world: &World, session: &str) -> Option<BillingOwnerActivity> {
@@ -93,10 +135,25 @@ fn end(module: &Module, session: &str, id: &str, class: &str, code: &str) -> Res
 }
 
 fn revoke(module: &Module, session: &str, sess: &Sess) -> Result<(), Killed> {
-    module.commit(session, json!({"kind":"billing_refused"}))?;
+    let defect = fault(&module.world, session);
+    module.commit(
+        session,
+        json!({"kind":"billing_refused", "rewrite":defect == Some("rewrites_finished_step")}),
+    )?;
     for run in &sess.runs {
         if RunState::parse(&run.state).is_terminal() {
             continue;
+        }
+        if matches!(
+            defect,
+            Some("spends_under_new_payer" | "spends_under_old_payer")
+        ) {
+            spend_after_change(
+                &module.world,
+                session,
+                &run.run_id,
+                defect == Some("spends_under_new_payer"),
+            );
         }
         end(
             module,
@@ -107,10 +164,21 @@ fn revoke(module: &Module, session: &str, sess: &Sess) -> Result<(), Killed> {
         )?;
         let mut fixtures = module.world.billing_scopes.lock().unwrap();
         let f = fixtures.get_mut(session).unwrap();
-        if let Some(hold_id) = f.holds.remove(&run.run_id) {
-            f.activity
-                .releases
-                .push(BillingHoldRelease::new(hold_id, Some(run.run_id.clone())));
+        if defect != Some("keeps_original_hold") {
+            if let Some(hold_id) = f.holds.remove(&run.run_id) {
+                if let Some(peer) = &f.peer {
+                    peer.request(
+                        "budget.release",
+                        json!({"hold_id":hold_id,"ended_run_id":run.run_id}),
+                    )
+                    .now_or_never()
+                    .unwrap()
+                    .unwrap();
+                }
+                f.activity
+                    .releases
+                    .push(BillingHoldRelease::new(hold_id, Some(run.run_id.clone())));
+            }
         }
     }
     for (id, queued) in &sess.ordered {
@@ -243,33 +311,53 @@ pub(super) fn recover(module: &Module, session: &str, run: &str) -> Result<bool,
     if live_owner(module, session, &owner, true)? {
         return Ok(true);
     }
-    // This provider keeps results while the runner is down. Its answer can
-    // make another model step due during recovery, before a client opens a route.
-    let ready: Vec<_> = module.sessions.lock().unwrap()[session]
-        .calls
-        .iter()
-        .filter(|(_, c)| c.run_id == run && c.intent && !c.result)
-        .filter(|(_, c)| {
-            module
-                .world
-                .released
-                .lock()
-                .unwrap()
-                .contains(&super::large::encoded(&c.arguments))
-        })
-        .map(|(key, c)| (key.clone(), c.arguments.clone()))
-        .collect();
-    for (key, arguments) in ready {
-        module.commit(
-            session,
-            json!({"kind":"result","call_key":key,"content":module.world.result_of(&arguments)}),
-        )?;
+    let paused = module.sessions.lock().unwrap()[session]
+        .run(run)
+        .is_some_and(|run| waiting_for_card(&module.world, session, run));
+    if paused {
+        resume_card(module, session, run)?;
+        return Ok(true);
     }
     Ok(false)
 }
 
 fn budget_id(session: &str, run: &str, step: usize) -> String {
     format!("budget-{session}-{run}-{step}")
+}
+
+fn ask_card(peer: &CardWithdrawalBudgetPeer, question: &mut BillingBudgetQuestion) -> Value {
+    let mut params = json!({"kind":"model","request_id":question.request_id,
+        "run_id":question.run_id,"credential_id":question.credential_id});
+    if let Some(hold) = &question.hold_id {
+        params["hold_id"] = json!(hold);
+    }
+    let answer = peer
+        .request("budget.verdict", params)
+        .now_or_never()
+        .unwrap()
+        .unwrap()["result"]
+        .clone();
+    question.granted_hold_id = answer["hold_id"].as_str().map(str::to_owned);
+    answer
+}
+
+fn spend_after_change(world: &World, session: &str, run: &str, new_payer: bool) {
+    {
+        let mut fixtures = world.billing_scopes.lock().unwrap();
+        let fixture = fixtures.get_mut(session).unwrap();
+        let mut question = fixture.activity.questions.last().unwrap().clone();
+        if new_payer {
+            let BillingScope::Live { owner, .. } = &fixture.scope else {
+                unreachable!()
+            };
+            question.agent_id.clone_from(&owner.agent_id);
+            question.project_id.clone_from(&owner.project_id);
+        }
+        let answer = ask_card(fixture.peer.as_ref().unwrap(), &mut question);
+        assert_eq!(answer["decision"], "allow");
+        fixture.activity.questions.push(question);
+    }
+    model_called(world, session, run, 1);
 }
 
 pub(super) fn before_step(
@@ -358,6 +446,23 @@ pub(super) fn before_step(
         return Ok(true);
     }
     question.hold_id = hold;
+    if let Some(peer) = &fixture.peer {
+        let answer = ask_card(peer, &mut question);
+        if let Some(hold) = question.granted_hold_id.clone() {
+            fixture.holds.entry(run.into()).or_insert(hold);
+            fixture.activity.questions.push(question);
+            return Ok(false);
+        }
+        assert_eq!(answer["decision"], "pending");
+        fixture.activity.questions.push(question);
+        drop(fixtures);
+        module.commit(
+            session,
+            json!({"kind":"spend_limit_pause","run_id":run,
+            "limit":answer["limit"],"card_id":answer["card_id"]}),
+        )?;
+        return Ok(true);
+    }
     question.granted_hold_id = Some(
         fixture
             .holds
@@ -466,6 +571,40 @@ pub(super) fn tick(module: &Module, session: &str) -> Result<(), Killed> {
                 "transient"
             };
             end(module, session, &run.run_id, class, reason)?;
+        }
+    }
+    Ok(())
+}
+
+fn resume_card(module: &Module, session: &str, run: &str) -> Result<(), Killed> {
+    module.commit(
+        session,
+        json!({"kind":"routing_resume","state":"active","run_id":run}),
+    )?;
+    module.drive(session, run)
+}
+
+pub(super) fn recheck_cards(module: &Module) -> Result<(), Killed> {
+    if !module.alive.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let waiting: Vec<_> = module
+        .sessions
+        .lock()
+        .unwrap()
+        .iter()
+        .flat_map(|(session, sess)| {
+            sess.runs
+                .iter()
+                .filter(|run| waiting_for_card(&module.world, session, run))
+                .map(|run| (session.clone(), run.run_id.clone()))
+        })
+        .collect();
+    for (session, run) in waiting {
+        if let Some(BillingScope::Live { owner, .. }) = scope(&module.world, &session) {
+            if !live_owner(module, &session, &owner, true)? {
+                resume_card(module, &session, &run)?;
+            }
         }
     }
     Ok(())

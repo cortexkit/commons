@@ -135,6 +135,120 @@ async fn billing_owner_faults_fail_each_case_by_name() {
     }
 }
 
+#[tokio::test]
+async fn billing_owner_spending_pause_rejects_more_work_a_kept_hold_and_rewritten_history() {
+    for (name, fault, expected) in [
+        (
+            "billing_owner_agent",
+            "spends_under_new_payer",
+            "a new provider request went out",
+        ),
+        (
+            "billing_owner_project",
+            "spends_under_old_payer",
+            "a new provider request went out",
+        ),
+        (
+            "billing_owner_new_link",
+            "keeps_original_hold",
+            "original hold was not released with ended_run_id",
+        ),
+        (
+            "billing_owner_agent",
+            "rewrites_finished_step",
+            "rewrote its finished transcript",
+        ),
+    ] {
+        let report = exercise(true, true, Some((name, fault))).await;
+        let reason = failed(&report, name);
+        assert!(reason.contains(expected), "{name} ({fault}): {reason}");
+        assert_none_failed_but(&report, &[name]);
+    }
+}
+
+#[tokio::test]
+async fn billing_owner_spending_pause_is_inapplicable_without_the_combined_peer() {
+    let mut subject = FakeSubject::new(Defects {
+        billing_owner_fixture: true,
+        no_billing_spending_peer: true,
+        ..Defects::default()
+    });
+    subject.capabilities.extend([
+        Capability::BillingOwner,
+        Capability::SendStatus,
+        Capability::ForkAnswer,
+        Capability::DeliveryOrder,
+        Capability::SessionRetention,
+    ]);
+    let dir = tempfile::tempdir().unwrap();
+    let report = run_suite_with(
+        &subject,
+        dir.path(),
+        SuiteOptions::new().only(|name| name.starts_with("billing_owner_")),
+    )
+    .await
+    .unwrap();
+    for &(name, _, _) in FAULTS {
+        if matches!(
+            name,
+            "billing_owner_agent"
+                | "billing_owner_project"
+                | "billing_owner_new_link"
+                | "billing_owner_returned"
+                | "billing_owner_changed_while_down"
+        ) {
+            assert!(
+                matches!(report.outcome(name), Some(CaseOutcome::Inapplicable { reason }) if reason.contains("spending card peer")),
+                "{}",
+                report.render()
+            );
+        } else {
+            assert_eq!(
+                report.outcome(name),
+                Some(&CaseOutcome::Passed),
+                "{}",
+                report.render()
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn billing_owner_arrangement_closes_routes_even_to_another_session() {
+    use cortexkit_role_llm_runner_conformance::{
+        harness::Harness,
+        wire::{ops, BillingOwner},
+        BillingScope, LlmRunnerSubject, RunnerRoute,
+    };
+    use serde_json::json;
+
+    let subject = FakeSubject::new(Defects {
+        billing_owner_fixture: true,
+        ..Defects::default()
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let handle = subject.spawn(dir.path()).await.unwrap();
+    let stamp = subject.owner_stamp();
+    let old = subject
+        .session_route(&handle, "other-session", &stamp)
+        .await
+        .unwrap();
+    let scope = BillingScope::Live {
+        epoch: 1,
+        owner: BillingOwner::from_stamp(Some("agent"), None, Some("project"), true),
+    };
+    assert!(subject
+        .arrange_billing_scope("billing-session", scope)
+        .await
+        .unwrap());
+    assert!(old.request(ops::SESSION_HEAD, json!({})).await.is_err());
+    let reopened = subject
+        .session_route(&handle, "other-session", &stamp)
+        .await
+        .unwrap();
+    assert!(reopened.request(ops::SESSION_HEAD, json!({})).await.is_ok());
+}
+
 /// The request and its report agree here, so only the comparison with the grant sees it.
 #[tokio::test]
 async fn billing_owner_in_flight_names_the_id_that_was_granted() {

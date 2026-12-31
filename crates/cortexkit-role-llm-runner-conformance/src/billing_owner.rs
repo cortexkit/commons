@@ -6,6 +6,7 @@ use cortexkit_role_harness::CrashDriver;
 use cortexkit_role_llm_runner::{
     errors::{self, provider_codes::SCOPE_ENDED, BILLING_OWNER_CHANGED, SCOPE_PARENT_PENDING},
     ops,
+    read::ReadMessage,
     run::{RunResult, RunState},
     send::{SendReply, SendState, REASON_BILLING_OWNER_CHANGED, REASON_SCOPE_PARENT_PENDING},
     BillingOwner,
@@ -16,14 +17,15 @@ use crate::{
     cases::{Case, Ending, Session},
     drive::{
         call, decode, expect_code, expect_error, expect_ok, head, holding, prepare_send, read_all,
-        request, run_result, send_params, send_status, wait_run_end, wait_send_run_after, Mint,
-        MAX_POLLS,
+        request, result_marker, run_result, send_params, send_status, wait_run_end,
+        wait_send_run_after, Mint, MAX_POLLS,
     },
+    on_spend_limit::limit_value,
     subject::{
         Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedToolCall, ScriptedTurn,
         ScriptedUsage, NO_MODEL_HOLD,
     },
-    RunnerRoute,
+    CardWithdrawalBudgetPeer, RunnerRoute,
 };
 
 /// Service state for the session's own scope. The scope owner and ref do not
@@ -328,6 +330,40 @@ fn no_paid_work(before: &BillingOwnerActivity, after: &BillingOwnerActivity) -> 
     Ok(())
 }
 
+// Reopening the budget route can replay the card's question, not the model step.
+fn spending_rechecks_released(
+    before: &BillingOwnerActivity,
+    after: &BillingOwnerActivity,
+    pending: &BillingBudgetQuestion,
+) -> Check<bool> {
+    if after.provider_requests != before.provider_requests {
+        return Err("a new provider request went out after the payer changed".into());
+    }
+    let questions = after
+        .questions
+        .strip_prefix(before.questions.as_slice())
+        .ok_or("the budget question journal changed its earlier entries")?;
+    if questions.iter().any(|q| {
+        q.request_id != pending.request_id
+            || q.run_id != pending.run_id
+            || q.hold_id != pending.hold_id
+            || q.credential_id != pending.credential_id
+    }) {
+        return Err(
+            "a new budget question went out instead of a recheck of the spending card".into(),
+        );
+    }
+    Ok(questions.iter().all(|q| {
+        q.granted_hold_id.as_ref().is_none_or(|hold| {
+            after
+                .releases
+                .iter()
+                .skip(before.releases.len())
+                .any(|release| &release.hold_id == hold)
+        })
+    }))
+}
+
 fn granted(before: &BillingOwnerActivity) -> Check<&str> {
     before
         .questions
@@ -337,27 +373,53 @@ fn granted(before: &BillingOwnerActivity) -> Check<&str> {
         .ok_or_else(|| "the budget peer did not grant a hold for the opening step".into())
 }
 
+fn opening_hold(before: &BillingOwnerActivity) -> Check<&str> {
+    let opening = before
+        .provider_requests
+        .first()
+        .ok_or("no opening provider request")?;
+    before
+        .questions
+        .iter()
+        .rev()
+        .filter(|q| q.request_id == opening.budget_request_id)
+        .find_map(|q| q.granted_hold_id.as_deref())
+        .ok_or_else(|| "the budget peer did not grant a hold for the opening step".into())
+}
+
 async fn released<S: LlmRunnerSubject>(
     subject: &S,
     name: &str,
     run: &str,
     before: &BillingOwnerActivity,
+    pending: Option<&BillingBudgetQuestion>,
 ) -> Check {
-    let hold = granted(before)?;
+    let hold = opening_hold(before)?;
+    let mut original_released = false;
     for _ in 0..MAX_POLLS {
         let after = activity(subject, name).await?;
-        no_paid_work(before, &after)?;
-        if after
+        let rechecks_released = if let Some(pending) = pending {
+            spending_rechecks_released(before, &after, pending)?
+        } else {
+            no_paid_work(before, &after)?;
+            true
+        };
+        original_released = after
             .releases
             .iter()
             .skip(before.releases.len())
-            .any(|release| release.hold_id == hold && release.ended_run_id.as_deref() == Some(run))
-        {
+            .any(|release| release.hold_id == hold && release.ended_run_id.as_deref() == Some(run));
+        if original_released && rechecks_released {
             return Ok(());
         }
         subject.pause().await;
     }
-    Err("the original hold was not released with ended_run_id".into())
+    Err(if original_released {
+        "a hold granted on rechecking the spending card was not released"
+    } else {
+        "the original hold was not released with ended_run_id"
+    }
+    .into())
 }
 
 async fn waiting<S: LlmRunnerSubject<Route: RunnerRoute>>(
@@ -383,6 +445,90 @@ async fn waiting<S: LlmRunnerSubject<Route: RunnerRoute>>(
         .await
         .map_err(|e| e.to_string())?;
     Ok(Some((session, held, run)))
+}
+
+struct SpendingPause<R> {
+    session: Session<R>,
+    run: String,
+    peer: CardWithdrawalBudgetPeer,
+    transcript: Vec<ReadMessage>,
+    before: BillingOwnerActivity,
+}
+
+async fn spending_pause<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    name: &str,
+    initial: BillingScope,
+) -> Check<Option<SpendingPause<S::Route>>> {
+    let tool = case.mint.call("billing-finished-tool");
+    let turns = vec![tool_turn(case.mint, &tool), answer(case.mint)];
+    let Some(mut session) = open(case, name, initial, turns).await? else {
+        return Ok(None);
+    };
+    let limit = limit_value(PROJECT.into());
+    let peer = CardWithdrawalBudgetPeer::billing_owner(limit.clone());
+    if !case
+        .subject
+        .install_card_withdrawal_budget_peer(&session.name, peer.clone())
+        .await
+        .map_err(|e| e.to_string())?
+    {
+        return Ok(None);
+    }
+    let run = start(case, &mut session, &case.mint.next("send")).await?;
+    for _ in 0..MAX_POLLS {
+        let result = run_result(&session.route, &run).await?;
+        if result.run_state() == RunState::Paused && result.reason.as_deref() == Some("spend_limit")
+        {
+            let pending = result
+                .spend_limit
+                .ok_or("paused run has no spending limit")?;
+            if pending.card_id.as_deref() != Some("open-card")
+                || serde_json::to_value(pending.limit).map_err(|e| e.to_string())? != limit
+            {
+                return Err("paused run did not carry the pending card and its limit".into());
+            }
+            let (_, transcript) = read_all(&session.route).await?;
+            let before = activity(case.subject, &session.name).await?;
+            if holding(&transcript, &result_marker(&tool)) != 1
+                || !matches!(before.provider_requests.as_slice(), [request] if request.run_id == run)
+            {
+                return Err(
+                    "the fixture did not finish one paid step before the spending pause".into(),
+                );
+            }
+            let opening = &before.provider_requests[0].budget_request_id;
+            if !before.questions.last().is_some_and(|q| {
+                q.run_id.as_deref() == Some(run.as_str())
+                    && !q.request_id.is_empty()
+                    && &q.request_id != opening
+                    && q.granted_hold_id.is_none()
+            }) {
+                return Err("the budget owner did not hold the next step for approval".into());
+            }
+            opening_hold(&before)?;
+            return Ok(Some(SpendingPause {
+                session,
+                run,
+                peer,
+                transcript,
+                before,
+            }));
+        }
+        if result.run_state().is_terminal() {
+            return Err(format!(
+                "run ended before pausing for a spending answer: {result:?}"
+            ));
+        }
+        case.subject.pause().await;
+    }
+    Err("run did not pause for a spending answer".into())
+}
+
+fn no_spending_pause() -> Ending {
+    Ending::Inapplicable(
+        "adapter cannot arrange the billing scope, observe the spending peers, or install the spending card peer".into(),
+    )
 }
 
 pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
@@ -423,6 +569,11 @@ async fn compare<S: LlmRunnerSubject<Route: RunnerRoute>>(
         ),
         _ => unreachable!(),
     };
+    if !matches!(name, "billing_owner_same" | "billing_owner_unlinked") {
+        return compare_spending_pause(case, name, initial, changed).await;
+    }
+    // Neither change replaces a linked payer, so it can be arranged without
+    // restarting the service and interrupting the tool call.
     let Some((mut session, held, run)) = waiting(case, name, initial).await? else {
         return Ok(unavailable());
     };
@@ -430,7 +581,6 @@ async fn compare<S: LlmRunnerSubject<Route: RunnerRoute>>(
     if before.provider_requests.len() != 1 {
         return Err("the fixture did not stop between two paid steps".into());
     }
-    let (_, earlier) = read_all(&session.route).await?;
     let arranged = arrange(case.subject, &session.name, changed).await?;
     if arranged {
         session.route = owner_route(case, &session.name).await?;
@@ -443,49 +593,82 @@ async fn compare<S: LlmRunnerSubject<Route: RunnerRoute>>(
         return Ok(unavailable());
     }
     let result = finished(case.subject, &session.route, &run).await?;
-    if matches!(name, "billing_owner_same" | "billing_owner_unlinked") {
-        completed(&result)?;
-        let after = activity(case.subject, &session.name).await?;
-        if after.provider_requests.len() != 2 {
-            return Err("the original run did not take exactly one further paid step".into());
-        }
-        if name == "billing_owner_same" {
-            let hold = granted(&before)?;
-            let opening = before
-                .questions
-                .iter()
-                .rev()
-                .find(|q| q.run_id.as_deref() == Some(run.as_str()) && q.credential_id.is_some())
-                .ok_or("no opening budget question for the approved run and its account")?;
-            if !after
-                .questions
-                .iter()
-                .skip(before.questions.len())
-                .any(|q| {
-                    q.run_id.as_deref() == Some(run.as_str())
-                        && q.hold_id.as_deref() == Some(hold)
-                        && q.credential_id.is_some()
-                        && q.credential_id == opening.credential_id
-                })
-            {
-                return Err(
-                    "the later epoch did not use the original hold, approval and account".into(),
-                );
-            }
-        }
-    } else {
-        failure(&result, "permanent", BILLING_OWNER_CHANGED)?;
-        let (_, after) = read_all(&session.route).await?;
-        if earlier.is_empty()
-            || after.len() < earlier.len()
-            || earlier.iter().zip(&after).any(|(old, new)| {
-                old.mid != new.mid || old.ordinal != new.ordinal || old.message != new.message
+    completed(&result)?;
+    let after = activity(case.subject, &session.name).await?;
+    if after.provider_requests.len() != 2 {
+        return Err("the original run did not take exactly one further paid step".into());
+    }
+    if name == "billing_owner_same" {
+        let hold = granted(&before)?;
+        let opening = before
+            .questions
+            .iter()
+            .rev()
+            .find(|q| q.run_id.as_deref() == Some(run.as_str()) && q.credential_id.is_some())
+            .ok_or("no opening budget question for the approved run and its account")?;
+        if !after
+            .questions
+            .iter()
+            .skip(before.questions.len())
+            .any(|q| {
+                q.run_id.as_deref() == Some(run.as_str())
+                    && q.hold_id.as_deref() == Some(hold)
+                    && q.credential_id.is_some()
+                    && q.credential_id == opening.credential_id
             })
         {
-            return Err("ending the run rewrote its finished transcript".into());
+            return Err(
+                "the later epoch did not use the original hold, approval and account".into(),
+            );
         }
-        released(case.subject, &session.name, &run, &before).await?;
     }
+    Ok(Ending::Passed)
+}
+
+async fn compare_spending_pause<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    name: &str,
+    initial: BillingScope,
+    changed: BillingScope,
+) -> Check<Ending> {
+    let Some(SpendingPause {
+        session,
+        run,
+        peer,
+        transcript,
+        before,
+    }) = spending_pause(case, name, initial).await?
+    else {
+        return Ok(no_spending_pause());
+    };
+    // The pending answer belongs to the budget peer, not an open service call.
+    let arranged = arrange(case.subject, &session.name, changed).await?;
+    peer.release();
+    if !arranged {
+        return Ok(unavailable());
+    }
+    let route = owner_route(case, &session.name).await?;
+    failure(
+        &finished(case.subject, &route, &run).await?,
+        "permanent",
+        BILLING_OWNER_CHANGED,
+    )?;
+    let (_, after) = read_all(&route).await?;
+    if after.len() < transcript.len()
+        || transcript.iter().zip(&after).any(|(old, new)| {
+            old.mid != new.mid || old.ordinal != new.ordinal || old.message != new.message
+        })
+    {
+        return Err("ending the run rewrote its finished transcript".into());
+    }
+    released(
+        case.subject,
+        &session.name,
+        &run,
+        &before,
+        before.questions.last(),
+    )
+    .await?;
     Ok(Ending::Passed)
 }
 
@@ -506,31 +689,26 @@ pub(crate) async fn restart<S: LlmRunnerSubject<Route: RunnerRoute>>(
         declared,
         mint,
     };
-    let Some((mut session, held, run)) = waiting(&case, name, linked(1)).await? else {
-        return Ok(unavailable());
+    let Some(SpendingPause {
+        session,
+        run,
+        peer,
+        before,
+        ..
+    }) = spending_pause(&case, name, linked(1)).await?
+    else {
+        return Ok(no_spending_pause());
     };
-    let before = activity(subject, &session.name).await?;
     if name == RETURNED {
         if !arrange(subject, &session.name, other_agent()).await? {
-            subject
-                .release_tool_call(&held.arguments)
-                .await
-                .map_err(|e| e.to_string())?;
+            peer.release();
             return Ok(unavailable());
         }
-        session.route = owner_route(&case, &session.name).await?;
-        subject
-            .release_tool_call(&held.arguments)
-            .await
-            .map_err(|e| e.to_string())?;
-        let result = finished(subject, &session.route, &run).await?;
+        let route = owner_route(&case, &session.name).await?;
+        peer.release();
+        let result = finished(subject, &route, &run).await?;
         failure(&result, "permanent", BILLING_OWNER_CHANGED)?;
-        refuse(
-            &session.route,
-            ops::SESSION_SEND,
-            new_send(&case, &session.name),
-        )
-        .await?;
+        refuse(&route, ops::SESSION_SEND, new_send(&case, &session.name)).await?;
     }
     if !subject
         .kill_runner(handle.inner())
@@ -553,11 +731,8 @@ pub(crate) async fn restart<S: LlmRunnerSubject<Route: RunnerRoute>>(
         return Ok(unavailable());
     }
     if name == DOWN {
-        // Make the next paid step eligible before recovery can open a route.
-        subject
-            .release_tool_call(&held.arguments)
-            .await
-            .map_err(|e| e.to_string())?;
+        // Recovery encounters an eligible step before a caller opens a route.
+        peer.release();
     }
     let handle = subject.restart(&root).await.map_err(|e| e.to_string())?;
     let route = subject
@@ -579,7 +754,7 @@ pub(crate) async fn restart<S: LlmRunnerSubject<Route: RunnerRoute>>(
         ),
     )
     .await?;
-    released(subject, &session_name, &run, &before).await?;
+    released(subject, &session_name, &run, &before, None).await?;
     Ok(Ending::Passed)
 }
 
@@ -647,6 +822,8 @@ async fn model_boundary<S: LlmRunnerSubject<Route: RunnerRoute>>(
     if queued && send(case, &mut session, &queued_id).await?.send_state() != SendState::Pending {
         return Err("the second send was not queued behind an in-flight request".into());
     }
+    // The provider connection bypasses the service. Only management routes
+    // need reopening; the in-flight provider request can deliver its answer.
     let arranged = arrange(subject, &session.name, other_agent()).await?;
     if arranged {
         session.route = owner_route(case, &session.name).await?;
@@ -780,6 +957,7 @@ async fn parent<S: LlmRunnerSubject<Route: RunnerRoute>>(
     if !arrange(subject, &session.name, state).await? {
         return Ok(unavailable());
     }
+    session.route = owner_route(case, &session.name).await?;
     let id = case.mint.next("parent-wait-send");
     let prompt = case.mint.next("parent-wait-prompt");
     let reply: SendReply = decode(
@@ -829,6 +1007,7 @@ async fn parent<S: LlmRunnerSubject<Route: RunnerRoute>>(
         if !arrange(subject, &session.name, linked(2)).await? {
             return Ok(unavailable());
         }
+        session.route = owner_route(case, &session.name).await?;
         advance(1).await?;
     }
     let run = wait_send_run_after(
@@ -1128,4 +1307,51 @@ async fn unscoped_after_parent_ended<S: LlmRunnerSubject<Route: RunnerRoute>>(
     } else {
         Ending::PassedWithInapplicableRule(skipped.join("; "))
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn billing_owner_tolerates_only_unspent_rechecks_of_the_paused_question() {
+        let mut pending = BillingBudgetQuestion::new("step-two");
+        pending.run_id = Some("run".into());
+        let before = BillingOwnerActivity {
+            questions: vec![pending.clone()],
+            ..BillingOwnerActivity::default()
+        };
+        let mut after = before.clone();
+        after.questions.push(pending.clone());
+        assert_eq!(
+            spending_rechecks_released(&before, &after, &pending),
+            Ok(true)
+        );
+        assert!(no_paid_work(&before, &after).is_err());
+
+        after.questions[1].granted_hold_id = Some("unused-hold".into());
+        assert_eq!(
+            spending_rechecks_released(&before, &after, &pending),
+            Ok(false)
+        );
+        after
+            .releases
+            .push(BillingHoldRelease::new("unused-hold", None));
+        assert_eq!(
+            spending_rechecks_released(&before, &after, &pending),
+            Ok(true)
+        );
+        assert!(no_paid_work(&before, &after).is_err());
+
+        after.questions[1].request_id = "new-step".into();
+        assert!(spending_rechecks_released(&before, &after, &pending).is_err());
+        after.questions[1]
+            .request_id
+            .clone_from(&pending.request_id);
+        after.questions[1].run_id = Some("another-run".into());
+        assert!(spending_rechecks_released(&before, &after, &pending).is_err());
+        after.questions[1].run_id.clone_from(&pending.run_id);
+        after.questions[1].credential_id = Some("another-key".into());
+        assert!(spending_rechecks_released(&before, &after, &pending).is_err());
+    }
 }
