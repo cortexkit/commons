@@ -43,7 +43,8 @@ accepts a request without an estimate also lists `budget-unpriced/v1`, and
 serves the strict placement below lists `budget-strict-placement/v1`, one whose
 approvals can cover a run lists `budget-run-approval/v1`, and one that says whether any
 limit exists lists `budget-limits-known/v1`. One whose approval of a placement can cover the run
-lists `budget-run-approval-placement/v1`, only together with `budget-run-approval/v1`. An owner that lists `budget-limits-known/v1`
+lists `budget-run-approval-placement/v1`, only together with `budget-run-approval/v1`. One that knows
+`nothing_sent` lists `budget-release-unused/v1`. An owner that lists `budget-limits-known/v1`
 lists `budget-strict-placement/v1`, too (from 0.1.26): a spender that waits because of limits may
 ask again after its account or price has changed, and needs a comparison with the earlier question.
 
@@ -58,7 +59,7 @@ params object below.
 | Method | Params | Reply |
 | --- | --- | --- |
 | `budget.verdict` | `VerdictRequest` | `Verdict` |
-| `budget.release` | `{hold_id, ended_run_id?}` | `{released: bool}` |
+| `budget.release` | `{hold_id, ended_run_id?, nothing_sent?}` | `{released: bool}` |
 | `budget.withdraw` | `{request_id}` | `{withdrawn: bool}` |
 
 Consumers use `decode_verdict_reply`, `decode_release_reply` and
@@ -683,6 +684,17 @@ until matched priced spend covers it or two minutes pass, then drops, because
 pricing lags the call. Releasing an unknown hold answers `released: false`.
 `ended_run_id` says that the run is over ("An approval for a run"); it counts also when
 the answer is `released: false`.
+
+**[pinned]** (added in 0.1.35) `nothing_sent: true` says that no request under this hold
+has gone to a provider. The reservation then ends at once, not after two minutes, so a
+person who stops a message and asks again near a limit doesn't meet the price twice, and a
+router that goes on to another key doesn't count both. The spender says it only when it
+knows it: a router for a hold that it takes back before it has answered the runner, a
+runner that never handed the account to the program that sends. Otherwise it leaves the
+member out. A priced record that matches the hold all the same counts as spend, as after
+every release. A spender sends the member only while the owner lists
+`budget-release-unused/v1`, also when it repeats a stored release: an older owner refuses
+it as `malformed`, and the hold would stay reserved.
 
 ## `budget.withdraw`
 

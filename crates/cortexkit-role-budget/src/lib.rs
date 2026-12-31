@@ -51,6 +51,8 @@ pub const BUDGET_STRICT_PLACEMENT_CAPABILITY: &str = "budget-strict-placement/v1
 pub const BUDGET_RUN_APPROVAL_CAPABILITY: &str = "budget-run-approval/v1";
 /// Listed together with `budget-run-approval/v1` by owners whose placement approvals can cover a run.
 pub const BUDGET_RUN_APPROVAL_PLACEMENT_CAPABILITY: &str = "budget-run-approval-placement/v1";
+/// Listed by owners that know [`ReleaseRequest::nothing_sent`].
+pub const BUDGET_RELEASE_UNUSED_CAPABILITY: &str = "budget-release-unused/v1";
 /// Listed by owners that say whether a limit exists for the kind being checked.
 pub const LIMITS_KNOWN_CAPABILITY: &str = "budget-limits-known/v1";
 /// Named in `consumer_capabilities` by spenders that read the `limits` word.
@@ -527,6 +529,10 @@ pub struct ReleaseRequest {
         skip_serializing_if = "Option::is_none"
     )]
     pub ended_run_id: Option<String>,
+    /// No request under this hold has gone to a provider, so its reservation ends at once.
+    /// Send only while the owner lists `budget-release-unused/v1`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub nothing_sent: bool,
 }
 
 impl ReleaseRequest {
@@ -534,11 +540,17 @@ impl ReleaseRequest {
         Self {
             hold_id: hold_id.into(),
             ended_run_id: None,
+            nothing_sent: false,
         }
     }
 
     pub fn with_ended_run_id(mut self, id: impl Into<String>) -> Self {
         self.ended_run_id = Some(id.into());
+        self
+    }
+
+    pub fn with_nothing_sent(mut self) -> Self {
+        self.nothing_sent = true;
         self
     }
 
