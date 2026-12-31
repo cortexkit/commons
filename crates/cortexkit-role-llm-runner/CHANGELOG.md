@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.124
+
+- **For runners, owners and apps:** when a person answers no to the cost of a step, the run ends with `spend_limit_reached` and `limit.reason: "declined"` instead of waiting (§9.33). A send that never started ends `not_delivered` with the same detail, and nobody sends it again by itself.
+
 ## 0.10.123
 
 - **For runners and owners:** while a changed plan still waits for its point, `session.adopt` succeeds with the plan that was accepted last, and with the one in effect, as a send does (§9.5). So a chat that was archived in between can be brought back. A kept reply that names another plan than its request isn't repeated. For a chat without a host session, such as an archived one, `harness.host_start` takes a new plan when the kept one can't be used any more (§9.5.1). New cases in `adopt.json`.

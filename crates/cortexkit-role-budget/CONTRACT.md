@@ -235,7 +235,7 @@ SpendLimit = {
   held_nanos?:  integer,   // the part of spent_nanos held by open reservations; absent from an
                            // owner that doesn't say
   resets_at_ms: integer,   // when this period ends
-  reason?:      "limit_reached" | "totals_unsynced"
+  reason?:      "limit_reached" | "totals_unsynced" | "declined"
 }
 ```
 
@@ -270,6 +270,8 @@ doesn't promise the end of the period as the time when work goes on.
     first limit the request would cross. The owner omits `reason` in this case.
   - `totals_unsynced`: the owner could not check the other computers' spending
     totals for `limit` and is set to stop limited spend when that happens.
+  - `declined` (added in 0.1.36): a person answered no to the card of this very
+    request. The rules are under "A person's no" below.
 - **pending:** a card asks the person, because the at-limit setting is "card"
   (the preset of the strictest safety level, Locked). Do not spend yet. "Allow this once" on the card
   allows that one `request_id` beyond the limit.
@@ -282,6 +284,24 @@ made as a tool call, waits on its card in that same call (below). An approval
 binds only to its card's `request_id`, except as "An approval for a run" says, and
 an approval nobody asks for again expires with the card.
 
+### A person's no
+
+A card is a question about one request. When the person answers "Don't allow", what asked ends; it doesn't wait for
+room under the limit, because the person would find it sent and paid for days later.
+
+- **[pinned]** The owner answers every repeat of a declined `request_id` with `refuse` and `limit.reason: "declined"`, also with
+  `card: "never"` and after a restart of its own, for as long as the limits stay as they are. After the person has changed a limit it
+  checks the request fresh.
+- **[pinned]** Only an answer counts. A card that ran out, was withdrawn, or that nobody could be shown is no `declined`.
+- **[pinned]** The no covers this request and nothing else: not another step, not another run, not the next message in line, and
+  not another key. Each of them is checked as if there had been no card.
+- **[pinned]** A spender ends the work that this request was for, and relays the `limit` unchanged. It doesn't wait, doesn't look for
+  another key, model or provider, and doesn't ask again under a new `request_id` by itself. The person may start the same work again on purpose; that
+  is a new request with a card of its own.
+- **[pinned]** Nobody says "the limit is reached" for it. The cost of this request wasn't allowed.
+- A spender that doesn't know the value treats it like any reason that it doesn't know. No capability guards it: a run of
+  such a spender waits as at a full limit, and nothing is paid.
+
 ### No card
 
 **[pinned]** `card: "never"` asks the owner to file no card for this request.
@@ -290,7 +310,7 @@ Where the owner would answer `pending`, it answers `refuse` with the same
 and its hold, `refuse`, `budget.release`, and priced spend matching the hold
 by `request_id`. If a card for that `request_id` is already open, it stays open
 and unchanged. A repeat with the same `request_id` is checked fresh, as
-after any `refuse`. Without `card`, the owner's at-limit setting decides, as
+after any `refuse` other than `declined`. Without `card`, the owner's at-limit setting decides, as
 before.
 
 A spender sends it when nobody waits on the answer, or when it has a cheaper
@@ -328,6 +348,7 @@ only when no key has room. (Added in 0.1.29.)
   and the key that was asked about doesn't count as full. The owner names only the first limit that a request
   crosses, a key's own before those of the agent, the project and the computer. So the first key can be
   refused by its own limit and the next one by a wider limit.
+- **[pinned]** `declined` ends the search and the work, also when `limit` names a key: the person said no to the cost, not to the key.
 - **[pinned]** `totals_unsynced`, `wait`, `pending` and an owner that is away say nothing about a key's own limit. The
   spender keeps to their own rules and to its key, and looks for no other one.
 - **[pinned]** A spender that may use another key for the same work asks with `card: "never"` first. Otherwise the at-limit
@@ -1002,7 +1023,8 @@ with the code `spend_limit_reached` and this `detail`:
 **[pinned]** A spender relays the owner's `limit` unchanged, including any
 `reason` it doesn't recognise. An omitted reason means `limit_reached`. For
 `totals_unsynced`, the spender must not say "limit reached": the limit may
-not have been reached; the totals could not be checked.
+not have been reached; the totals could not be checked. The same holds for
+`declined`: the person didn't allow the cost.
 
 `card_id` is present while a card is open. The code means "a spending limit
 the person set", never "out of quota", and is never mixed with

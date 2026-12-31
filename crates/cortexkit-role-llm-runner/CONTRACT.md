@@ -4701,7 +4701,10 @@ Model-view reads and replacement-entry pages are not part of this contract.
     within the five minutes described above, so it never started;
   - `spend_limit_reached` (`send::REASON_SPEND_LIMIT_REACHED`, added in
     0.10.82): a person's spending limit was reached before the send's run
-    started, and the send asked not to wait (§9.33);
+    started, and the send asked not to wait (§9.33), or the person answered no to
+    the cost of its first step (§9.33, "A person's no"). The receipt then carries
+    `detail` as `budget/v1` defines it, also on a repeat and in
+    `session.send_status` (added in 0.10.124);
   - `session_moved` (`send::REASON_SESSION_MOVED`, added in 0.10.60): the send
     still waited when its conversation moved to a session of another runner or
     harness (§9.29.3). The words may be sent again as a new send, to the new
@@ -4714,8 +4717,10 @@ Model-view reads and replacement-entry pages are not part of this contract.
     gone and its stored history lacks them. The send's own run took no model
     step; the no-request proof also covers requests in any other run.
 
-  Except for `host_refused` and `start_refused`, callers retry a
-  `not_delivered` send as a new send on a backoff. After `start_refused` they do
+  Except for `host_refused`, `start_refused` and a `spend_limit_reached` whose
+  detail says `limit.reason: "declined"`, callers retry a
+  `not_delivered` send as a new send on a backoff. After `declined` nobody sends
+  it again by itself; the person may. After `start_refused` they do
   so when the run's `class` is `transient`, or once what the run's error names
   has changed. One thing is allowed also after a permanent refusal (added in
   0.10.85): a program that had a notice to deliver, for example that a command has
@@ -9705,6 +9710,14 @@ that is long over. Such a sender says so with the send.
   `spend_limit_reached` and the same detail. What it finished stays: the stored
   messages and the results of its tools. No tool starts after the refusal, and
   no model request leaves the computer. `cause` is absent.
+- [pinned] **A person's no** (added in 0.10.124). A run that gets `limit.reason: "declined"` (`budget/v1`, "A person's
+  no"), from the budget owner or through routing, ends exactly as one with `refuse` would, whatever its send said and also in a runner without
+  this group. That covers a run that is paused at the card, a send that still waits, and a continuation. Nobody looks for another key or model, no
+  tool starts, no request leaves the computer, and what the run finished stays.
+- [pinned] **The no belongs to the request, not to its sender.** The next send in line starts as usual and may ask again.
+- [pinned] **Had anything run?** In a runner with `run_usage` the end says it: `usage` is absent when the run ended before a model step
+  finished, and present otherwise, also when the provider reported zero tokens. A send that ends `not_delivered` had nothing. An app says
+  "it wasn't sent" for the first two and "it stopped here" for the third.
 - [pinned] The group says nothing about the account's own limits: a pause for
   `account_limit` stays as it is.
 - [pinned] (added in 0.10.108) With `keys_exhausted: true` in the detail (`budget/v1`), no key of that provider

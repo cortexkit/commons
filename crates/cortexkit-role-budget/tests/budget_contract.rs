@@ -40,6 +40,7 @@ const REQUESTS: &[&str] = &[
     STACK_MEDIA_REQUEST,
 ];
 const UNSYNCED_VERDICT: &str = "verdict-refuse-totals-unsynced.json";
+const DECLINED_VERDICT: &str = "verdict-refuse-declined.json";
 const UNKNOWN_REASON_VERDICT: &str = "verdict-refuse-unknown-reason.json";
 const UNSYNCED_REFUSAL: &str = "refusal-spend-limit-reached-totals-unsynced.json";
 const VERDICTS: &[&str] = &[
@@ -49,6 +50,7 @@ const VERDICTS: &[&str] = &[
     "verdict-refuse-with-held.json",
     CARD_NEVER_REFUSAL,
     UNSYNCED_VERDICT,
+    DECLINED_VERDICT,
     UNKNOWN_REASON_VERDICT,
     "verdict-pending.json",
     DEFAULT_MEDIA_ASK,
@@ -976,6 +978,7 @@ fn budget_refusal_reason_is_relayed_in_the_limit() {
     assert_eq!(refusal.code, SPEND_LIMIT_REACHED);
     for (name, reason) in [
         (UNSYNCED_VERDICT, RefuseReason::TotalsUnsynced),
+        (DECLINED_VERDICT, RefuseReason::Declined),
         (
             UNKNOWN_REASON_VERDICT,
             RefuseReason::Other("future_reason".into()),
@@ -1005,6 +1008,19 @@ fn budget_refusal_reason_is_relayed_in_the_limit() {
             assert_eq!(refusal.detail.as_ref(), Some(&detail));
         }
     }
+}
+
+/// The limit names the key that was asked about, so only the reason keeps a
+/// spender from looking for another key.
+#[test]
+fn a_persons_no_is_not_the_keys_own_limit() {
+    let mut body: Value = serde_json::from_slice(&sample(DECLINED_VERDICT)).unwrap();
+    let key = body["limit"]["id"].as_str().unwrap().to_owned();
+    let declined: Verdict = serde_json::from_value(body.clone()).unwrap();
+    assert!(!declined.is_own_key_limit(&key));
+    body["limit"].as_object_mut().unwrap().remove("reason");
+    let at_the_limit: Verdict = serde_json::from_value(body).unwrap();
+    assert!(at_the_limit.is_own_key_limit(&key));
 }
 
 fn result_envelope(body: &[u8]) -> Vec<u8> {
