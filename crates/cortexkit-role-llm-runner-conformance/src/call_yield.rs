@@ -1,15 +1,18 @@
 //! Person-steer cases using a real scripted provider and independent store reads.
 
 use crate::{
+    cancel_withdraw::{cancel_run, check_withdrawals, run_status, wait_cancelled, BACKGROUND},
     cases::{Case, Ending, Session},
-    drive::{call, decode, expect_ok, head, wait_run_end, MAX_POLLS},
+    drive::{call, decode, expect_ok, head, wait_run_end, wait_send_run, MAX_POLLS},
     route::RunnerRoute,
-    subject::{LlmRunnerSubject, ScriptedPart, ScriptedTurn},
+    subject::{LlmRunnerSubject, ScriptedPart, ScriptedTurn, NO_MODEL_HOLD},
     ScriptedLateEntry,
 };
 use cortexkit_role_llm_runner::{
-    capabilities, ops,
-    run::{RunCancelRequest, RunStatus},
+    capabilities,
+    describe::RoleDescribe,
+    ops,
+    run::{cancel_reason::PERSON_STOPPED, RunCancelRequest},
     send::SendReply,
 };
 use serde_json::{json, Map, Value};
@@ -129,15 +132,23 @@ pub(crate) async fn run<S: LlmRunnerSubject>(
 where
     S::Route: RunnerRoute,
 {
-    if !case
-        .checked_describe()
-        .await?
-        .declares(capabilities::CALL_YIELD)
-    {
+    let describe = case.checked_describe().await?;
+    if !describe.declares(capabilities::CALL_YIELD) {
         return Ok(Ending::Inapplicable(
             "runner does not declare call_yield".into(),
         ));
     }
+    exercise(case, name, &describe).await
+}
+
+pub(crate) async fn exercise<S: LlmRunnerSubject>(
+    case: &Case<'_, S>,
+    name: &str,
+    describe: &RoleDescribe,
+) -> Result<Ending, String>
+where
+    S::Route: RunnerRoute,
+{
     if case.subject.plan_sender().is_none() {
         return Ok(Ending::Inapplicable(
             "adapter supplies no named sender fixture".into(),
@@ -148,6 +159,8 @@ where
     } else {
         &[None]
     };
+    let cancel_background = name == BACKGROUND;
+    let has_status = describe.declares(capabilities::RUN_STATUS);
     for mark in marks {
         let mut tool = case.mint.call(name);
         tool.hold = true;
@@ -171,6 +184,7 @@ where
                 "adapter supplies no scripted call-yield provider".into(),
             ));
         }
+        let start_id = case.mint.next("start");
         let start: SendReply = decode(
             "start waiting call",
             expect_ok(
@@ -183,7 +197,7 @@ where
                         &session,
                         None,
                         "start work",
-                        &case.mint.next("start"),
+                        &start_id,
                         &Map::new(),
                     ),
                 )
@@ -194,16 +208,31 @@ where
             .await_tool_call(&tool.arguments)
             .await
             .map_err(|e| e.to_string())?;
-        let run_id = head(&session.route)
+        let run_id = if cancel_background {
+            wait_send_run(
+                case.subject,
+                &session.route,
+                case.declared,
+                &start_id,
+                &start,
+            )
             .await?
-            .last_run_state
-            .ok_or("no active run")?
-            .run_id;
-        if name == "call_yield_stop_never_withdraws" {
-            case.subject
-                .hold_next_model_step(&session.name)
-                .await
-                .map_err(|e| e.to_string())?;
+        } else {
+            head(&session.route)
+                .await?
+                .last_run_state
+                .ok_or("no active run")?
+                .run_id
+        };
+        if cancel_background || name == "call_yield_stop_never_withdraws" {
+            if let Err(error) = case.subject.hold_next_model_step(&session.name).await {
+                if cancel_background && error.message == NO_MODEL_HOLD {
+                    return Ok(Ending::Inapplicable(
+                        "adapter supplies no held model step".into(),
+                    ));
+                }
+                return Err(error.to_string());
+            }
         }
         let send_id = case.mint.next("person-send");
         let mut fields = Map::new();
@@ -311,15 +340,32 @@ where
                 case.subject.pause().await;
             }
         }
-        let status: RunStatus = decode(
-            "run.status",
-            expect_ok(
-                "run.status",
-                call(&session.route, ops::RUN_STATUS, json!({"run_id":run_id})).await?,
-            )?,
-        )?;
-        if !negative && (status.is_held_wait() || !status.held_calls().is_empty()) {
-            return Err("yielded call paused the run or entered held_calls".into());
+        if !cancel_background || has_status {
+            let status = run_status(&session.route, &run_id).await?;
+            if !negative && (status.is_held_wait() || !status.held_calls().is_empty()) {
+                return Err("yielded call paused the run or entered held_calls".into());
+            }
+        }
+        if cancel_background {
+            check_yield(&observed, false, "person_message")?;
+            // A yield request is not a hand-back. The next step can start
+            // only after the runner has consumed the yielded final frame.
+            tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                case.subject.await_model_step(&session.name),
+            )
+            .await
+            .map_err(|_| "the run did not start its next model step after the yield")?
+            .map_err(|e| format!("observing the model step after the yield: {e}"))?;
+            cancel_run(&session.route, describe, &run_id, Some(PERSON_STOPPED)).await?;
+            wait_cancelled(case, &session.route, &run_id, has_status).await?;
+            let after_cancel = case
+                .subject
+                .observe_call_yield(&session.name, &tool.arguments, &send_id)
+                .await
+                .map_err(|e| e.to_string())?;
+            check_withdrawals(name, &observed.call_key, &after_cancel)?;
+            return Ok(Ending::Passed);
         }
         if matches!(
             name,

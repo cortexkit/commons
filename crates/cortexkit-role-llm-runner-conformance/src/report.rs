@@ -1190,6 +1190,8 @@ pub const CASES: &[CaseSpec] = &[
         "cancellation with an unknown reason ends the run cancelled without a person_stopped withdrawal"),
     case(crate::cancel_withdraw::BACKGROUND, &[Capability::RunCancel],
         "a person's cancellation leaves a call handed back as held running in the background"),
+    case(crate::cancel_withdraw::WAITING_BACKGROUND, &[Capability::RunCancel],
+        "a person's cancellation withdraws a call held as running that the run still waits for, with reason person_stopped"),
     case(crate::cancel_withdraw::RETRY, &[Capability::RunCancel],
         "if the provider refuses arguments.reason, retry tool.withdraw once for the same call without the reason and end cancelled"),
     case(

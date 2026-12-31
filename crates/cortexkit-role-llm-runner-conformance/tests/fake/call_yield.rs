@@ -1,7 +1,9 @@
 use super::*;
 use cortexkit_role_llm_runner_conformance::CallYieldObservation;
 use cortexkit_role_tool_provider::{
-    errors as provider_errors, result::is_person_wait, withdraw::WithdrawArguments,
+    errors as provider_errors,
+    result::{held_reasons, is_person_wait},
+    withdraw::WithdrawArguments,
 };
 
 #[derive(Clone, Copy, PartialEq)]
@@ -10,6 +12,7 @@ pub enum Mode {
     NeverStored,
     QueueYields,
     CancelWithdraw,
+    CancelWithdrawWithYield,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,6 +23,7 @@ pub enum CancelWithdrawBehavior {
     InventReason,
     UnknownAsPersonStopped,
     WithdrawBackground,
+    SkipWaitingBackground,
     SkipRetry,
     OmitUnreasonedWithdrawal,
 }
@@ -176,6 +180,20 @@ impl State {
             }
         }
     }
+
+    pub(super) fn answer_background_yield(&self, session: &str) -> bool {
+        if self.mode != Some(Mode::CancelWithdrawWithYield) {
+            return false;
+        }
+        let mut pending = self.pending.lock().unwrap();
+        match pending.get_mut(session) {
+            Some(pending) if !pending.requests.is_empty() && !pending.released => {
+                pending.released = true;
+                true
+            }
+            _ => false,
+        }
+    }
 }
 
 impl Module {
@@ -187,7 +205,10 @@ impl Module {
         reason: Option<&str>,
     ) -> bool {
         let provider = &self.world.call_yield;
-        if provider.mode != Some(Mode::CancelWithdraw) {
+        if !matches!(
+            provider.mode,
+            Some(Mode::CancelWithdraw | Mode::CancelWithdrawWithYield)
+        ) {
             return false;
         }
         let held = self.held_status(session, run_id);
@@ -197,15 +218,24 @@ impl Module {
         };
         let behavior = self.world.defects.cancel_withdraw;
         for (key, call) in &sess.calls {
-            if call.run_id != run_id || !call.intent || call.result {
+            if call.run_id != run_id || !call.intent {
                 continue;
             }
-            if let Some(reply) = held.iter().find(|reply| reply.call_key() == key) {
-                if is_person_wait(reply.reason()) {
-                    if reason.is_none() || behavior == Some(CancelWithdrawBehavior::SkipConsent) {
-                        continue;
-                    }
-                } else if behavior != Some(CancelWithdrawBehavior::WithdrawBackground) {
+            if call.result {
+                if behavior != Some(CancelWithdrawBehavior::WithdrawBackground)
+                    || provider.mode != Some(Mode::CancelWithdrawWithYield)
+                    || call.arguments != pending.arguments
+                    || !pending.released
+                {
+                    continue;
+                }
+            } else if let Some(reply) = held.iter().find(|reply| reply.call_key() == key) {
+                if reason.is_none()
+                    || (is_person_wait(reply.reason())
+                        && behavior == Some(CancelWithdrawBehavior::SkipConsent))
+                    || (reply.reason() == held_reasons::RUNNING
+                        && behavior == Some(CancelWithdrawBehavior::SkipWaitingBackground))
+                {
                     continue;
                 }
             }

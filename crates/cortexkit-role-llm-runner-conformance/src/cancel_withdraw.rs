@@ -1,7 +1,9 @@
 //! Observe which calls a cancellation takes back at the tool provider.
 
 use cortexkit_role_llm_runner::{
-    capabilities as groups, ops,
+    capabilities as groups,
+    describe::RoleDescribe,
+    ops,
     run::{
         cancel_at, cancel_reason::PERSON_STOPPED, states, RunCancelReply, RunCancelRequest,
         RunState, RunStatus,
@@ -28,6 +30,7 @@ pub(crate) const STOP_ALL: &str = "run_cancel_withdraw_stop_all_person_stopped";
 pub(crate) const NO_REASON: &str = "run_cancel_withdraw_omits_unspecified_reason";
 pub(crate) const UNKNOWN: &str = "run_cancel_withdraw_unknown_reason_is_not_person_stopped";
 pub(crate) const BACKGROUND: &str = "run_cancel_withdraw_leaves_background_call";
+pub(crate) const WAITING_BACKGROUND: &str = "run_cancel_withdraw_waiting_background_call";
 pub(crate) const RETRY: &str = "run_cancel_withdraw_retries_without_reason_on_old_provider";
 
 pub(crate) async fn run<S: LlmRunnerSubject>(
@@ -48,8 +51,8 @@ where
 {
     let held = match name {
         CONSENT => Some(held_reasons::CONSENT),
-        BACKGROUND => Some(held_reasons::RUNNING),
-        RUNNING | STOP_ALL | NO_REASON | UNKNOWN | RETRY => None,
+        WAITING_BACKGROUND => Some(held_reasons::RUNNING),
+        BACKGROUND | RUNNING | STOP_ALL | NO_REASON | UNKNOWN | RETRY => None,
         _ => return Err("unknown cancellation withdrawal case".into()),
     };
     let describe = case.checked_describe().await?;
@@ -57,6 +60,7 @@ where
         Some(groups::RUN_CANCEL),
         (name == STOP_ALL).then_some(groups::STOP_ALL),
         held.map(|_| groups::HELD_CALLS),
+        (name == BACKGROUND).then_some(groups::CALL_YIELD),
     ]
     .into_iter()
     .flatten()
@@ -67,8 +71,10 @@ where
             )));
         }
     }
-    if matches!(name, RUNNING | CONSENT | STOP_ALL | RETRY)
-        && case.subject.run_cancel_predates_person_stopped()
+    if matches!(
+        name,
+        RUNNING | CONSENT | STOP_ALL | WAITING_BACKGROUND | RETRY
+    ) && case.subject.run_cancel_predates_person_stopped()
     {
         return Ok(Ending::Inapplicable(
             "adapter reports a runner from before 0.10.120".into(),
@@ -77,10 +83,19 @@ where
     let transcript = case.declared.contains(&Capability::TranscriptReads);
     let result = case.declared.contains(&Capability::RunOps);
     let status = describe.declares(groups::RUN_STATUS);
+    if name == BACKGROUND && !transcript && !result {
+        return Ok(Ending::Inapplicable(
+            "observing the person-sender session's opening run needs transcript_reads or run_ops"
+                .into(),
+        ));
+    }
     if !transcript && !result && !status {
         return Ok(Ending::Inapplicable(
             "checking the cancelled state needs transcript_reads, run_ops or run_status".into(),
         ));
+    }
+    if name == BACKGROUND {
+        return crate::call_yield::exercise(case, name, &describe).await;
     }
 
     let mut tool = case.mint.call(name);
@@ -190,30 +205,12 @@ where
             )?,
         )?;
     } else {
-        let mut request = RunCancelRequest::new(&run_id);
-        // When discovery doesn't list now, omission is the immediate cancel.
-        if describe
-            .run_cancel
-            .as_ref()
-            .is_some_and(|group| group.at.iter().any(|at| at == cancel_at::NOW))
-        {
-            request = request.with_at(cancel_at::NOW);
-        }
-        match name {
-            RUNNING | CONSENT | BACKGROUND | RETRY => request = request.with_reason(PERSON_STOPPED),
-            UNKNOWN => request = request.with_reason("future_reason"),
-            _ => {}
-        }
-        let reply: RunCancelReply = decode(
-            "run.cancel",
-            expect_ok(
-                "run.cancel",
-                call(&session.route, ops::RUN_CANCEL, json!(request)).await?,
-            )?,
-        )?;
-        if reply != RunCancelReply::Ack {
-            return Err(format!("run.cancel answered {reply:?}, not ack"));
-        }
+        let reason = match name {
+            RUNNING | CONSENT | WAITING_BACKGROUND | RETRY => Some(PERSON_STOPPED),
+            UNKNOWN => Some("future_reason"),
+            _ => None,
+        };
+        cancel_run(&session.route, &describe, &run_id, reason).await?;
     }
     wait_cancelled(case, &session.route, &run_id, status).await?;
     let observed = case
@@ -225,7 +222,41 @@ where
     Ok(Ending::Passed)
 }
 
-async fn run_status(route: &impl RunnerRoute, run_id: &str) -> Result<RunStatus, String> {
+pub(crate) async fn cancel_run(
+    route: &impl RunnerRoute,
+    describe: &RoleDescribe,
+    run_id: &str,
+    reason: Option<&str>,
+) -> Result<(), String> {
+    let mut request = RunCancelRequest::new(run_id);
+    // When role.describe does not list now, omit at to cancel immediately.
+    if describe
+        .run_cancel
+        .as_ref()
+        .is_some_and(|group| group.at.iter().any(|at| at == cancel_at::NOW))
+    {
+        request = request.with_at(cancel_at::NOW);
+    }
+    if let Some(reason) = reason {
+        request = request.with_reason(reason);
+    }
+    let reply: RunCancelReply = decode(
+        "run.cancel",
+        expect_ok(
+            "run.cancel",
+            call(route, ops::RUN_CANCEL, json!(request)).await?,
+        )?,
+    )?;
+    if reply != RunCancelReply::Ack {
+        return Err(format!("run.cancel answered {reply:?}, not ack"));
+    }
+    Ok(())
+}
+
+pub(crate) async fn run_status(
+    route: &impl RunnerRoute,
+    run_id: &str,
+) -> Result<RunStatus, String> {
     decode(
         "run.status",
         expect_ok(
@@ -265,7 +296,7 @@ where
     ))
 }
 
-async fn wait_cancelled<S: LlmRunnerSubject>(
+pub(crate) async fn wait_cancelled<S: LlmRunnerSubject>(
     case: &Case<'_, S>,
     route: &S::Route,
     run_id: &str,
@@ -298,7 +329,7 @@ where
     Err(format!("the run did not end within {MAX_POLLS} polls"))
 }
 
-fn check_withdrawals(
+pub(crate) fn check_withdrawals(
     name: &str,
     call_key: &str,
     observed: &CallYieldObservation,
@@ -327,7 +358,7 @@ fn check_withdrawals(
         }
         return Ok(());
     }
-    if matches!(name, RUNNING | CONSENT | STOP_ALL) && requests.len() != 1 {
+    if matches!(name, RUNNING | CONSENT | STOP_ALL | WAITING_BACKGROUND) && requests.len() != 1 {
         return Err(format!(
             "expected one tool.withdraw for {call_key}, got {}",
             requests.len()
@@ -335,14 +366,14 @@ fn check_withdrawals(
     }
     if name == BACKGROUND && !requests.is_empty() {
         return Err(format!(
-            "tool.withdraw took back background call {call_key}"
+            "tool.withdraw took back handed-back call {call_key}"
         ));
     }
     for request in requests {
         let args: WithdrawArguments =
             decode("tool.withdraw arguments", request["arguments"].clone())?;
         match name {
-            RUNNING | CONSENT | STOP_ALL
+            RUNNING | CONSENT | STOP_ALL | WAITING_BACKGROUND
                 if args.call_key != call_key || args.reason.as_deref() != Some(PERSON_STOPPED) =>
             {
                 return Err(format!("expected tool.withdraw for {call_key} with reason {PERSON_STOPPED}, got {args:?}"));
@@ -380,11 +411,19 @@ mod tests {
             stop_all: Some("none"),
             ..Defects::default()
         });
-        fake.capabilities
-            .extend([Capability::DeliveryOrder, Capability::RunStatus]);
+        fake.capabilities.extend([
+            Capability::Plans,
+            Capability::DeliveryOrder,
+            Capability::Notices,
+            Capability::MessageMarks,
+            Capability::RunStatus,
+            Capability::ReadDisplayFacts,
+            Capability::HistoryDisplay,
+            Capability::LiveEvents,
+        ]);
         fake.advertise_status = true;
         fake.held_calls_group = true;
-        fake.call_yield_fixture = Some(CallYieldFixture::CancelWithdraw);
+        fake.call_yield_fixture = Some(CallYieldFixture::CancelWithdrawWithYield);
         fake.cancel_step_boundary = !older;
         fake
     }
@@ -419,7 +458,14 @@ mod tests {
     #[tokio::test]
     async fn cancel_withdraw_cases_pass_against_faithful_runner() {
         for name in [
-            RUNNING, CONSENT, STOP_ALL, NO_REASON, UNKNOWN, BACKGROUND, RETRY,
+            RUNNING,
+            CONSENT,
+            STOP_ALL,
+            NO_REASON,
+            UNKNOWN,
+            BACKGROUND,
+            WAITING_BACKGROUND,
+            RETRY,
         ] {
             let ending = run_case(&subject(None, false), name).await.unwrap();
             assert!(matches!(ending, Ending::Passed), "{name} did not pass");
@@ -471,7 +517,17 @@ mod tests {
         rejects(
             BACKGROUND,
             Behavior::WithdrawBackground,
-            "took back background call",
+            "took back handed-back call",
+        )
+        .await;
+    }
+
+    #[tokio::test]
+    async fn cancel_withdraw_rejects_leaving_waiting_background_call() {
+        rejects(
+            WAITING_BACKGROUND,
+            Behavior::SkipWaitingBackground,
+            "expected one tool.withdraw",
         )
         .await;
     }
@@ -497,7 +553,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_withdraw_older_runner_skips_only_new_rules() {
-        for name in [RUNNING, CONSENT, STOP_ALL, RETRY] {
+        for name in [RUNNING, CONSENT, STOP_ALL, WAITING_BACKGROUND, RETRY] {
             let ending = run_case(&subject(None, true), name).await.unwrap();
             assert!(
                 matches!(ending, Ending::Inapplicable(reason) if reason.contains("before 0.10.120")),
@@ -512,7 +568,7 @@ mod tests {
 
     #[tokio::test]
     async fn cancel_withdraw_held_cases_name_the_missing_group() {
-        for name in [CONSENT, BACKGROUND] {
+        for name in [CONSENT, WAITING_BACKGROUND] {
             let mut fake = subject(None, false);
             fake.held_calls_group = false;
             let ending = run_case(&fake, name).await.unwrap();
@@ -521,5 +577,15 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn cancel_withdraw_background_case_names_missing_call_yield() {
+        let mut fake = subject(None, false);
+        fake.call_yield_fixture = Some(CallYieldFixture::CancelWithdraw);
+        let ending = run_case(&fake, BACKGROUND).await.unwrap();
+        assert!(
+            matches!(ending, Ending::Inapplicable(reason) if reason == "the runner does not declare call_yield")
+        );
     }
 }
