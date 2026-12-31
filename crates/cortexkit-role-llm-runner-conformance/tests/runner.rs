@@ -4723,6 +4723,91 @@ async fn adopt_then_owner_sends() {
     adopt_case("adopt_then_owner_sends").await;
 }
 
+const ADOPT_WHILE_WAITING: &str = "adopt_while_a_change_waits";
+
+fn adopting_with_changes(defects: Defects) -> FakeSubject {
+    let mut subject = adopting(defects);
+    subject.capabilities.insert(Capability::SessionChange);
+    subject
+}
+
+#[tokio::test]
+async fn adopt_while_a_change_waits_accepts_both_plans() {
+    let report = run_only(
+        &adopting_with_changes(Defects::default()),
+        ADOPT_WHILE_WAITING,
+    )
+    .await;
+    assert_eq!(
+        report.outcome(ADOPT_WHILE_WAITING),
+        Some(&CaseOutcome::Passed),
+        "{}",
+        report.render()
+    );
+}
+
+#[tokio::test]
+async fn adopt_while_a_change_waits_rejects_each_fault_by_name() {
+    use fake::AdoptPendingFault::*;
+
+    for (fault, reason) in [
+        (
+            ReplyWithEffective,
+            "latest accepted plan answered applied_plan_digest",
+        ),
+        (RefuseAccepted, "plan_drift"),
+        (ApplyOnAdopt, "got applied_generation 1 and pending None"),
+        (DropOnAdopt, "got applied_generation 0 and pending None"),
+        (
+            DriftAgainstEffective,
+            "plan_drift must name the latest accepted plan as frozen",
+        ),
+    ] {
+        let subject = adopting_with_changes(Defects {
+            adopt_pending: Some(fault),
+            ..Defects::default()
+        });
+        let report = run_only(&subject, ADOPT_WHILE_WAITING).await;
+        let message = failed(&report, ADOPT_WHILE_WAITING);
+        assert!(message.contains(reason), "{fault:?}: {message}");
+        if fault == RefuseAccepted {
+            assert!(
+                message.contains("session.adopt with the latest accepted plan"),
+                "{message}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn adopt_while_a_change_waits_skips_without_session_change() {
+    let subject = adopting(Defects::default());
+    let report = run_only(&subject, ADOPT_WHILE_WAITING).await;
+    assert_eq!(
+        report.outcome(ADOPT_WHILE_WAITING),
+        Some(&CaseOutcome::Skipped {
+            missing: vec![Capability::SessionChange]
+        }),
+        "{}",
+        report.render(),
+    );
+    assert_eq!(subject.adopt_calls(), 0);
+}
+
+#[tokio::test]
+async fn adopt_while_a_change_waits_is_inapplicable_if_already_applied() {
+    let subject = adopting_with_changes(Defects {
+        apply_refresh_before_adoption: true,
+        ..Defects::default()
+    });
+    let report = run_only(&subject, ADOPT_WHILE_WAITING).await;
+    assert!(
+        matches!(report.outcome(ADOPT_WHILE_WAITING), Some(CaseOutcome::Inapplicable { reason }) if reason.contains("already applied")),
+        "{}",
+        report.render()
+    );
+}
+
 #[tokio::test]
 async fn adopt_cases_without_an_outside_turn_are_inapplicable() {
     let report = run(&adopting(Defects {

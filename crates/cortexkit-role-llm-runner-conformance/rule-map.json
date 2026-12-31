@@ -1,4 +1,5 @@
 {
+  "adopt.while_a_change_waits": {"case": "adopt_while_a_change_waits", "bug_shaped": true},
   "adopt_import.first_plan": {"case": "adopt_import_gives_the_plan", "bug_shaped": true},
   "adopt_import.first_sender_run": {"case": "adopt_import_admits_the_senders", "bug_shaped": true},
   "adopt_import.admission_refusal": {"case": "adopt_import_refusal_writes_nothing", "bug_shaped": true},

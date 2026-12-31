@@ -284,6 +284,7 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
                 run.rich_ui = rich_ui;
             }
         }
+        "change_dropped" => change.pending = None,
         _ => {}
     }
 }
@@ -563,7 +564,10 @@ impl Module {
         if running && request.policy == rungs::IMMEDIATELY && defects.refresh_applies_mid_run {
             self.apply_change(session, "append")?;
         }
-        if !running && super::turn_end_stamp::fault(&self.world) == Some("apply_when_idle") {
+        if !running
+            && (defects.apply_refresh_before_adoption
+                || super::turn_end_stamp::fault(&self.world) == Some("apply_when_idle"))
+        {
             self.apply_change(session, "append")?;
         }
         Ok(Reply::Response(answer))
@@ -763,7 +767,7 @@ impl Module {
         Ok(())
     }
 
-    fn apply_change(&self, session: &str, applied_by: &str) -> Result<(), Killed> {
+    pub(super) fn apply_change(&self, session: &str, applied_by: &str) -> Result<(), Killed> {
         let relaunch = self.world.serves(groups::REFRESH_RELAUNCH);
         self.commit(
             session,
@@ -848,6 +852,10 @@ impl Module {
 }
 
 impl ChangeState {
+    pub(super) fn pending_digest(&self) -> Option<&str> {
+        self.pending.as_ref().map(|pending| pending.digest.as_str())
+    }
+
     fn notes_apply_next_run(&self, surface_unchanged: bool, defects: &Defects) -> bool {
         surface_unchanged
             && (self.delivered_notes.is_empty() || defects.plan_notes == Some("applied_plan_notes"))
