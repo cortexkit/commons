@@ -130,10 +130,26 @@ feature_tests() {
     cargo metadata --format-version 1 --no-deps --locked --offline | python3 scripts/checks/feature-tests.py
 }
 
+# `cargo fmt --all` passes every target's path to rustfmt in one command. That is
+# longer than the 32,767 characters that Windows allows, so this goes in groups.
+format_check() {
+    local packages group=() package
+    packages=$(cargo metadata --no-deps --format-version 1 |
+        grep -oE '"name":"[^"]+","version":' | cut -d'"' -f4) || return 1
+    for package in $packages; do
+        group+=(-p "$package")
+        if [ "${#group[@]}" -ge 50 ]; then
+            cargo fmt ${group[@]+"${group[@]}"} -- --check || return 1
+            group=()
+        fi
+    done
+    [ "${#group[@]}" -eq 0 ] || cargo fmt ${group[@]+"${group[@]}"} -- --check
+}
+
 fast() {
     local manifest
     local manifests=0
-    run_step 'Format check' cargo fmt --all -- --check
+    run_step 'Format check' format_check
     run_step 'Locked offline metadata' metadata
     # These checks need python3, which CI's Windows image doesn't put on
     # Git Bash's PATH, so CI runs them on Linux only. Locally they always run.

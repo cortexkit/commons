@@ -46,15 +46,31 @@ pub(super) fn run() {
         std::process::exit(99);
     }
 
+    // nextest first asks for the names in libtest's terse form, and once more for the
+    // ignored tests, of which there are none. Then it runs one name with --exact.
+    // "terse" is the value of its --format, not a filter.
+    let flag = |name: &str| args.iter().any(|arg| arg == name);
+    let (list, exact) = (flag("--list"), flag("--exact"));
+    if flag("--ignored") {
+        return;
+    }
+    let filters: Vec<_> = args
+        .iter()
+        .filter(|arg| !arg.starts_with('-') && *arg != "terse")
+        .collect();
     let (mut passed, mut failed) = (0, 0);
     for (name, _) in cases {
-        if args
-            .iter()
-            .any(|arg| !arg.starts_with('-') && !name.contains(arg))
-        {
+        let named = |filter: &&String| {
+            if exact {
+                name == filter.as_str()
+            } else {
+                name.contains(filter.as_str())
+            }
+        };
+        if !filters.is_empty() && !filters.iter().any(named) {
             continue;
         }
-        if args.iter().any(|arg| arg == "--list") {
+        if list {
             println!("{name}: test");
             continue;
         }
@@ -149,6 +165,9 @@ pub(super) fn run() {
                 output.status
             );
         }
+    }
+    if list {
+        return;
     }
     println!("self_confine: {passed} child tests passed; {failed} failed");
     if failed != 0 {
