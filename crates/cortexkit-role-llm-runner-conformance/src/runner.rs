@@ -760,6 +760,7 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("spend_check_wait_")
             || spec.name.starts_with("spending_unsettled_")
             || spec.name.starts_with("spending_key_")
+            || spec.name == crate::spend_declined::OTHER_KEY
             || spec.name.starts_with("card_withdrawal_")
             || spec.name.starts_with("follows_folder_")
             || spec.name.starts_with("billing_owner_")
