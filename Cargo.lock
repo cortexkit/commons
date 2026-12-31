@@ -1324,7 +1324,7 @@ version = "0.3.14"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
- "cortexkit-role-media 0.3.13",
+ "cortexkit-role-media 0.3.14",
  "serde",
  "serde_json",
  "sha2 0.10.9",
