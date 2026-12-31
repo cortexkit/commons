@@ -3,6 +3,7 @@
 ## 0.19.135
 
 - Checks runners against contract 0.10.125. No case yet for `kept_parts`.
+- Five opt-in `spend_declined_*` cases check the end of the run after a person's no, durable undelivered receipts, preserved work and usage, the next queued send, and no search for another key. A runner switches them on with the harness-only `Capability::SpendDeclined`; they become the default in a later version.
 
 ## 0.19.134
 

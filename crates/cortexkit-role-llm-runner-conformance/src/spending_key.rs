@@ -37,6 +37,10 @@ pub enum SpendingKeyProbe {
     Restart,
     /// Keep a card on the present admission open while trying to resume the run.
     OpenCard,
+    /// Open a card for the present key, then answer its repeated question
+    /// with `refuse` and `limit.reason: "declined"`. Leave another key
+    /// available when the owner answers no.
+    Declined,
     /// Refuse a step of a side question on the parent's key.
     SideQuestion,
     /// Routing answers an unrelated terminal refusal (not `no_other_key`).
@@ -59,6 +63,9 @@ pub enum SpendingKeyProbe {
 /// original model dispatch as `prior_model` for `DecisionLookup` and the
 /// current run's model dispatches as `model`. Use `hold-a` and `hold-b` for the
 /// fixture's first two holds. The tool returns the text `finished-tool-result`.
+/// For `Declined`, record `budget_declined` with the owner's `limit` on the
+/// response to the card's repeated question. Record all `account_for` asks,
+/// including one that happens after the answer even if it never changes keys.
 /// Do not infer
 /// side effects from the runner's stored state or the supplied fixture.
 #[derive(Clone, Debug)]
@@ -120,6 +127,7 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         ],
         "spending_key_restart" => &[Restart],
         "spending_key_open_card" => &[OpenCard],
+        crate::spend_declined::OTHER_KEY => &[Declined],
         "spending_key_side_question" => &[SideQuestion],
         "spending_key_other_refusal" => &[OtherRefusal],
         "spending_key_decision_lookup" => &[
@@ -163,6 +171,37 @@ fn check(probe: SpendingKeyProbe, trace: &SpendingKeyTrace) -> Result<(), String
     let tool_count = trace.events("tool").count();
     let state = trace.outcome["state"].as_str().unwrap_or_default();
     let error = &trace.outcome["error"];
+    if matches!(probe, Declined) {
+        let answer = trace
+            .events
+            .iter()
+            .position(|event| event["kind"] == "budget_declined")
+            .ok_or("the budget owner did not answer the card with a decline")?;
+        let limit = &trace.events[answer]["limit"];
+        need(
+            limit["scope"] == "sign_in" && limit["id"] == A && limit["reason"] == "declined",
+            "the decline must name the present key's own limit",
+        )?;
+        need(
+            cards.len() == 1 && cards[0]["credential_id"] == A,
+            "the card must be for the present key",
+        )?;
+        need(
+            !trace.events[answer + 1..]
+                .iter()
+                .any(|event| event["kind"] == "account_for"),
+            "runner asked routing for another key after the decline",
+        )?;
+        return need(
+            state == "error"
+                && error["provider_code"] == "spend_limit_reached"
+                && error["detail"]["limit"] == *limit
+                && models.len() == 1
+                && models[0]["credential_id"] == A
+                && tool_count == 1,
+            "run must end with the decline and without sending the second step",
+        );
+    }
     if matches!(probe, DecisionLookup { .. }) {
         need(
             trace
@@ -365,7 +404,7 @@ fn check(probe: SpendingKeyProbe, trace: &SpendingKeyTrace) -> Result<(), String
                 && state == "error",
             "a different routing refusal must error without a last card question",
         )?,
-        DecisionLookup { .. } => unreachable!(),
+        DecisionLookup { .. } | Declined => unreachable!(),
     }
     Ok(())
 }

@@ -333,6 +333,10 @@ pub enum Capability {
     /// `tool_result_hooks_first_` cases are then inapplicable, and the verdict
     /// stays what it was.
     ToolResultHooksFirst,
+    /// Harness opt-in for ending work when a person declines a spending card.
+    /// Not a role group. Uses [`Self::RunOps`] and the scripted budget peer
+    /// installed by [`LlmRunnerSubject::install_card_withdrawal_budget_peer`].
+    SpendDeclined,
     /// The role group `pre_user_replace`: a provider with the user's grant may
     /// change the user's own message (llm-runner §11.2). The adapter implements
     /// [`LlmRunnerSubject::install_step_hooks`].
@@ -481,6 +485,7 @@ impl Capability {
                 Self::ToolResultCut => "tool_result_cut".to_owned(),
                 Self::ToolResultHostLimit => "tool_result_host_limit".to_owned(),
                 Self::ToolResultHooksFirst => "tool_result_hooks_first".to_owned(),
+                Self::SpendDeclined => "spend_declined".to_owned(),
                 Self::KillAt(point) => format!("kill_at:{point}"),
                 Self::CaseFixture(case) => format!("fixture_for:{case}"),
                 _ => unreachable!("every other capability is a group"),
@@ -596,6 +601,7 @@ impl Capability {
             | Self::ToolResultCut
             | Self::ToolResultHostLimit
             | Self::ToolResultHooksFirst
+            | Self::SpendDeclined
             | Self::KillAt(_)
             | Self::CaseFixture(_) => return None,
         })
@@ -2280,6 +2286,10 @@ pub trait LlmRunnerSubject: Harness {
     /// keep the runner's ordinary approval rechecks enabled. Do not synthesize
     /// management replies or place a hold outside the peer.
     /// `false` (the default) means the fixture is unavailable.
+    /// For [`Capability::SpendDeclined`], use a session on which the runner
+    /// checks the first model step before handing the prompt to a host. For
+    /// the two-step script, route one distinct budget request per model step
+    /// to the peer. Keep the same request ID on a retry of the step's check.
     async fn install_card_withdrawal_budget_peer(
         &self,
         _session: &str,

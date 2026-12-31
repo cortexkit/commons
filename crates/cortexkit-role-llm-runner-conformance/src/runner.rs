@@ -207,6 +207,9 @@ where
                         spec.name,
                     )
                     .await
+                } else if spec.name == crate::spend_declined::RECEIPT {
+                    crate::spend_declined::receipt(subject, &mut driver, work_dir, &declared, &mint)
+                        .await
                 } else if spec.name == crate::card_withdrawal::RESTART {
                     crate::card_withdrawal::restart(
                         subject,

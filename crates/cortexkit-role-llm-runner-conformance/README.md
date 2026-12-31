@@ -504,6 +504,26 @@ the runner whether a card is filed or the run pauses. Its default returns
 `false`, which makes the three spending-limit cases `Inapplicable`; `false`
 from an override does the same.
 
+## A person's no to a spending card
+
+The five `spend_declined_*` cases do not require `on_spend_limit` and never
+send that member. To opt in before these checks become the default in a later
+kit version, add the harness-only `Capability::SpendDeclined` to the adapter's
+`capabilities()`; do not add a word to `role.describe`.
+
+| Case | What it checks |
+| --- | --- |
+| `spend_declined_first_step` | A pending card is rechecked with the same spending request ID. A no ends the run with the owner's limit, no usage, and no further spending check or model request. |
+| `spend_declined_receipt` | A send declined before handoff stays `not_delivered` with the same detail on status and replay, including after an orderly harness restart. |
+| `spend_declined_mid_run` | A no to the second step preserves the first step and its tool result. A runner with `run_usage` reports usage even for a response with zero tokens. |
+| `spend_declined_next_send` | The next queued send starts and asks about its own spending under a fresh request ID. |
+| `spend_declined_other_key` | A no on the present key's own limit does not send routing another search for a key. This case also needs `other_key_at_limit`. |
+
+Wire `install_card_withdrawal_budget_peer` for the live cases and drive
+`SpendingKeyProbe::Declined` for the routing case. Use the runner's ordinary
+card rechecks and forward actual budget requests to the scripted owner; the
+case, not the adapter, answers the card.
+
 ## Tool withdrawal on cancellation (`run_cancel`)
 
 The cancellation cases reuse `install_call_yield` and `observe_call_yield`

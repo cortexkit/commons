@@ -99,6 +99,7 @@ mod post_tool_hooks;
 mod refusal_causes;
 mod selected_turn;
 mod spend_check_wait;
+mod spend_declined;
 mod spending_unsettled;
 pub use post_tool_hooks::{saved_output::SavedOutputPlace, PostToolReply, ScriptedPostToolHook};
 pub use subject::{SpendingUnsettledAnswer, SpendingUnsettledPoint};

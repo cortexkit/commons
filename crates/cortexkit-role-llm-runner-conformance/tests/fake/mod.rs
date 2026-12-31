@@ -271,6 +271,7 @@ enum OrderedAnswer {
 }
 
 mod session_hold;
+mod spend_declined;
 
 fn queues_plain_sends(session: &str) -> bool {
     session.starts_with("cf-queued-send-turn-receipt-")
@@ -281,6 +282,7 @@ fn queues_plain_sends(session: &str) -> bool {
         || session.starts_with("cf-follows_folder_head_barrier_queued_start-")
         || session.starts_with("cf-billing_owner_queued-")
         || session.starts_with("cf-wait_for_account")
+        || session.starts_with("cf-spend_declined_next_send-")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -317,6 +319,7 @@ pub struct Defects {
     /// (case name, fault) breaking one `on_spend_limit` rule on that case's sessions only.
     pub on_spend_limit: Option<(&'static str, &'static str)>,
     pub spending_key: Option<&'static str>,
+    pub spend_declined: Option<&'static str>,
     pub spend_check_wait: Option<(&'static str, &'static str)>,
     pub spending_unsettled: Option<(&'static str, &'static str)>,
     /// Break one rule of the refused-send causes fixture.
@@ -970,6 +973,8 @@ struct World {
     pre_delivery_next: Mutex<BTreeMap<String, String>>,
     pre_step_refusals: Mutex<BTreeSet<String>>,
     spend_limits: Mutex<BTreeMap<String, on_spend_limit::ArmedLimit>>,
+    decline_budget_peers:
+        Mutex<BTreeMap<String, cortexkit_role_llm_runner_conformance::CardWithdrawalBudgetPeer>>,
     spend_checks: Mutex<BTreeMap<String, spend_check_wait::Fixture>>,
     unsettled_checks: Mutex<BTreeMap<String, spending_unsettled::Fixture>>,
     wait_account: Mutex<wait_for_account::Fixture>,
@@ -3115,6 +3120,9 @@ impl Module {
                     run.reason = record["reason"].as_str().map(str::to_owned);
                     run.ceiling = record.get("context_ceiling").cloned();
                     run.error = record.get("error").cloned();
+                    if record["declined_card"] == true {
+                        run.spend_limit = None;
+                    }
                     run.detail = record.get("detail").cloned();
                     run.structured_output_result = record.get("structured_output").cloned();
                     if run.state == "completed" {
@@ -3571,6 +3579,9 @@ impl Module {
                     session,
                     json!({"kind":"terminal", "run_id":run_id, "state":"cancelled"}),
                 );
+            }
+            if !model_started && spend_declined::before_step(self, session, run_id, turn_index)? {
+                return Ok(());
             }
             if !model_started && spend_check_wait::before_step(self, session, run_id, turn_index)? {
                 return Ok(());
@@ -4115,7 +4126,9 @@ impl Module {
             let Some(sess) = self.sessions.lock().unwrap().get(session).cloned() else {
                 return Ok(());
             };
-            if sess.runs.iter().any(|run| run.state == "active") {
+            if sess.runs.iter().any(|run| run.state == "active")
+                || spend_declined::blocks_queue(&sess, session)
+            {
                 return Ok(());
             }
             if session_hold::is_on(&sess)
@@ -4922,11 +4935,11 @@ impl Module {
 
     fn send_reply(&self, session: &str, send: &SendRec) -> Reply {
         if let Some(reason) = &send.not_delivered_reason {
-            return respond(
-                SendReply::new(send_states::NOT_DELIVERED)
-                    .with_run_id(&send.run_id)
-                    .with_reason(reason),
-            );
+            let mut reply = SendReply::new(send_states::NOT_DELIVERED)
+                .with_run_id(&send.run_id)
+                .with_reason(reason);
+            spend_declined::receipt_detail(self, session, send, &mut reply);
+            return respond(reply);
         }
         let sessions = self.sessions.lock().unwrap();
         let run = sessions[session]
@@ -4935,7 +4948,7 @@ impl Module {
         if send.row_id.is_empty()
             && matches!(
                 run.reason.as_deref(),
-                Some("spend_check" | "spending_unsettled")
+                Some("spend_check" | "spending_unsettled" | "spend_limit")
             )
         {
             let reply = SendReply::new(send_states::PENDING)
@@ -4944,7 +4957,10 @@ impl Module {
             return respond(if spend_check_wait::never_shown(&self.world, session) {
                 reply
             } else {
-                reply.with_send_awaits(run.awaits.clone().unwrap())
+                match &run.awaits {
+                    Some(awaits) => reply.with_send_awaits(awaits.clone()),
+                    None => reply,
+                }
             });
         }
         // The defect answers a run that has ended as still active, on the
@@ -5806,6 +5822,7 @@ impl Module {
                 && request.delivery() == Delivery::Queue
                 && self.world.serves(groups::QUEUE)
                 && (sess.runs.iter().any(|run| run.state == "active")
+                    || spend_declined::blocks_queue(sess, session)
                     || session_hold::is_on(sess)
                     || wfa_ordered
                     || sess
@@ -6061,7 +6078,8 @@ impl Module {
                     "on_spend_limit": request.on_spend_limit,
                     "hold_before_chat": spend_check_wait::hold_before_chat(&self.world, session)
                         || billing_owner::hold_before_chat(&self.world, session)
-                        || spending_unsettled::hold_before_chat(&self.world, session) }),
+                        || spending_unsettled::hold_before_chat(&self.world, session)
+                        || spend_declined::hold_before_chat(session) }),
         )?;
         follows_folder::record_run(&self.world, session, &run_id, workdir);
         if let Some(old) = &interrupted {
@@ -7397,6 +7415,7 @@ impl Module {
         // completed; `run.status` answers the same.
         if self.world.serves(groups::RUN_USAGE)
             && (RunState::parse(&result.state).is_terminal() || run.usage.steps > 0)
+            && spend_declined::report_usage(&self.world, session, run)
         {
             let mut usage = run.usage.clone();
             self.tier_usage(run, &mut usage);
@@ -8616,6 +8635,7 @@ impl FakeSubject {
                     pre_delivery_next: Mutex::new(BTreeMap::new()),
                     pre_step_refusals: Mutex::new(BTreeSet::new()),
                     spend_limits: Mutex::new(BTreeMap::new()),
+                    decline_budget_peers: Mutex::new(BTreeMap::new()),
                     spend_checks: Mutex::new(BTreeMap::new()),
                     unsettled_checks: Mutex::new(BTreeMap::new()),
                     wait_account: Mutex::new(wait_for_account::Fixture::default()),
@@ -8960,7 +8980,10 @@ impl LlmRunnerSubject for FakeSubject {
         probe: cortexkit_role_llm_runner_conformance::SpendingKeyProbe,
         _marker: &str,
     ) -> Result<Option<cortexkit_role_llm_runner_conformance::SpendingKeyTrace>, HarnessError> {
-        Ok(Some(spending_key::trace(probe, self.defects.spending_key)))
+        Ok(Some(spending_key::trace(
+            probe,
+            self.defects.spending_key.or(self.defects.spend_declined),
+        )))
     }
 
     fn supports_session_hold_restart(&self) -> bool {
@@ -9019,6 +9042,22 @@ impl LlmRunnerSubject for FakeSubject {
             return Ok(false);
         }
         on_spend_limit::prepare(&self.world(), session, point, limit);
+        Ok(true)
+    }
+
+    async fn install_card_withdrawal_budget_peer(
+        &self,
+        session: &str,
+        peer: cortexkit_role_llm_runner_conformance::CardWithdrawalBudgetPeer,
+    ) -> Result<bool, HarnessError> {
+        if !session.starts_with("cf-spend_declined_") {
+            return Ok(false);
+        }
+        self.world()
+            .decline_budget_peers
+            .lock()
+            .unwrap()
+            .insert(session.into(), peer);
         Ok(true)
     }
 
@@ -11335,6 +11374,7 @@ impl LlmRunnerSubject for FakeSubject {
         self.poll_hooks();
         for module in self.modules.lock().unwrap().clone() {
             module.poll_routing_pauses();
+            spend_declined::recheck(&module);
             if module.alive.load(Ordering::SeqCst) && self.defects.follows_folder_fixture {
                 follows_folder::retry_pending(&module);
             }

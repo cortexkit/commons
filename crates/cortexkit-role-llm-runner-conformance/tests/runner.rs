@@ -22,6 +22,7 @@ mod rich_ui_fixture;
 mod session_class;
 mod session_hold;
 mod spend_check_wait;
+mod spend_declined;
 mod spending_key;
 mod spending_unsettled;
 mod tool_result_program_data_native;

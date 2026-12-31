@@ -52,7 +52,7 @@ pub(super) fn trace(probe: SpendingKeyProbe, defect: Option<&str>) -> SpendingKe
         model("key-a", 1),
         json!({"kind":"tool","call_id":"done-tool"}),
     ];
-    if !matches!(probe, OpenCard | SideQuestion) {
+    if !matches!(probe, OpenCard | SideQuestion | Declined) {
         events.push(step_check("key-a", "step-a", false));
         events.push(route("admission-b", &["key-a"]));
     }
@@ -160,6 +160,18 @@ pub(super) fn trace(probe: SpendingKeyProbe, defect: Option<&str>) -> SpendingKe
                 events.push(route("admission-b", &["key-a"]));
             }
             json!({"state":"paused"})
+        }
+        Declined => {
+            let limit = json!({"scope":"sign_in","id":"key-a","period":"day",
+                "limit_nanos":100,"spent_nanos":100,"reason":"declined"});
+            events.push(step_check("key-a", "step-a", true));
+            events.push(card("key-a"));
+            events.push(step_check("key-a", "step-a", true));
+            events.push(json!({"kind":"budget_declined","limit":limit}));
+            if broken("spend_declined_other_key") {
+                events.push(route("admission-b", &["key-a"]));
+            }
+            json!({"state":"error","error":{"provider_code":"spend_limit_reached","detail":{"limit":limit}}})
         }
         OtherRefusal => {
             if broken("spending_key_other_refusal") {
