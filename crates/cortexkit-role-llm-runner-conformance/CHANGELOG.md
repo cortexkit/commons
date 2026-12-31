@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.134
+
+- Checks runners against contract 0.10.124. No new case yet for a person's no to a spending card.
+
 ## 0.19.133
 
 - Checks runner contract 0.10.123. `adopt_while_a_change_waits` checks that an owner can adopt with either the effective plan or the latest accepted plan, and that each reply names the plan requested without applying or dropping the waiting change. A different plan must report drift against the latest accepted plan, and an exact repeat must replay the original reply.
