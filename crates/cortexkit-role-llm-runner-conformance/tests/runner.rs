@@ -2338,6 +2338,8 @@ const OPTIONAL_GROUPS: &[Capability] = &[
     // Likewise: only `host_limited` fixtures cut failed results to a host's
     // own limit.
     Capability::ToolResultHostLimit,
+    // Likewise: only the `spend_declined` fixture switches these cases on.
+    Capability::SpendDeclined,
 ];
 
 // The in-process fake does not declare session_retention or exercise a real
@@ -2350,9 +2352,9 @@ fn assert_only_session_retention_skipped(report: &SuiteReport) {
         matches!(&report.verdict,
             SuiteVerdict::ConformingForDeclaredCapabilities { declared, skipped }
             if skipped == &if declared.contains(&Capability::RunStatus) {
-                vec![Capability::SessionRetention, Capability::CallInputReceipt, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::ToolResultHostLimit, Capability::KillAt(points::RELEASE_PENDING)]
+                vec![Capability::SessionRetention, Capability::CallInputReceipt, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::ToolResultHostLimit, Capability::SpendDeclined, Capability::KillAt(points::RELEASE_PENDING)]
             } else {
-                vec![Capability::RunStatus, Capability::SessionRetention, Capability::CallInputReceipt, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::ToolResultHostLimit, Capability::KillAt(points::RELEASE_PENDING)]
+                vec![Capability::RunStatus, Capability::SessionRetention, Capability::CallInputReceipt, Capability::RoutedAccounts, Capability::Serves, Capability::ForkAnswer, Capability::ForkEffort, Capability::ToolResultCut, Capability::ToolResultHostLimit, Capability::SpendDeclined, Capability::KillAt(points::RELEASE_PENDING)]
             }
         ),
         "{}",
@@ -2972,6 +2974,7 @@ async fn undeclared_capabilities_make_the_run_conforming_only_for_the_declared_o
                     Capability::HoldToolCalls,
                     Capability::ToolResultCut,
                     Capability::ToolResultHostLimit,
+                    Capability::SpendDeclined,
                     Capability::KillAt(points::RELEASE_PENDING)
                 ]
             );
@@ -3460,6 +3463,7 @@ async fn without_run_ops_the_settled_retry_case_is_skipped_and_nothing_waits() {
                     Capability::RetentionClock,
                     Capability::ToolResultCut,
                     Capability::ToolResultHostLimit,
+                    Capability::SpendDeclined,
                     Capability::KillAt(points::RELEASE_PENDING)
                 ],
                 "{}",
