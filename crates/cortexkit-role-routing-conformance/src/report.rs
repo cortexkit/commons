@@ -237,7 +237,7 @@ pub const CHECKS: &[CheckSpec] = &[
     check("key_search_unknown_or_foreign_admission", "unknown admission is no_other_key, while an admission of another conversation is refused by field"),
     check("key_search_full_list", "a complete 64-key list yields no_other_key with known exhaustion, no hold and no card"),
     check("key_search_repeat_after_prior_end", "a recorded provisional grant is replayed even after the earlier admission ends"),
-    check("account_first_step_price", "the hold reports the budget question's amount, which covers at least the input at its known rates"),
+    check("account_first_step_price", "the hold reports the amount of a question with strict_placement, which covers at least the input at its known rates"),
     check("account_first_step_repeat", "a repeat keeps the first-step amount, and changing the input size conflicts"),
     check("account_first_step_run", "only an owner that can approve a run gets the attested runner and run id"),
     check("account_first_step_whole_run", "a whole-run estimate does not carry a first-step amount or an approval run"),

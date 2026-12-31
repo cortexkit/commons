@@ -247,7 +247,9 @@ impl FakeRoute {
             available.retain(|i| *i == index);
         }
         let strict_owner = budget.fixture.as_ref().unwrap().strict_placement;
-        let strict = strict_owner || fault("key_search_older_owner");
+        let strict = (strict_owner || fault("key_search_older_owner"))
+            && !(req.admission_id.starts_with("account_first_step_price")
+                && self.fault("account_first_step_price_not_strict"));
         let no_card = req.card.is_some() || provisional;
         let search = strict && available.len() > 1;
         let first = *available
