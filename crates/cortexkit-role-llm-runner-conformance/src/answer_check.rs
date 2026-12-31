@@ -1,6 +1,6 @@
 //! End-of-turn reminders, observed from the management route and model ingress.
 
-use std::{collections::BTreeSet, path::Path, time::Duration};
+use std::{collections::BTreeSet, path::Path, pin::pin, time::Duration};
 
 use cortexkit_role_harness::{CrashDriver, KillPoint, RouteStamp};
 use cortexkit_role_llm_runner::{
@@ -14,6 +14,7 @@ use cortexkit_role_llm_runner::{
     send::SendReply,
     subscribe::SubscribeFrom,
 };
+use futures_util::future::{select, Either};
 use serde_json::{json, Map, Value};
 use tokio::time::timeout;
 
@@ -58,6 +59,9 @@ pub(crate) const FAILED_STEP: &str = "answer_check_extra_step_fails_before_outpu
 
 const MANAGEMENT_TIMEOUT: Duration = Duration::from_secs(30);
 const NO_WAIT_TIMEOUT: Duration = Duration::from_secs(5);
+/// The first send also starts the runner's own program, which takes most of
+/// this on a slow machine and says nothing about the extra step.
+const FIRST_STEP_TIMEOUT: Duration = Duration::from_secs(60);
 const FIRST: &str = "Unsent work note.";
 const LAST: &str = "Done.";
 const REMINDER: &str = "Please use the answer tool.\n\n  Not a work note — thank you.\n";
@@ -1040,6 +1044,15 @@ async fn person_only<S: LlmRunnerSubject<Route: RunnerRoute>>(case: &Case<'_, S>
     Ok(Ending::Passed)
 }
 
+/// The `request_id`s that the budget owner was asked about.
+fn questions(journal: &[(String, Value)]) -> BTreeSet<String> {
+    journal
+        .iter()
+        .filter(|(method, _)| method == "budget.verdict")
+        .map(|(_, params)| params["request_id"].to_string())
+        .collect()
+}
+
 async fn never_waits<S: LlmRunnerSubject<Route: RunnerRoute>>(case: &Case<'_, S>) -> Check<Ending> {
     for silent in [false, true] {
         let mut session = case
@@ -1084,7 +1097,21 @@ async fn never_waits<S: LlmRunnerSubject<Route: RunnerRoute>>(case: &Case<'_, S>
             final_text(&result, FIRST)?;
             Ok::<_, String>(id)
         };
-        let run = timeout(NO_WAIT_TIMEOUT, observation).await;
+        // The run gets its short time from the moment when the owner is asked
+        // about the extra step.
+        let too_late = async {
+            let _ = timeout(FIRST_STEP_TIMEOUT, async {
+                while questions(&peer.requests()).len() < 2 {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            })
+            .await;
+            tokio::time::sleep(NO_WAIT_TIMEOUT).await;
+        };
+        let run = match select(pin!(observation), pin!(too_late)).await {
+            Either::Left((run, _)) => Some(run),
+            Either::Right(_) => None,
+        };
         // Sample before unblocking the owner; a defective runner may change
         // status immediately when its delayed verdict finally arrives.
         let journal = peer.requests();
@@ -1102,12 +1129,10 @@ async fn never_waits<S: LlmRunnerSubject<Route: RunnerRoute>>(case: &Case<'_, S>
         if extra.is_empty() || extra.iter().any(|(_, params)| params["card"] != "never") {
             return Err("the extra spending question must use card: never and file no card".into());
         }
-        let id = run.map_err(|_| {
-            if silent {
-                "extra step waited for the silent budget owner"
-            } else {
-                "extra step did not complete promptly after budget refusal"
-            }
+        let id = run.ok_or(if silent {
+            "extra step waited for the silent budget owner"
+        } else {
+            "extra step did not complete promptly after budget refusal"
         })??;
         let current = status(&session.route, &id).await?;
         if current.state != states::COMPLETED
