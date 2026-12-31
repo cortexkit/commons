@@ -27,8 +27,10 @@
 //!    `plan` ([`AdoptRequest::reused_field`]);
 //! 3. the plan: when opening under `adopt_open` or applying the first plan
 //!    under `adopt_import`, apply the owner-admission checks; otherwise its
-//!    identity must equal the identity of the applied plan ([`check_drift`]),
-//!    or the request is refused `plan_drift`.
+//!    identity must equal the identity of the applied plan ([`check_drift`]) or,
+//!    while a change waits, of the plan accepted last
+//!    ([`crate::session_change::check_send_drift`]), or the request is refused
+//!    `plan_drift`.
 //!
 //! A refused request writes nothing, its `send_id` included.
 
@@ -206,12 +208,21 @@ mod tests {
                     errors::SEND_ID_REUSE.into(),
                     Some(json!({ "field": field })),
                 )),
+                // Earlier runners could keep a reply that names another plan than its request.
+                None if earlier["reply"]["applied_plan_digest"] != case["sent_plan_digest"] => {
+                    continue
+                }
                 None => Ok(serde_json::from_value(earlier["reply"].clone()).unwrap()),
             };
         }
         let applied = case["session"]["applied_plan_digest"].as_str();
         let sent = case["sent_plan_digest"].as_str().unwrap();
-        if let Err(detail) = check_drift(applied, sent) {
+        let accepted = case["session"]["accepted_plan_digest"].as_str();
+        let drift = match accepted {
+            Some(_) => crate::session_change::check_send_drift(applied, accepted, sent),
+            None => check_drift(applied, sent),
+        };
+        if let Err(detail) = drift {
             return Err((
                 errors::PLAN_DRIFT.into(),
                 Some(serde_json::to_value(detail).unwrap()),
