@@ -6147,6 +6147,15 @@ without a prompt.
   conditions of `adopt_open` and `adopt_import` above, adopt never establishes a plan,
   it only confirms the one applied. `plan_drift` is
   terminal and not retried with the same request.
+- [pinned] **While a change waits** (added in 0.10.123, on a runner that declares
+  `session_change`, §10.2). `session.adopt` succeeds with the effective plan and with
+  the latest accepted one, as an owner's send does, and `applied_plan_digest` is
+  the identity of the one that the request named. The adoption applies nothing and
+  drops nothing: the change goes on waiting for its point, and `session.baseline`
+  shows both plans as before. Any other plan is `plan_drift`, with the latest
+  accepted plan as `frozen` (`session_change::check_send_drift`). This holds for a
+  chat that was archived and brought back, too: its owner adopts it with the plan
+  that the runner accepted last.
 - [pinned] Idempotency is keyed by the bound session and `send_id`, and
   compares the whole request, as owner sends do (§9). An exact repeat is
   answered with the original reply, unchanged, even after the transcript
@@ -6156,6 +6165,11 @@ without a prompt.
   session and plan it adopts, so a retry after a lost reply carries the same
   `send_id` and replays; it never derives it from the attempt (a counter or a
   time), and never reuses a `send_id` of its `session.send`s.
+  A successful reply always names the plan of its own request. A runner that
+  finds a kept one naming another plan (earlier versions could write it for a
+  reopened chat) doesn't repeat it: it decides the request again and keeps that
+  answer. Otherwise the owner would ask with the same `send_id` for good and
+  always learn of a plan that it didn't send.
 - [pinned] Already owned: the session's owner adopting again with the same
   plan, under a new `send_id`, succeeds as an adoption does, with the same
   `applied_plan_digest`. Adopt never takes over a session another owner
@@ -10399,8 +10413,8 @@ says it.
   and `retryable`.
   Except when `adopt_open` opens an unknown session or `adopt_import` gives an
   imported one its first plan, `session.adopt` refuses
-  a plan other than the one already applied with the same
-  `plan_drift {frozen, sent}` (§9.5).
+  a plan other than the one already applied, or accepted and still waiting,
+  with the same `plan_drift {frozen, sent}` (§9.5).
 - [pinned] Any refusal during admission writes nothing.
 - [pinned] `plan.model` selects the session's model and optional default tier
   under `head_selection` (§9.3.4). It is checked before accepting admission;

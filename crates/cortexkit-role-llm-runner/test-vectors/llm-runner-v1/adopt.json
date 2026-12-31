@@ -778,6 +778,316 @@
       "messages_written": 0,
       "runs_started": 0,
       "runs_interrupted": 0
+    },
+    {
+      "name": "the plan accepted last is adopted while its change waits",
+      "session": {
+        "applied_plan_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "owner": "core",
+        "last_ordinal": 7,
+        "active_run": null,
+        "accepted_plan_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "earlier": [
+        {
+          "caller": "core",
+          "request": {
+            "send_id": "adopt-1",
+            "plan": {
+              "items": [
+                {
+                  "provider": "aft",
+                  "preset": "default",
+                  "params": {}
+                }
+              ],
+              "composition": {
+                "providers": [
+                  {
+                    "module": "aft",
+                    "tools": [
+                      "read"
+                    ]
+                  }
+                ]
+              },
+              "composition_digest": "7777777777777777777777777777777777777777777777777777777777777777"
+            }
+          },
+          "reply": {
+            "owner_bound": true,
+            "applied_plan_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "last_ordinal": 5
+          }
+        }
+      ],
+      "caller": "core",
+      "request": {
+        "send_id": "adopt-3",
+        "plan": {
+          "items": [
+            {
+              "provider": "aft",
+              "preset": "default",
+              "params": {}
+            }
+          ],
+          "composition": {
+            "providers": [
+              {
+                "module": "aft",
+                "tools": [
+                  "read"
+                ]
+              }
+            ]
+          },
+          "composition_digest": "7777777777777777777777777777777777777777777777777777777777777777"
+        }
+      },
+      "sent_plan_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "reply": {
+        "owner_bound": true,
+        "applied_plan_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "last_ordinal": 7
+      },
+      "writes": "adoption",
+      "messages_written": 0,
+      "runs_started": 0,
+      "runs_interrupted": 0
+    },
+    {
+      "name": "the effective plan is adopted while a change waits",
+      "session": {
+        "applied_plan_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "owner": "core",
+        "last_ordinal": 7,
+        "active_run": null,
+        "accepted_plan_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "earlier": [
+        {
+          "caller": "core",
+          "request": {
+            "send_id": "adopt-1",
+            "plan": {
+              "items": [
+                {
+                  "provider": "aft",
+                  "preset": "default",
+                  "params": {}
+                }
+              ],
+              "composition": {
+                "providers": [
+                  {
+                    "module": "aft",
+                    "tools": [
+                      "read"
+                    ]
+                  }
+                ]
+              },
+              "composition_digest": "7777777777777777777777777777777777777777777777777777777777777777"
+            }
+          },
+          "reply": {
+            "owner_bound": true,
+            "applied_plan_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "last_ordinal": 5
+          }
+        }
+      ],
+      "caller": "core",
+      "request": {
+        "send_id": "adopt-3",
+        "plan": {
+          "items": [
+            {
+              "provider": "aft",
+              "preset": "default",
+              "params": {}
+            }
+          ],
+          "composition": {
+            "providers": [
+              {
+                "module": "aft",
+                "tools": [
+                  "read"
+                ]
+              }
+            ]
+          },
+          "composition_digest": "7777777777777777777777777777777777777777777777777777777777777777"
+        }
+      },
+      "sent_plan_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "reply": {
+        "owner_bound": true,
+        "applied_plan_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "last_ordinal": 7
+      },
+      "writes": "adoption",
+      "messages_written": 0,
+      "runs_started": 0,
+      "runs_interrupted": 0
+    },
+    {
+      "name": "any other plan while a change waits is plan_drift with the accepted one",
+      "session": {
+        "applied_plan_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "owner": "core",
+        "last_ordinal": 7,
+        "active_run": null,
+        "accepted_plan_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "earlier": [
+        {
+          "caller": "core",
+          "request": {
+            "send_id": "adopt-1",
+            "plan": {
+              "items": [
+                {
+                  "provider": "aft",
+                  "preset": "default",
+                  "params": {}
+                }
+              ],
+              "composition": {
+                "providers": [
+                  {
+                    "module": "aft",
+                    "tools": [
+                      "read"
+                    ]
+                  }
+                ]
+              },
+              "composition_digest": "7777777777777777777777777777777777777777777777777777777777777777"
+            }
+          },
+          "reply": {
+            "owner_bound": true,
+            "applied_plan_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "last_ordinal": 5
+          }
+        }
+      ],
+      "caller": "core",
+      "request": {
+        "send_id": "adopt-3",
+        "plan": {
+          "items": [
+            {
+              "provider": "aft",
+              "preset": "default",
+              "params": {}
+            }
+          ],
+          "composition": {
+            "providers": [
+              {
+                "module": "aft",
+                "tools": [
+                  "read"
+                ]
+              }
+            ]
+          },
+          "composition_digest": "7777777777777777777777777777777777777777777777777777777777777777"
+        }
+      },
+      "sent_plan_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "refusal": {
+        "code": "plan_drift",
+        "detail": {
+          "frozen": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "sent": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        }
+      },
+      "writes": "adoption",
+      "messages_written": 0,
+      "runs_started": 0,
+      "runs_interrupted": 0
+    },
+    {
+      "name": "a kept reply that names another plan than its request is decided again",
+      "session": {
+        "applied_plan_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "owner": "core",
+        "last_ordinal": 7,
+        "active_run": null,
+        "accepted_plan_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "earlier": [
+        {
+          "caller": "core",
+          "request": {
+            "send_id": "adopt-3",
+            "plan": {
+              "items": [
+                {
+                  "provider": "aft",
+                  "preset": "default",
+                  "params": {}
+                }
+              ],
+              "composition": {
+                "providers": [
+                  {
+                    "module": "aft",
+                    "tools": [
+                      "read"
+                    ]
+                  }
+                ]
+              },
+              "composition_digest": "7777777777777777777777777777777777777777777777777777777777777777"
+            }
+          },
+          "reply": {
+            "owner_bound": true,
+            "applied_plan_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "last_ordinal": 5
+          }
+        }
+      ],
+      "caller": "core",
+      "request": {
+        "send_id": "adopt-3",
+        "plan": {
+          "items": [
+            {
+              "provider": "aft",
+              "preset": "default",
+              "params": {}
+            }
+          ],
+          "composition": {
+            "providers": [
+              {
+                "module": "aft",
+                "tools": [
+                  "read"
+                ]
+              }
+            ]
+          },
+          "composition_digest": "7777777777777777777777777777777777777777777777777777777777777777"
+        }
+      },
+      "sent_plan_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "reply": {
+        "owner_bound": true,
+        "applied_plan_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "last_ordinal": 7
+      },
+      "writes": "adoption",
+      "messages_written": 0,
+      "runs_started": 0,
+      "runs_interrupted": 0
     }
   ]
 }
