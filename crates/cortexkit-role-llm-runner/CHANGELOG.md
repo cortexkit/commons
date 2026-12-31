@@ -2,7 +2,7 @@
 
 ## 0.10.123
 
-- **For runners and owners:** while a changed plan still waits for its point, `session.adopt` succeeds with the plan that was accepted last, and with the one in effect, as a send does (§9.5). So a chat that was archived in between can be brought back. A kept reply that names another plan than its request isn't repeated. New cases in `adopt.json`.
+- **For runners and owners:** while a changed plan still waits for its point, `session.adopt` succeeds with the plan that was accepted last, and with the one in effect, as a send does (§9.5). So a chat that was archived in between can be brought back. A kept reply that names another plan than its request isn't repeated. For a chat without a host session, such as an archived one, `harness.host_start` takes a new plan when the kept one can't be used any more (§9.5.1). New cases in `adopt.json`.
 
 ## 0.10.122
 
