@@ -367,108 +367,140 @@ pub enum Capability {
     CaseFixture(&'static str),
 }
 
+/// Lists the capabilities that are groups of the role once, for both
+/// [`Capability::GROUPS`] and [`Capability::group`], so that neither can miss one.
+macro_rules! role_groups {
+    ($($capability:ident => $group:ident,)*) => {
+        impl Capability {
+            /// The role groups represented by this enum, in the order of
+            /// `cortexkit_role_llm_runner::capabilities::GROUPS`.
+            pub const GROUPS: &'static [Capability] = &[$(Self::$capability,)*];
+
+            /// The role's name for a capability group, or `None` for a harness
+            /// capability.
+            pub fn group(self) -> Option<&'static str> {
+                Some(match self {
+                    $(Self::$capability => groups::$group,)*
+                    Self::HoldToolCalls
+                    | Self::ZeroDrainStop
+                    | Self::HoldContextCeiling
+                    | Self::HostMetadataChange
+                    | Self::RetentionClock
+                    | Self::RenderedModelInput
+                    | Self::ToolRoutesFixture
+                    | Self::ToolResultCut
+                    | Self::ToolResultHostLimit
+                    | Self::ToolResultHooksFirst
+                    | Self::SpendDeclined
+                    | Self::KillAt(_)
+                    | Self::CaseFixture(_) => return None,
+                })
+            }
+        }
+    };
+}
+
+role_groups! {
+    CachePolicy => CACHE_POLICY,
+    CacheToolWaits => CACHE_TOOL_WAITS,
+    SessionClass => SESSION_CLASS,
+    SessionHold => SESSION_HOLD,
+    PlanView => PLAN_VIEW,
+    TurnEndWord => TURN_END_WORD,
+    ServiceTier => SERVICE_TIER,
+    PersistentReasoning => PERSISTENT_REASONING,
+    HeadSelection => HEAD_SELECTION,
+    ArchivePrunesReasoning => ARCHIVE_PRUNES_REASONING,
+    SystemTextDefault => SYSTEM_TEXT_DEFAULT,
+    Attachments => ATTACHMENTS,
+    MediaOnlySend => MEDIA_ONLY_SEND,
+    TranscriptReads => TRANSCRIPT_READS,
+    HostHistory => HOST_HISTORY,
+    RunOps => RUN_OPS,
+    RunStatus => RUN_STATUS,
+    RunCancel => RUN_CANCEL,
+    CardWithdrawal => CARD_WITHDRAWAL,
+    AnswerCheck => ANSWER_CHECK,
+    Retract => RETRACT,
+    DispatchAttribution => DISPATCH_ATTRIBUTION,
+    Streaming => STREAMING,
+    Steer => STEER,
+    SendPromote => SEND_PROMOTE,
+    Queue => QUEUE,
+    Plans => PLANS,
+    Interrupt => INTERRUPT,
+    SessionChange => SESSION_CHANGE,
+    PlanNotes => PLAN_NOTES,
+    MediaRefs => MEDIA_REFS,
+    ToolMediaRefs => TOOL_MEDIA_REFS,
+    HistoryIntake => HISTORY_INTAKE,
+    Retention => RETENTION,
+    SessionRetention => SESSION_RETENTION,
+    InputTokenCap => INPUT_TOKEN_CAP,
+    MaxSteps => MAX_STEPS,
+    MaxOutputTokens => MAX_OUTPUT_TOKENS,
+    Temperature => TEMPERATURE,
+    NoTools => NO_TOOLS,
+    TurnDirectives => TURN_DIRECTIVES,
+    InterruptReason => INTERRUPT_REASON,
+    StructuredOutput => STRUCTURED_OUTPUT,
+    Adopt => ADOPT,
+    AdoptOpen => ADOPT_OPEN,
+    AdoptImport => ADOPT_IMPORT,
+    RunToolCalls => RUN_TOOL_CALLS,
+    RunUsage => RUN_USAGE,
+    FinishReason => FINISH_REASON,
+    StepLiveness => STEP_LIVENESS,
+    SavedOutput => SAVED_OUTPUT,
+    SessionUsage => SESSION_USAGE,
+    DeliveryOrder => DELIVERY_ORDER,
+    TemplateDatetime => TEMPLATE_DATETIME,
+    SenderSuccession => SENDER_SUCCESSION,
+    SenderAttribution => SENDER_ATTRIBUTION,
+    Notices => NOTICES,
+    MessageMarks => MESSAGE_MARKS,
+    NoticeWithSpeaksFor => NOTICE_WITH_SPEAKS_FOR,
+    NoticeKeep => NOTICE_KEEP,
+    TagRead => TAG_READ,
+    TagReadHistory => TAG_READ_HISTORY,
+    ReadDisplayFacts => READ_DISPLAY_FACTS,
+    SendIds => SEND_IDS,
+    SendStatus => SEND_STATUS,
+    CallInputReceipt => CALL_INPUT_RECEIPT,
+    UserCommands => USER_COMMANDS,
+    HistoryDisplay => HISTORY_DISPLAY,
+    LiveEvents => LIVE_EVENTS,
+    LiveIds => LIVE_IDS,
+    BlockOrder => BLOCK_ORDER,
+    ClientMessageId => CLIENT_MESSAGE_ID,
+    OnSpendLimit => ON_SPEND_LIMIT,
+    OtherKeyAtLimit => OTHER_KEY_AT_LIMIT,
+    DecisionAccountsOnly => DECISION_ACCOUNTS_ONLY,
+    Causes => CAUSES,
+    WaitForAccount => WAIT_FOR_ACCOUNT,
+    SelectedTurn => SELECTED_TURN,
+    SpendCheckWait => SPEND_CHECK_WAIT,
+    SpendingUnsettled => SPENDING_UNSETTLED,
+    FollowsFolder => FOLLOWS_FOLDER,
+    BillingOwner => BILLING_OWNER,
+    RunCause => RUN_CAUSE,
+    StepEvents => STEP_EVENTS,
+    RoutedAccounts => ROUTED_ACCOUNTS,
+    Serves => SERVES,
+    AccountRoute => ACCOUNT_ROUTE,
+    AdmissionReports => ADMISSION_REPORTS,
+    ForkAnswer => FORK_ANSWER,
+    ForkEffort => FORK_EFFORT,
+    PreUserReplace => PRE_USER_REPLACE,
+    HooksAtAcceptance => HOOKS_AT_ACCEPTANCE,
+    HookStructured => HOOK_STRUCTURED,
+    StoppedReply => STOPPED_REPLY,
+}
+
 impl Capability {
     #[allow(non_upper_case_globals)]
     #[deprecated(since = "0.8.11", note = "renamed to Notices")]
     pub const ResultRides: Self = Self::Notices;
-
-    /// The role groups represented by this enum, in the order of
-    /// `cortexkit_role_llm_runner::capabilities::GROUPS`.
-    pub const GROUPS: &'static [Capability] = &[
-        Self::CachePolicy,
-        Self::CacheToolWaits,
-        Self::SessionClass,
-        Self::SessionHold,
-        Self::PlanView,
-        Self::TurnEndWord,
-        Self::ServiceTier,
-        Self::PersistentReasoning,
-        Self::HeadSelection,
-        Self::ArchivePrunesReasoning,
-        Self::SystemTextDefault,
-        Self::Attachments,
-        Self::MediaOnlySend,
-        Self::TranscriptReads,
-        Self::HostHistory,
-        Self::RunOps,
-        Self::RunStatus,
-        Self::RunCancel,
-        Self::CardWithdrawal,
-        Self::AnswerCheck,
-        Self::Retract,
-        Self::DispatchAttribution,
-        Self::Streaming,
-        Self::Steer,
-        Self::SendPromote,
-        Self::Queue,
-        Self::Plans,
-        Self::Interrupt,
-        Self::SessionChange,
-        Self::PlanNotes,
-        Self::MediaRefs,
-        Self::ToolMediaRefs,
-        Self::HistoryIntake,
-        Self::Retention,
-        Self::SessionRetention,
-        Self::InputTokenCap,
-        Self::MaxSteps,
-        Self::MaxOutputTokens,
-        Self::Temperature,
-        Self::NoTools,
-        Self::TurnDirectives,
-        Self::InterruptReason,
-        Self::StructuredOutput,
-        Self::Adopt,
-        Self::AdoptOpen,
-        Self::AdoptImport,
-        Self::RunToolCalls,
-        Self::RunUsage,
-        Self::FinishReason,
-        Self::StepLiveness,
-        Self::SavedOutput,
-        Self::SessionUsage,
-        Self::DeliveryOrder,
-        Self::TemplateDatetime,
-        Self::SenderSuccession,
-        Self::SenderAttribution,
-        Self::Notices,
-        Self::MessageMarks,
-        Self::NoticeWithSpeaksFor,
-        Self::NoticeKeep,
-        Self::TagRead,
-        Self::TagReadHistory,
-        Self::ReadDisplayFacts,
-        Self::SendIds,
-        Self::SendStatus,
-        Self::CallInputReceipt,
-        Self::UserCommands,
-        Self::HistoryDisplay,
-        Self::LiveEvents,
-        Self::LiveIds,
-        Self::BlockOrder,
-        Self::ClientMessageId,
-        Self::OnSpendLimit,
-        Self::OtherKeyAtLimit,
-        Self::DecisionAccountsOnly,
-        Self::Causes,
-        Self::WaitForAccount,
-        Self::SpendCheckWait,
-        Self::SpendingUnsettled,
-        Self::FollowsFolder,
-        Self::BillingOwner,
-        Self::RunCause,
-        Self::StepEvents,
-        Self::RoutedAccounts,
-        Self::Serves,
-        Self::AccountRoute,
-        Self::AdmissionReports,
-        Self::ForkAnswer,
-        Self::ForkEffort,
-        Self::PreUserReplace,
-        Self::HooksAtAcceptance,
-        Self::HookStructured,
-        Self::StoppedReply,
-    ];
 
     /// The name the report prints. A group prints as the role spells it.
     pub fn name(self) -> String {
@@ -491,120 +523,6 @@ impl Capability {
                 _ => unreachable!("every other capability is a group"),
             },
         }
-    }
-
-    /// The role's name for a capability group, or `None` for a harness
-    /// capability.
-    pub fn group(self) -> Option<&'static str> {
-        Some(match self {
-            Self::CachePolicy => groups::CACHE_POLICY,
-            Self::CacheToolWaits => groups::CACHE_TOOL_WAITS,
-            Self::SessionClass => groups::SESSION_CLASS,
-            Self::SessionHold => groups::SESSION_HOLD,
-            Self::PlanView => groups::PLAN_VIEW,
-            Self::TurnEndWord => groups::TURN_END_WORD,
-            Self::ServiceTier => groups::SERVICE_TIER,
-            Self::PersistentReasoning => groups::PERSISTENT_REASONING,
-            Self::HeadSelection => groups::HEAD_SELECTION,
-            Self::ArchivePrunesReasoning => groups::ARCHIVE_PRUNES_REASONING,
-            Self::SystemTextDefault => groups::SYSTEM_TEXT_DEFAULT,
-            Self::Attachments => groups::ATTACHMENTS,
-            Self::MediaOnlySend => groups::MEDIA_ONLY_SEND,
-            Self::UserCommands => groups::USER_COMMANDS,
-            Self::TranscriptReads => groups::TRANSCRIPT_READS,
-            Self::HostHistory => groups::HOST_HISTORY,
-            Self::RunOps => groups::RUN_OPS,
-            Self::RunStatus => groups::RUN_STATUS,
-            Self::RunCancel => groups::RUN_CANCEL,
-            Self::CardWithdrawal => groups::CARD_WITHDRAWAL,
-            Self::AnswerCheck => groups::ANSWER_CHECK,
-            Self::Retract => groups::RETRACT,
-            Self::DispatchAttribution => groups::DISPATCH_ATTRIBUTION,
-            Self::Streaming => groups::STREAMING,
-            Self::Steer => groups::STEER,
-            Self::SendPromote => groups::SEND_PROMOTE,
-            Self::SelectedTurn => groups::SELECTED_TURN,
-            Self::Queue => groups::QUEUE,
-            Self::Plans => groups::PLANS,
-            Self::Interrupt => groups::INTERRUPT,
-            Self::SessionChange => groups::SESSION_CHANGE,
-            Self::PlanNotes => groups::PLAN_NOTES,
-            Self::MediaRefs => groups::MEDIA_REFS,
-            Self::ToolMediaRefs => groups::TOOL_MEDIA_REFS,
-            Self::HistoryIntake => groups::HISTORY_INTAKE,
-            Self::Retention => groups::RETENTION,
-            Self::SessionRetention => groups::SESSION_RETENTION,
-            Self::InputTokenCap => groups::INPUT_TOKEN_CAP,
-            Self::MaxSteps => groups::MAX_STEPS,
-            Self::MaxOutputTokens => groups::MAX_OUTPUT_TOKENS,
-            Self::Temperature => groups::TEMPERATURE,
-            Self::NoTools => groups::NO_TOOLS,
-            Self::TurnDirectives => groups::TURN_DIRECTIVES,
-            Self::InterruptReason => groups::INTERRUPT_REASON,
-            Self::StructuredOutput => groups::STRUCTURED_OUTPUT,
-            Self::Adopt => groups::ADOPT,
-            Self::AdoptOpen => groups::ADOPT_OPEN,
-            Self::AdoptImport => groups::ADOPT_IMPORT,
-            Self::RunToolCalls => groups::RUN_TOOL_CALLS,
-            Self::RunUsage => groups::RUN_USAGE,
-            Self::FinishReason => groups::FINISH_REASON,
-            Self::StepLiveness => groups::STEP_LIVENESS,
-            Self::SavedOutput => groups::SAVED_OUTPUT,
-            Self::SessionUsage => groups::SESSION_USAGE,
-            Self::DeliveryOrder => groups::DELIVERY_ORDER,
-            Self::TemplateDatetime => groups::TEMPLATE_DATETIME,
-            Self::SenderSuccession => groups::SENDER_SUCCESSION,
-            Self::SenderAttribution => groups::SENDER_ATTRIBUTION,
-            Self::Notices => groups::NOTICES,
-            Self::MessageMarks => groups::MESSAGE_MARKS,
-            Self::NoticeWithSpeaksFor => groups::NOTICE_WITH_SPEAKS_FOR,
-            Self::NoticeKeep => groups::NOTICE_KEEP,
-            Self::TagRead => groups::TAG_READ,
-            Self::TagReadHistory => groups::TAG_READ_HISTORY,
-            Self::ReadDisplayFacts => groups::READ_DISPLAY_FACTS,
-            Self::SendIds => groups::SEND_IDS,
-            Self::SendStatus => groups::SEND_STATUS,
-            Self::CallInputReceipt => groups::CALL_INPUT_RECEIPT,
-            Self::HistoryDisplay => groups::HISTORY_DISPLAY,
-            Self::LiveEvents => groups::LIVE_EVENTS,
-            Self::LiveIds => groups::LIVE_IDS,
-            Self::BlockOrder => groups::BLOCK_ORDER,
-            Self::ClientMessageId => groups::CLIENT_MESSAGE_ID,
-            Self::OnSpendLimit => groups::ON_SPEND_LIMIT,
-            Self::OtherKeyAtLimit => groups::OTHER_KEY_AT_LIMIT,
-            Self::DecisionAccountsOnly => groups::DECISION_ACCOUNTS_ONLY,
-            Self::Causes => groups::CAUSES,
-            Self::WaitForAccount => groups::WAIT_FOR_ACCOUNT,
-            Self::SpendCheckWait => groups::SPEND_CHECK_WAIT,
-            Self::SpendingUnsettled => groups::SPENDING_UNSETTLED,
-            Self::FollowsFolder => groups::FOLLOWS_FOLDER,
-            Self::BillingOwner => groups::BILLING_OWNER,
-            Self::RunCause => groups::RUN_CAUSE,
-            Self::StepEvents => groups::STEP_EVENTS,
-            Self::RoutedAccounts => groups::ROUTED_ACCOUNTS,
-            Self::Serves => groups::SERVES,
-            Self::AccountRoute => groups::ACCOUNT_ROUTE,
-            Self::AdmissionReports => groups::ADMISSION_REPORTS,
-            Self::ForkAnswer => groups::FORK_ANSWER,
-            Self::ForkEffort => groups::FORK_EFFORT,
-            Self::PreUserReplace => groups::PRE_USER_REPLACE,
-            Self::HooksAtAcceptance => groups::HOOKS_AT_ACCEPTANCE,
-            Self::HookStructured => groups::HOOK_STRUCTURED,
-            Self::StoppedReply => groups::STOPPED_REPLY,
-            Self::HoldToolCalls
-            | Self::ZeroDrainStop
-            | Self::HoldContextCeiling
-            | Self::HostMetadataChange
-            | Self::RetentionClock
-            | Self::RenderedModelInput
-            | Self::ToolRoutesFixture
-            | Self::ToolResultCut
-            | Self::ToolResultHostLimit
-            | Self::ToolResultHooksFirst
-            | Self::SpendDeclined
-            | Self::KillAt(_)
-            | Self::CaseFixture(_) => return None,
-        })
     }
 
     /// The group capability the role spells `name`, if any.

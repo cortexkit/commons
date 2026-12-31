@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.137
+
+- A runner can declare `selected_turn`. The kit knew the group but left it out of its list, so `role_describe_groups_complete` failed for it.
+
 ## 0.19.136
 
 - `spend_declined_receipt` also takes a runner that puts the words into the chat before it asks for the money: the receipt has to stay the same then, and the run has to say `nothing_ran`.
