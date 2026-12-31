@@ -387,6 +387,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/llm-runner-v1/head-last-run-error.json"),
     ),
     (
+        "kept-parts.json",
+        include_str!("../test-vectors/llm-runner-v1/kept-parts.json"),
+    ),
+    (
         "head-backup.json",
         include_str!("../test-vectors/llm-runner-v1/head-backup.json"),
     ),

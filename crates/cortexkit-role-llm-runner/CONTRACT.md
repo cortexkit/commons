@@ -507,6 +507,7 @@ format stays between the catalog and the runner.
 | `head_sender` | `session.head` with the attested caller's effective delivery grant in `sender`; absence means no grant | §4.3 |
 | `head_fallback` | `session.head` with `fallback` whenever a refusal recovery round is in force; absence means no round | §4.3 |
 | `head_backup` | `session.head` with `backup` whenever this computer doesn't back the chat's new messages up; absence means nothing to say | §9.43 |
+| `kept_parts` | `session.kept_parts`, `session.kept_part_file`, `session.kept_part_read`, `session.kept_part_drop`, and `kept_parts` on `session.head` | §9.44 |
 | `delivery_order` | `session.send` with a list in `delivery`, plan-named senders and plan templates | §9.7 |
 | `template_datetime` | `session.send` with plan template `datetime` slots; no added op | §9.7 |
 | `app_readers` | Plan-named read admission; adds no operation of its own | §9.19 |
@@ -1501,6 +1502,8 @@ that a model meant as content; it does not tell decoration from content.
   - No event announces the end of a round. A step that ends it already
     changes the session, which head readers follow, and an idle end is
     covered by the read-time rule above.
+- [pinned] `kept_parts?: u64` (added in 0.10.125) is how many earlier parts of this chat the computer keeps aside, on a runner that
+  declares `kept_parts` (§9.44). It is absent for none.
 - [pinned] `backup?: {state, since_ms, causes?}` (`head_backup::HeadBackup`, added
   in 0.10.117) says that this computer doesn't back the chat's new messages up
   (§9.43).
@@ -10332,6 +10335,37 @@ says it.
   changed head tells them of this, too. `history_version`, ordinals and the chat's content stay as they are.
 - [pinned] It blocks nothing: a message is taken, a run goes on and a model gets no word of it.
 
+### 9.44 `kept_parts`: an earlier part of a chat that can't be joined with it
+
+A computer can hold an earlier part of a chat that no longer fits the chat, because messages in between are missing: for example after
+a restore from an old backup. Nobody may put it back into the chat. The person can save it as a file to read, or delete it.
+
+- [pinned] `kept_parts` is an opt-in describe group (added in 0.10.125). Declaring it means that the runner serves the four
+  operations below and `kept_parts` on `session.head`. Without the group a missing count means unknown.
+- [pinned] `session.kept_parts {}` answers `{parts: [{part, bytes, kept_since_ms, readable, code?}]}`, oldest first. `part` is an opaque name. `bytes`
+  is what the part takes on the disk, not the size of a file made from it. `readable: false` comes with a `code`, an open string:
+  `deletion_unknown` (another computer of the person that may have deleted the chat couldn't be asked) or `not_bound` (the backup doesn't know yet which chat it is).
+  Both can change by themselves.
+- [pinned] `session.kept_part_file {part}` makes one readable document of the part. It answers `{state: "preparing", retry_after_ms}`
+  while the work goes on and `{state: "ready", size, sha256, name}` when it is done. Asking again never starts a second work for the same part. A failed
+  work is answered with its refusal once, and the next request starts anew. `name` is a proposed file name without a folder.
+- [pinned] The document says at its end that messages are missing after it. It holds what the person can see in a chat: no reasoning, no tool output, and nothing that no app
+  would show. What was left out of it (for example sealed history) is said in it.
+- [pinned] `session.kept_part_read {part, sha256, offset, length}` answers `{data, size}` with base64 of at most 131,072 decoded bytes; a larger
+  `length` is `invalid_params {field: "length"}`, an `offset` past the end `invalid_params {field: "offset"}`, and at the end `data` is empty. `sha256` is the document's, from `kept_part_file`. When the
+  runner has another document for the part by now, it refuses `kept_part_changed` and never mixes bytes of two. The caller compares the digest of all
+  that it read before it gives the file to the person.
+- [pinned] `session.kept_part_drop {part}` deletes the part for good, with every document made from it. It answers `{dropped: true}`, or `{dropped: false}` when it was gone already.
+  It doesn't touch the chat, nor a part of another chat.
+- [pinned] **Who may ask.** The first three operations are admitted like a read of the session. A drop is admitted only from the session's owner (the rule of `run.cancel`, §6.2) and from an app of
+  the person: a route whose bind the service marks as an operator app, or one that a paired device of the person opened. Everybody else is refused `scope_owner_mismatch`. An owner sends it only when a person asked for
+  exactly this deletion, never as clean-up of its own.
+- [pinned] A chat that changed its harness leaves the part with the session that wrote it. The operations are answered for such a left session, and the new
+  session's head doesn't count it.
+- [pinned] **Refusals.** `kept_part_gone {part}`: it was dropped, or its chat was deleted, here or on another computer. Final. A document that is
+  being made or read when this happens ends the same way. `kept_part_unreadable {code}`: a document of a part with `readable: false`. `kept_part_not_ready {retry_after_ms}`: a read before the document is ready, retryable. `kept_part_changed {part}`: ask
+  `kept_part_file` again. `kept_part_no_space {needed_bytes, free_bytes}`: the disk can't hold the work. None of them leaves a part of a file behind.
+
 ## 10. `session.baseline` and the admission reply
 
 - [pinned] `session.baseline` is required of every runner and answered only
@@ -11824,6 +11858,11 @@ treats it as a terminal refusal of that one request.
 | `harness_move_package_gone` | a page read or import names a package that is unknown, released, aborted or past its 24 hours (§9.29.4) | — | no |
 | `harness_move_package_invalid` | import found a page or total digest mismatch, an unknown `format` or a malformed line; nothing staged (§9.29.7) | `reason`, `line?` | no |
 | `harness_move_source_unavailable` | import couldn't reach the source runner to read the package (§9.29.7) | — | **yes**, same request |
+| `kept_part_gone` | the kept part was deleted, or its chat was (§9.44) | `part` | no |
+| `kept_part_unreadable` | a document was asked for a part that can't be read now (§9.44) | `code` | no |
+| `kept_part_not_ready` | a read before the document is ready (§9.44) | `retry_after_ms` | **yes**, after `retry_after_ms` |
+| `kept_part_changed` | the document read isn't the one that the runner has now (§9.44) | `part` | no |
+| `kept_part_no_space` | the disk can't hold the document and its work (§9.44) | `needed_bytes`, `free_bytes` | no |
 | `harness_move_media_gone` | the bytes of a media item no longer exist at the source: `harness_move.media_page`, and `harness_move.import` at a destination that can't store the message without them (§9.29.5) | `sha256` | no |
 | `harness_move_conflict` | `harness_move.freeze` while an agent-data cut holds the session (§9.29.3) | — | **yes**, after the agent-data move ends |
 | `harness_move_started` | `harness_move.abort` after the coordinator started the new session (§9.29.8) | — | no |

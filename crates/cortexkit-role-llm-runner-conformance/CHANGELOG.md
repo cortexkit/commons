@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.135
+
+- Checks runners against contract 0.10.125. No case yet for `kept_parts`.
+
 ## 0.19.134
 
 - `answer_check_never_waits` counts its five seconds from the question about the extra step. Until now the start of the runner's program used them up on slow machines.

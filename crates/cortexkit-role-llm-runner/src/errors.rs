@@ -803,6 +803,16 @@ pub const HARNESS_MOVE_PACKAGE_INVALID: &str = "harness_move_package_invalid";
 /// Import couldn't reach the source runner to read the package. Retryable
 /// with the same request.
 pub const HARNESS_MOVE_SOURCE_UNAVAILABLE: &str = "harness_move_source_unavailable";
+/// The kept part was deleted, or its chat was (§9.44). Detail: `part`.
+pub const KEPT_PART_GONE: &str = "kept_part_gone";
+/// A document was asked for a part that can't be read now (§9.44). Detail: `code`.
+pub const KEPT_PART_UNREADABLE: &str = "kept_part_unreadable";
+/// A read before the document is ready (§9.44). Detail: `retry_after_ms`.
+pub const KEPT_PART_NOT_READY: &str = "kept_part_not_ready";
+/// The document read isn't the one that the runner has now (§9.44). Detail: `part`.
+pub const KEPT_PART_CHANGED: &str = "kept_part_changed";
+/// The disk can't hold the document and its work (§9.44). Detail: `needed_bytes`, `free_bytes`.
+pub const KEPT_PART_NO_SPACE: &str = "kept_part_no_space";
 /// The bytes of a media item no longer exist at the source (§9.29.5).
 pub const HARNESS_MOVE_MEDIA_GONE: &str = "harness_move_media_gone";
 /// `harness_move.freeze` while an agent-data cut holds the session.
@@ -1024,6 +1034,11 @@ pub const CODES: &[&str] = &[
     HARNESS_MOVE_PACKAGE_INVALID,
     HARNESS_MOVE_SOURCE_UNAVAILABLE,
     HARNESS_MOVE_MEDIA_GONE,
+    KEPT_PART_GONE,
+    KEPT_PART_UNREADABLE,
+    KEPT_PART_NOT_READY,
+    KEPT_PART_CHANGED,
+    KEPT_PART_NO_SPACE,
     HARNESS_MOVE_CONFLICT,
     HARNESS_MOVE_STARTED,
     SEALED_HISTORY_REQUIRED,
@@ -1060,6 +1075,7 @@ pub fn is_retryable(code: &str) -> bool {
             | HARNESS_MOVE_NOT_FROZEN
             | HARNESS_MOVE_SOURCE_UNAVAILABLE
             | HARNESS_MOVE_CONFLICT
+            | KEPT_PART_NOT_READY
             | CATALOG_WITHDRAWN
             | SPEND_CHECK_UNAVAILABLE
             | SPENDING_UNSETTLED
@@ -2271,6 +2287,11 @@ mod harness_move_tests {
                 true,
             ),
             (HARNESS_MOVE_MEDIA_GONE, "harness_move_media_gone", false),
+            (KEPT_PART_GONE, "kept_part_gone", false),
+            (KEPT_PART_UNREADABLE, "kept_part_unreadable", false),
+            (KEPT_PART_NOT_READY, "kept_part_not_ready", true),
+            (KEPT_PART_CHANGED, "kept_part_changed", false),
+            (KEPT_PART_NO_SPACE, "kept_part_no_space", false),
             (HARNESS_MOVE_CONFLICT, "harness_move_conflict", true),
             (HARNESS_MOVE_STARTED, "harness_move_started", false),
         ] {

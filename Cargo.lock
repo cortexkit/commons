@@ -1106,7 +1106,7 @@ dependencies = [
 name = "cortexkit-role-agent-data"
 version = "0.5.6"
 dependencies = [
- "cortexkit-role-llm-runner 0.10.124",
+ "cortexkit-role-llm-runner 0.10.125",
  "serde",
  "serde_json",
  "serde_json_canonicalizer",
@@ -1189,7 +1189,7 @@ dependencies = [
 name = "cortexkit-role-compaction"
 version = "0.5.11"
 dependencies = [
- "cortexkit-role-llm-runner 0.10.124",
+ "cortexkit-role-llm-runner 0.10.125",
  "serde",
  "serde_jcs",
  "serde_json",
@@ -1255,7 +1255,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-llm-runner"
-version = "0.10.124"
+version = "0.10.125"
 dependencies = [
  "base64 0.22.1",
  "bytes",
@@ -1273,13 +1273,13 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-llm-runner-conformance"
-version = "0.19.134"
+version = "0.19.135"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
  "cortexkit-rich-ui-syntax 0.4.2",
  "cortexkit-role-harness",
- "cortexkit-role-llm-runner 0.10.124",
+ "cortexkit-role-llm-runner 0.10.125",
  "cortexkit-role-step-transform-provider",
  "cortexkit-role-tool-provider",
  "futures-util",
@@ -1336,7 +1336,7 @@ name = "cortexkit-role-routing"
 version = "0.10.42"
 dependencies = [
  "cortexkit-role-budget 0.1.36",
- "cortexkit-role-llm-runner 0.10.124",
+ "cortexkit-role-llm-runner 0.10.125",
  "cortexkit-role-media 0.2.3",
  "cortexkit-role-tool-provider",
  "serde",
@@ -1350,7 +1350,7 @@ name = "cortexkit-role-routing-conformance"
 version = "0.12.50"
 dependencies = [
  "async-trait",
- "cortexkit-role-llm-runner 0.10.124",
+ "cortexkit-role-llm-runner 0.10.125",
  "cortexkit-role-routing",
  "serde",
  "serde_json",
@@ -1362,7 +1362,7 @@ dependencies = [
 name = "cortexkit-role-step-transform-provider"
 version = "0.6.4"
 dependencies = [
- "cortexkit-role-llm-runner 0.10.124",
+ "cortexkit-role-llm-runner 0.10.125",
  "serde",
  "serde_json",
 ]
@@ -1550,7 +1550,7 @@ name = "cortexkit-usage-steps"
 version = "0.2.13"
 dependencies = [
  "chrono",
- "cortexkit-role-llm-runner 0.10.124",
+ "cortexkit-role-llm-runner 0.10.125",
  "serde",
  "serde_json",
  "sha2 0.10.9",
