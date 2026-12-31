@@ -9715,9 +9715,9 @@ that is long over. Such a sender says so with the send.
   waited, it ends `not_delivered` with the reason `spend_limit_reached`
   (`send::REASON_SPEND_LIMIT_REACHED`), and its run ends `error` without a model
   step, with that code and detail. The sender may send the words again later as
-  a new send. Once the words were handed to a host, the send keeps its ordinary
-  receipt and only the run ends that way: they stand in the host's history, and
-  the next turn carries them.
+  a new send. Once the words stand in the chat's history, a host's or the
+  runner's own, the send keeps its ordinary receipt and only the run ends that
+  way, with `nothing_ran: true`: the next turn carries them.
 - [pinned] **A limit in the middle.** The run ends `error` with
   `spend_limit_reached` and the same detail. What it finished stays: the stored
   messages and the results of its tools. No tool starts after the refusal, and

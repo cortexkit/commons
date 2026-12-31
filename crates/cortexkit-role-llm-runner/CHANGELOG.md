@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.126
+
+- **For runners:** after a person's no to the cost of the first step, a send whose words are already in the runner's own history keeps its ordinary receipt, as with a host's history (§9.33). The run then says `nothing_ran: true`.
+
 ## 0.10.125
 
 - **For runners and apps:** new opt-in group `kept_parts` (§9.44): an earlier part of a chat that can't be joined with it can be listed, saved as a document and deleted. New operations `session.kept_parts`, `session.kept_part_file`, `session.kept_part_read` and `session.kept_part_drop`, `HeadMeta::kept_parts`, and the module `kept_parts`.

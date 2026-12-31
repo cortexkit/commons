@@ -9,8 +9,12 @@ fn fault(world: &World, session: &str) -> bool {
         .is_some_and(|case| session.starts_with(&format!("cf-{case}-")))
 }
 
-pub(super) fn hold_before_chat(session: &str) -> bool {
+fn receipt_case(session: &str) -> bool {
     session.starts_with("cf-spend_declined_receipt-")
+}
+
+pub(super) fn hold_before_chat(world: &World, session: &str) -> bool {
+    receipt_case(session) && !world.defects.declined_words_in_chat
 }
 
 pub(super) fn blocks_queue(sess: &Sess, session: &str) -> bool {
@@ -105,6 +109,8 @@ pub(super) fn recheck(module: &Module) {
             record["send_id"] = json!(send_id);
             record["not_delivered_reason"] =
                 json!(cortexkit_role_llm_runner::send::REASON_SPEND_LIMIT_REACHED);
+        } else if step == 0 && !(broken && receipt_case(&session)) {
+            record["error"]["nothing_ran"] = json!(true);
         }
         if module.commit(&session, record).is_ok()
             && !(broken && session.starts_with("cf-spend_declined_next_send-"))
@@ -120,7 +126,7 @@ pub(super) fn receipt_detail(
     send: &SendRec,
     reply: &mut SendReply,
 ) {
-    if !hold_before_chat(session)
+    if !receipt_case(session)
         || fault(&module.world, session) && module.replayed.load(Ordering::SeqCst)
     {
         return;
