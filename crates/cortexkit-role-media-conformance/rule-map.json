@@ -23,6 +23,7 @@
     {"id":"media.objects.read","cases":["chunked_result_checksum"],"bug_shaped":true},
     {"id":"media.objects.retention","cases":["objects_retained_for_one_hour"],"bug_shaped":false},
     {"id":"media.jobs.submit","cases":["submit_refuses_outside_declared_facts","remote_submit_requires_decision","submit_agent_id_usage_attribution"],"bug_shaped":false},
+    {"id":"media.jobs.prepare","cases":["prepare_starts_nothing"],"bug_shaped":false},
     {"id":"media.jobs.idempotent","cases":["submit_idempotent_on_client_job_id","submit_refuses_client_job_id_reuse","refused_submit_not_remembered","submit_agent_id_usage_attribution"],"bug_shaped":false},
     {"id":"media.jobs.attempts","cases":["deadline_counts_queue_time","refusal_class_decides_retry","usage_record_per_attempt"],"bug_shaped":false},
     {"id":"media.jobs.status","cases":["cancel_after_done_reports_done","cancel_never_changes_terminal_status","foreign_job_is_unknown"],"bug_shaped":false},

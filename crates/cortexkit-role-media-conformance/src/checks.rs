@@ -44,6 +44,7 @@ pub const CASES: &[&str] = &[
     "submit_refuses_client_job_id_reuse",
     "refused_submit_not_remembered",
     "submit_refuses_outside_declared_facts",
+    "prepare_starts_nothing",
     "submit_image_with_size",
     "submit_image_with_aspect_ratio",
     "submit_image_refuses_neither_size_nor_aspect_ratio",
@@ -1048,6 +1049,46 @@ async fn run<S: MediaSubject>(s: &S, r: &RecordingRoutingPeer, name: &str) -> Re
             require(
                 calls(r, "route.account_for").is_empty(),
                 "unsupported work was admitted",
+            )
+        }
+        "prepare_starts_nothing" => {
+            let model = &request("prepare", "transcribe")["model"];
+            for params in [
+                json!({"kind":"transcribe"}),
+                json!({"kind":"transcribe", "model":model}),
+                json!({"kind":"transcribe", "model":model}),
+                json!({"kind":"transcribe", "model":"kit-unknown-model"}),
+                json!({"kind":"kit_unknown_kind"}),
+            ] {
+                let asked = Request::new("media.prepare", params.clone());
+                match s.call_as("alice", asked).await {
+                    Ok(reply) => require(
+                        decode_reply(reply)? == json!({}),
+                        &format!("prepare {params} answered something else than {{}}"),
+                    )?,
+                    // The operation is younger than many providers, and callers expect them to
+                    // refuse it. These codes are for a request, so the provider does know it.
+                    Err(refused) => {
+                        let refused = refused.refusal.ok_or(refused.message)?;
+                        let known = ["unsupported", "model_not_installed", "invalid_params"];
+                        require(
+                            !known.iter().any(|code| refused["code"] == *code),
+                            &format!("prepare {params} was refused: {refused}"),
+                        )?;
+                        return Ok(());
+                    }
+                }
+            }
+            let params = json!({"kind":"transcribe", "future_member":true});
+            refusal(s, "alice", "media.prepare", params, "invalid_params", None).await?;
+            require(
+                s.engine_inputs("transcribe").await.map_err(err)?.is_empty(),
+                "prepare gave the engine work",
+            )?;
+            require(records(s).await?.is_empty(), "prepare wrote usage")?;
+            require(
+                calls(r, "route.account_for").is_empty(),
+                "prepare asked for an admission",
             )
         }
         "remote_submit_requires_decision" | "client_job_id_bounds" => {

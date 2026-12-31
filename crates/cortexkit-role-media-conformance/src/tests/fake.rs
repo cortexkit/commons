@@ -890,6 +890,21 @@ impl State {
                 Ok(v)
             }
             "media.submit" => self.submit(p, params),
+            "media.prepare" => {
+                if self.fault("no_prepare") {
+                    return Err(refuse("unknown_method", None));
+                }
+                if params
+                    .as_object()
+                    .is_none_or(|p| p.keys().any(|key| key != "kind" && key != "model"))
+                {
+                    return Err(refuse("invalid_params", Some("future_member")));
+                }
+                if self.fault("prepare_starts_nothing") && params["kind"] == "kit_unknown_kind" {
+                    return Err(refuse("unsupported", Some("kind")));
+                }
+                Ok(json!({}))
+            }
             "media.status" | "media.result" | "media.cancel" => {
                 if params
                     .as_object()
