@@ -55,8 +55,15 @@ async fn spend_declined_cases_require_the_harness_opt_in() {
     let report = exercise(false, true, Some(FIRST)).await;
     for name in DECLINE_CASES {
         assert!(
-            matches!(report.outcome(name), Some(CaseOutcome::Skipped { missing })
-            if missing.contains(&Capability::SpendDeclined)),
+            match report.outcome(name) {
+                Some(CaseOutcome::Skipped { missing }) =>
+                    missing.contains(&Capability::SpendDeclined),
+                // Like every case about another key, so that a runner without
+                // `other_key_at_limit` doesn't read that it skipped something.
+                Some(CaseOutcome::Inapplicable { reason }) =>
+                    name == KEY && reason.contains("spend_declined"),
+                _ => false,
+            },
             "{}",
             report.render()
         );
