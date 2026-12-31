@@ -1007,7 +1007,7 @@
           "sent": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
         }
       },
-      "writes": "adoption",
+      "writes": "nothing",
       "messages_written": 0,
       "runs_started": 0,
       "runs_interrupted": 0
