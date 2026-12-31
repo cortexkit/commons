@@ -6,25 +6,25 @@
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 
 #[cfg(target_arch = "x86_64")]
-pub(super) const NATIVE_ARCH: u32 = 0xC000_003E;
+pub(crate) const NATIVE_ARCH: u32 = 0xC000_003E;
 #[cfg(target_arch = "aarch64")]
-pub(super) const NATIVE_ARCH: u32 = 0xC000_00B7;
+pub(crate) const NATIVE_ARCH: u32 = 0xC000_00B7;
 /// Calls have other numbers on every processor, and a filter with the wrong ones would let
 /// through what it has to refuse. So there is none, and [`install`] says so.
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-pub(super) const NATIVE_ARCH: u32 = 0;
+pub(crate) const NATIVE_ARCH: u32 = 0;
 
 /// Offsets in the kernel's `struct seccomp_data`.
-pub(super) const NR: u32 = 0;
-pub(super) const ARCH: u32 = 4;
+pub(crate) const NR: u32 = 0;
+pub(crate) const ARCH: u32 = 4;
 
 /// The low half of a system call argument; both supported platforms are
 /// little-endian, and open flags fit into it.
-pub(super) const fn argument(index: u32) -> u32 {
+pub(crate) const fn argument(index: u32) -> u32 {
     16 + 8 * index
 }
 
-pub(super) fn statement(code: u32, k: u32) -> libc::sock_filter {
+pub(crate) fn statement(code: u32, k: u32) -> libc::sock_filter {
     libc::sock_filter {
         code: code as u16,
         jt: 0,
@@ -33,7 +33,7 @@ pub(super) fn statement(code: u32, k: u32) -> libc::sock_filter {
     }
 }
 
-pub(super) fn jump(test: u32, k: u32, jt: u8, jf: u8) -> libc::sock_filter {
+pub(crate) fn jump(test: u32, k: u32, jt: u8, jf: u8) -> libc::sock_filter {
     libc::sock_filter {
         code: (libc::BPF_JMP | test | libc::BPF_K) as u16,
         jt,
@@ -43,7 +43,7 @@ pub(super) fn jump(test: u32, k: u32, jt: u8, jf: u8) -> libc::sock_filter {
 }
 
 /// Install a filter for this thread and every program it starts.
-pub(super) fn install(filter: Vec<libc::sock_filter>) -> Result<(), String> {
+pub(crate) fn install(filter: Vec<libc::sock_filter>) -> Result<(), String> {
     install_with(filter, |program| {
         // `prctl` reads whole registers, so its arguments must have that width.
         let mode = libc::SECCOMP_MODE_FILTER as libc::c_ulong;
@@ -81,20 +81,27 @@ fn install_with(
         len: filter.len() as libc::c_ushort,
         filter: filter.as_mut_ptr(),
     };
-    let (one, zero): (libc::c_ulong, libc::c_ulong) = (1, 0);
-    // SAFETY: this only changes this thread, and only takes rights away.
-    let restricted = unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, one, zero, zero, zero) };
-    if restricted == 0 {
-        let answer = install(&program);
-        if answer >= 0 {
-            return Ok(answer);
-        }
+    set_no_new_privs().map_err(|error| error.to_string())?;
+    let answer = install(&program);
+    if answer >= 0 {
+        return Ok(answer);
     }
     Err(std::io::Error::last_os_error().to_string())
 }
 
+pub(crate) fn set_no_new_privs() -> std::io::Result<()> {
+    let (one, zero): (libc::c_ulong, libc::c_ulong) = (1, 0);
+    // SAFETY: this only changes this thread, and only takes rights away.
+    let result = unsafe { libc::prctl(libc::PR_SET_NO_NEW_PRIVS, one, zero, zero, zero) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// What the filter answers to this call, computed here. Making the call
@@ -106,6 +113,15 @@ pub(super) mod tests {
         call: u32,
         arguments: [u32; 6],
     ) -> u32 {
+        answer_wide(filter, arch, call, arguments.map(u64::from))
+    }
+
+    pub(crate) fn answer_wide(
+        filter: &[libc::sock_filter],
+        arch: u32,
+        call: u32,
+        arguments: [u64; 6],
+    ) -> u32 {
         const RETURN: u32 = libc::BPF_RET | libc::BPF_K;
         const LOAD: u32 = libc::BPF_LD | libc::BPF_W | libc::BPF_ABS;
         const AND: u32 = libc::BPF_ALU | libc::BPF_AND | libc::BPF_K;
@@ -114,7 +130,7 @@ pub(super) mod tests {
         let read = |offset: u32| match offset {
             NR => call,
             ARCH => arch,
-            _ => arguments[(offset as usize - 16) / 8],
+            _ => (arguments[(offset as usize - 16) / 8] >> ((offset & 4) * 8)) as u32,
         };
         let (mut at, mut value) = (0, 0);
         loop {

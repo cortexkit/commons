@@ -30,7 +30,7 @@ unsafe extern "C" {
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn apply_native(source: String) -> Result<(), String> {
+pub(crate) fn apply_native(source: String) -> Result<(), String> {
     let source = CString::new(source)
         .map_err(|_| "generated Seatbelt profile contains a NUL byte".to_string())?;
     let mut error_buffer = ptr::null_mut();

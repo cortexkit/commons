@@ -30,9 +30,9 @@ mod local_sockets;
 #[cfg(test)]
 mod parity;
 #[cfg(any(target_os = "macos", test, feature = "test-support"))]
-mod seatbelt;
+pub(super) mod seatbelt;
 #[cfg(target_os = "linux")]
-mod system_calls;
+pub(super) mod system_calls;
 #[cfg(all(target_os = "linux", any(test, feature = "test-support")))]
 pub mod test_support;
 #[cfg(target_os = "linux")]

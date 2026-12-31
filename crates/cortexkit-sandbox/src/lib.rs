@@ -24,6 +24,11 @@ pub use probe::probe;
 mod native;
 pub use native::{probe_native, NativeBackend, NativeSupport, SignalScope};
 
+mod self_confine;
+pub use self_confine::{
+    confine_self_to_open_files, open_files, OpenFile, OpenFileKind, SelfConfineError, SelfConfined,
+};
+
 /// Render and inspect launch plans without applying confinement.
 #[cfg(all(
     feature = "test-support",
