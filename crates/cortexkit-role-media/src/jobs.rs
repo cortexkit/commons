@@ -18,7 +18,10 @@ wire_struct!(
     #[serde(deny_unknown_fields)]
     PrepareRequest { kind: Kind } optional { model: String => with_model }
 );
-wire_struct!(PrepareAnswer {});
+wire_struct!(
+    #[derive(Default)]
+    PrepareAnswer {}
+);
 wire_struct!(
     #[serde(deny_unknown_fields)]
     StatusRequest { job_id: String }
