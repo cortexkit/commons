@@ -57,6 +57,10 @@ async fn account_first_step_cases_pass_and_reject_defects_by_name() {
     for (fault, case) in [
         ("account_first_step_price", "account_first_step_price"),
         ("account_first_step_price_echo", "account_first_step_price"),
+        (
+            "account_first_step_price_not_strict",
+            "account_first_step_price",
+        ),
         ("account_first_step_repeat", "account_first_step_repeat"),
         (
             "account_first_step_repeat_accepts_changed_input",

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.41
+
+- §9.1.6: `budget_hold.first_step_nanos` stands only when the question was asked with `strict_placement`, and not when the input or the output rate was a guess. Otherwise a repeated question could report a new price on an older, smaller hold. Contract text only.
+
 ## 0.10.40
 
 - One card for a message at a full spending limit, with the real price (`account_first_step`, §9.1.6). `route.account_for` reads the size of the run's first request, the router prices its placement as that step, and `budget_hold.first_step_nanos` tells the runner that it needn't ask about this step again.

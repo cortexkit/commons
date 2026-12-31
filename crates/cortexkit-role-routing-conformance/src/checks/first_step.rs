@@ -69,7 +69,11 @@ impl<S: RoutingSubject> Suite<'_, S> {
         let selection = with(base(), "pin", json!(model_key));
         let selected = select(&consumer, &selection, "paid route").await?;
         let runner = &selected.runner.module;
-        let route = self.route_as(runner).await?;
+        let Some(route) = self.first_step_route(runner).await? else {
+            return Ok(Ending::NotApplicable(
+                "adapter cannot set consumer_capabilities".into(),
+            ));
+        };
         let mut request = json!({
             "provider":fixture::PRICED_PROVIDER, "model":"model-a", "conversation_key":name,
             "admission_id":name, "decision_id":selected.decision_id,
@@ -119,6 +123,11 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 if price < input_nanos || asked.get("max_cost_nanos").is_some() {
                     return Err(format!("expected at least {input_nanos} nanodollars without a maximum, got {asked}"));
                 }
+                if asked["strict_placement"] != true {
+                    return Err(format!(
+                        "a hold with a first-step amount needs a question with strict_placement, got {asked}"
+                    ));
+                }
                 if first_step_nanos(&grant)? != price {
                     return Err(format!(
                         "the hold did not echo the owner's estimate of {price}: {grant}"
@@ -155,7 +164,10 @@ impl<S: RoutingSubject> Suite<'_, S> {
                 let selected =
                     select(&consumer, &selection, "paid route with the newer owner").await?;
                 request["decision_id"] = json!(selected.decision_id);
-                let route = self.route_as(&selected.runner.module).await?;
+                let route = self
+                    .first_step_route(&selected.runner.module)
+                    .await?
+                    .ok_or("the adapter stopped setting consumer_capabilities")?;
                 admitted(&route, &request).await?;
                 let updated = self.first_step_questions().await?;
                 let new_questions = updated.get(questions.len()..).unwrap_or_default();
@@ -194,6 +206,16 @@ impl<S: RoutingSubject> Suite<'_, S> {
             _ => return Err(format!("unknown first-step check {name}")),
         }
         Ok(Ending::Passed)
+    }
+
+    /// The first-step amount stands only on a route that can take a final answer when it repeats its question.
+    async fn first_step_route(&self, runner: &str) -> Result<Option<S::Route>, String> {
+        self.subject
+            .route_with_consumer_capabilities(
+                &RouteStamp::unscoped(runner),
+                &[cortexkit_role_routing::ACCOUNT_FINAL_ON_RESUME_CONSUMER],
+            )
+            .await
     }
 
     async fn first_step_questions(&self) -> Result<Vec<Value>, String> {

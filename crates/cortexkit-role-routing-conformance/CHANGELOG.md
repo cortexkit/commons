@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.49
+
+- For `cortexkit-role-routing` 0.10.41: the first-step cases use a route that names `account-final-on-resume/v1`, and `account_first_step_price` wants `strict_placement` on the question.
+
 ## 0.12.48
 
 - Check the price of a run's first step against the budget question, including what happens on repeat, when the owner can approve the run, and when the question instead covers the whole run or has no price.
