@@ -14,6 +14,12 @@ wire_struct!(#[serde(deny_unknown_fields)] SubmitRequest { client_job_id: String
 });
 wire_struct!(SubmitAnswer { job_id: String });
 wire_struct!(
+    /// Work of this kind will probably come soon (`media.jobs.prepare`).
+    #[serde(deny_unknown_fields)]
+    PrepareRequest { kind: Kind } optional { model: String => with_model }
+);
+wire_struct!(PrepareAnswer {});
+wire_struct!(
     #[serde(deny_unknown_fields)]
     StatusRequest { job_id: String }
 );

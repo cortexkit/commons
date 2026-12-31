@@ -370,6 +370,7 @@ case_tests! {
     media_kit_core_submit_refuses_client_job_id_reuse,
     media_kit_core_refused_submit_not_remembered,
     media_kit_core_submit_refuses_outside_declared_facts,
+    media_kit_core_prepare_starts_nothing,
     media_kit_core_input_too_large,
     media_kit_core_remote_submit_requires_decision,
     media_kit_core_client_job_id_bounds,
@@ -414,7 +415,17 @@ case_tests! {
     media_kit_core_renewal_lapse_ends_work,
 }
 
+#[tokio::test]
+async fn media_kit_core_prepare_unknown_to_an_older_provider() {
+    let older = Fake::new(Some("no_prepare"), true, true);
+    assert_eq!(
+        run_case(&older, "prepare_starts_nothing").await,
+        Outcome::Passed
+    );
+}
+
 const LOCAL_JOB_CASES: &[&str] = &[
+    "prepare_starts_nothing",
     "submit_idempotent_on_client_job_id",
     "submit_refuses_client_job_id_reuse",
     "submit_refuses_outside_declared_facts",

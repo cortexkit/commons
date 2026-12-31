@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.13
+
+- New case `prepare_starts_nothing`: a provider that knows `media.prepare` answers `{}`, also for a kind or model that it doesn't have, starts, records and admits nothing, and refuses a member it doesn't know. A provider without the operation passes.
+- Media contract 0.3.13.
+
 ## 0.3.12
 
 - `MediaSubject::stream_principal` lets an adapter name the principals behind the kit's two stream callers, for a provider that admits only some callers to streams. Adapters without it keep `alice` and `bob`.

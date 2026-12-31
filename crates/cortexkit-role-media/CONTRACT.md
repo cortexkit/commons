@@ -253,6 +253,29 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   input.quality,
   input.references[i] or input.bias; limits, objects, missing decisions and
   first routing admission use their own refusals.
+- [pinned] `media.jobs.prepare`: (added in 0.3.13) `media.prepare` `{kind, model?}` returns
+  `{}` at once. It says that work of this kind will probably come soon, for example because a
+  person has begun to record, so that a local engine can load its model in the meantime. Kind
+  is that of an engine in describe, so `stream_transcribe` is one, too.
+  - It is only a hint. Any number of calls has the effect of one, a provider may ignore each
+    of them, and the answer doesn't say whether anything is being loaded. For a remote engine
+    it does nothing.
+  - It creates nothing: no job, id, usage record, routing admission or spending check. It
+    sends nothing to a vendor and downloads no model.
+  - With `model` it means exactly that engine. Without it, the provider takes the engine on
+    this computer that such work would go to first, for example the first of its kind in
+    `preferred`. If that work would go to a remote engine, it does nothing.
+  - A kind or model that the provider doesn't have, hasn't installed or can't run now also
+    answers `{}`. Only malformed requests and callers that aren't admitted are refused.
+  - An engine that was loaded because of it stays loaded for at least 15 minutes after the
+    last call, unless the memory is needed or a person unloads or pauses it.
+  - The caller doesn't wait for the answer and shows no refusal, also not the one for an
+    unknown operation from a provider that is older than this rule. There is no group for it
+    in describe, because asking an older provider changes nothing.
+  - It is a query, as `realtime.token` is: no answer of it is stored and repeated after a lost
+    connection.
+  - A provider that hands a caller's jobs on to another provider hands this on as well, and
+    then always names the model.
 - [pinned] `media.jobs.idempotent`: Compare decoded JSON requests. Same
   principal/client_job_id and equal request returns the same job, starting
   nothing. Differing kind, input, model, decision_id, deadline_ms or agent_id gives

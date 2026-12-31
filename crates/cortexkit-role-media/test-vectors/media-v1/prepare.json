@@ -1,0 +1,39 @@
+{
+  "operation": "media.prepare",
+  "requests": [
+    {
+      "kind": "transcribe"
+    },
+    {
+      "kind": "transcribe",
+      "model": "synthetic-speech"
+    },
+    {
+      "kind": "stream_transcribe",
+      "model": "synthetic-speech"
+    },
+    {
+      "kind": "future_kind"
+    },
+    {
+      "kind": "transcribe",
+      "model": "synthetic-unknown"
+    }
+  ],
+  "answer": {},
+  "malformed": [
+    {
+      "request": {
+        "model": "synthetic-speech"
+      },
+      "field": "kind"
+    },
+    {
+      "request": {
+        "kind": "transcribe",
+        "deadline_ms": 1000
+      },
+      "field": "deadline_ms"
+    }
+  ]
+}

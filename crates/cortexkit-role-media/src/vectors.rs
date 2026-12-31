@@ -54,6 +54,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../test-vectors/media-v1/packs.json"),
     ),
     (
+        "prepare.json",
+        include_str!("../test-vectors/media-v1/prepare.json"),
+    ),
+    (
         "realtime-spend-limit.json",
         include_str!("../test-vectors/media-v1/realtime-spend-limit.json"),
     ),

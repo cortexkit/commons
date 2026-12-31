@@ -771,6 +771,26 @@ fn media_contract_message_budget_vectors() {
 }
 
 #[test]
+fn media_contract_prepare_vectors() {
+    let v = vector("prepare.json");
+    assert_eq!(v["operation"], "media.prepare");
+    let _: PrepareAnswer = round_trip(&v["answer"]);
+    let requests: Vec<PrepareRequest> = v["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(round_trip)
+        .collect();
+    assert_eq!(requests[0].model, None);
+    assert_eq!(requests[1].model.as_deref(), Some("synthetic-speech"));
+    for case in v["malformed"].as_array().unwrap() {
+        let error = serde_json::from_value::<PrepareRequest>(case["request"].clone()).unwrap_err();
+        let field = case["field"].as_str().unwrap();
+        assert!(error.to_string().contains(field), "{error}");
+    }
+}
+
+#[test]
 fn media_contract_attribution_vectors() {
     let v = vector("attribution.json");
     assert_eq!(v["submit_operation"], "media.submit");

@@ -18,6 +18,9 @@ first. An empty list and an absent one are both valid, but say different things
 `preferred_empty_means_absent` holds the same value as `preferred_empty_list`; its name
 is wrong and stays only because it was published. The rejected `preferred` lists name the entry in `field`.
 
+`prepare.json` has requests of `media.prepare`, all of which answer `{}`, also for a kind or
+model that the provider doesn't have, and malformed ones with the field they name.
+
 `call-usage.json` is one attached voice-front call with routed realtime token
 usage and billed companion transcription seconds. Both records carry the same
 admission decision; the companion is not the model named by that decision.
