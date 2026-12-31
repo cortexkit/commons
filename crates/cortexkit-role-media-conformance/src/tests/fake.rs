@@ -868,7 +868,7 @@ impl State {
             | "realtime.call_report"
             | "realtime.call_ended" => self.extra_call(p, method, params),
             "role.describe" => {
-                let mut v = json!({"groups":["jobs","usage_feed","stream_transcribe","realtime","bias_packs","word_times"],"jobs_survive_restart":self.survives,"token_max_ttl_ms":500,"call_silence_timeout_s":3,"engines":self.engines});
+                let mut v = json!({"groups":["jobs","usage_feed","stream_transcribe","realtime","bias_packs","word_times","realtime_languages"],"jobs_survive_restart":self.survives,"token_max_ttl_ms":500,"call_silence_timeout_s":3,"engines":self.engines});
                 if !self.preferred.is_empty() || !self.fault("describe_drops_empty_preferred") {
                     v["preferred"] = json!(self.preferred);
                 }

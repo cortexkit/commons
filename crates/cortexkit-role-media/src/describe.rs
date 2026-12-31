@@ -5,6 +5,7 @@ use crate::{bias::BiasLimit, CheckError, CheckResult, MESSAGE_MAX};
 open_enum!(Group {
     Jobs => "jobs", UsageFeed => "usage_feed", StreamTranscribe => "stream_transcribe",
     Realtime => "realtime", BiasPacks => "bias_packs", VoiceFront => "voice-front/v1", WordTimes => "word_times",
+    RealtimeLanguages => "realtime_languages",
 });
 open_enum!(Kind {
     Transcribe => "transcribe", Synthesize => "synthesize", Image => "image", Video => "video",

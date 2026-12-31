@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.14
+
+- **For voice calls:** `realtime.token` takes `languages`, the person's languages in their own order, so the voice begins in the right one instead of guessing from the first word (`media.realtime.languages`). A provider that takes them lists the group `realtime_languages`.
+
 ## 0.3.13
 
 - **For apps and media providers:** `media.prepare {kind, model?}` says that a job will probably come soon, for example when a person begins to record, so a local engine can load its model in time (`media.jobs.prepare`). A provider may ignore it, and older ones refuse an unknown operation, which callers don't show. New: `PrepareRequest`, `PrepareAnswer`, and `prepare.json` among the samples.

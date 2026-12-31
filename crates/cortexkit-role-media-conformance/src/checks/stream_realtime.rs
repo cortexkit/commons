@@ -34,6 +34,7 @@ pub const CASES: &[&str] = &[
     "realtime_front_unavailable",
     "realtime_front_check_order",
     "realtime_token_refuses_unknown_purpose",
+    "realtime_token_takes_languages",
     "call_started_replay_after_expiry",
     "call_started_refuses_swapped_vendor_call",
     "call_started_refuses_other_principal",

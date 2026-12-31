@@ -33,8 +33,8 @@ struct RefusedSend {
     id: String,
     params: Value,
     detail: Value,
-    /// The receipt from before the decline, if the runner had already put the
-    /// words into the chat. It stays as it is then.
+    /// The answer of `session.send_status` from before the decline, if the
+    /// words already stood in the chat then.
     kept: Option<SendReply>,
     peer: CardWithdrawalBudgetPeer,
 }
@@ -103,14 +103,14 @@ async fn exercise<S: LlmRunnerSubject<Route: RunnerRoute>>(
     let run = require_send_run(case.subject, &session.route, case.declared, &id, &initial).await?;
     check_pause(case.subject, &session.route, &run, &limit).await?;
     expect_models(case.subject, &session.name, usize::from(mid_run)).await?;
-    let kept = if name == RECEIPT {
-        Some(send_status(&session.route, &id).await?).filter(|reply| reply.delivered.is_some())
+    let kept = if name == RECEIPT && in_chat(&session.route, &prompt).await? == 1 {
+        Some(send_status(&session.route, &id).await?)
     } else {
         None
     };
-    let in_chat = usize::from(kept.is_some());
+    let times = usize::from(kept.is_some());
     if name == RECEIPT {
-        check_in_chat(&session.route, &prompt, in_chat).await?;
+        check_in_chat(&session.route, &prompt, times).await?;
     }
 
     let next = if name == NEXT_SEND {
@@ -149,7 +149,7 @@ async fn exercise<S: LlmRunnerSubject<Route: RunnerRoute>>(
         }
     }
     if name == RECEIPT {
-        check_in_chat(&session.route, &prompt, in_chat).await?;
+        check_in_chat(&session.route, &prompt, times).await?;
     }
     if let Some((id, queued)) = &next {
         let next_run = wait_send_run_after(
@@ -321,9 +321,13 @@ async fn expect_models<S: LlmRunnerSubject>(subject: &S, session: &str, count: u
     Ok(())
 }
 
-async fn check_in_chat<R: RunnerRoute>(route: &R, prompt: &str, times: usize) -> Check<()> {
+async fn in_chat<R: RunnerRoute>(route: &R, prompt: &str) -> Check<usize> {
     let (_, messages) = read_all(route).await?;
-    let found = holding(&messages, prompt);
+    Ok(holding(&messages, prompt))
+}
+
+async fn check_in_chat<R: RunnerRoute>(route: &R, prompt: &str, times: usize) -> Check<()> {
+    let found = in_chat(route, prompt).await?;
     if found != times {
         return Err(format!(
             "expected the prompt {times} times in the transcript, found it {found} times"
@@ -340,7 +344,12 @@ async fn check_receipt<R: RunnerRoute>(route: &R, refused: &RefusedSend, when: &
         ("repeat session.send", &replay),
     ] {
         if let Some(kept) = &refused.kept {
-            if reply != kept {
+            // The run moved on, so only what says where the words are stays the same.
+            if reply.send_state() == SendState::NotDelivered
+                || reply.reason.as_deref() == Some(REASON_SPEND_LIMIT_REACHED)
+                || reply.detail.is_some()
+                || (kept.delivered.is_some() && reply.delivered != kept.delivered)
+            {
                 return Err(format!(
                     "{op} {when} changed the receipt of words that stand in the chat: {reply:?}, before {kept:?}"
                 ));

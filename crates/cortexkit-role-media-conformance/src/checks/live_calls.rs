@@ -32,6 +32,7 @@ pub(super) const CASES: &[&str] = &[
     "realtime_token_requires_decision",
     "realtime_token_refuses_unadmitted_principal",
     "realtime_token_refuses_unknown_purpose",
+    "realtime_token_takes_languages",
     "realtime_token_bound_to_call",
     "realtime_token_within_max_ttl",
     "realtime_front_unavailable",
@@ -360,6 +361,7 @@ async fn run_one<S: MediaSubject>(
             live.unchanged(&before).await
         }
         "realtime_token_refuses_unknown_purpose" => unknown_purpose(live).await,
+        "realtime_token_takes_languages" => languages(live).await,
         "realtime_token_refuses_unadmitted_principal" => unadmitted_principal(live).await,
         "realtime_token_bound_to_call"
         | "call_started_refuses_swapped_vendor_call"
@@ -466,6 +468,31 @@ async fn unknown_purpose<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), Stri
         live.end("alice", &id).await?;
     }
     Ok(())
+}
+
+async fn languages<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), String> {
+    let id = live.id("languages");
+    let request = |languages: Value| {
+        let mut request = live.request(&id);
+        request["languages"] = languages;
+        request
+    };
+    let before = live.effects().await?;
+    for bad in [json!([]), json!(["en_ES"]), json!(vec!["en"; 9])] {
+        live.refused("alice", request(bad), "invalid_params", Some("languages"))
+            .await?;
+    }
+    live.unchanged(&before).await?;
+    // Nobody speaks the second language, so it has to be left out. The repeat
+    // names another one, which has to count for nothing.
+    for languages in [json!(["en-ES", "qaa"]), json!(["tr-TR"])] {
+        let request = request(languages);
+        let body = call(live.s, "alice", TOKEN, request.clone())
+            .await
+            .map_err(|e| format!("{} refused: {e}", request["languages"]))?;
+        live.check_answer(&request, body)?;
+    }
+    live.end("alice", &id).await
 }
 
 async fn unadmitted_principal<S: MediaSubject>(live: &Live<'_, S>) -> Result<(), String> {

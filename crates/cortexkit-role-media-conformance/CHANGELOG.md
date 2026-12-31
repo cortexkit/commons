@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.14
+
+- New case `realtime_token_takes_languages`: a provider with the group `realtime_languages` refuses malformed lists, leaves out a language it doesn't know, and answers a repeat with other languages.
+- Media contract 0.3.14.
+
 ## 0.3.13
 
 - New case `prepare_starts_nothing`: a provider that knows `media.prepare` answers `{}`, also for a kind or model that it doesn't have, starts, records and admits nothing, and refuses a member it doesn't know. A provider without the operation passes.

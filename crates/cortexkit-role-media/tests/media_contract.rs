@@ -1514,6 +1514,21 @@ fn media_contract_token_connect_url_over_length_refused() {
 fn media_contract_realtime_stream_vectors_and_redacted_debug() {
     let v = vector("realtime.json");
     round_trip::<TokenRequest>(&v["token_request"]);
+    let request: TokenRequest = round_trip(&v["token_request_with_languages"]);
+    request.validate().unwrap();
+    assert_eq!(
+        request.languages.as_deref(),
+        Some(&["en-ES".to_owned(), "tr-TR".to_owned()][..])
+    );
+    for languages in v["invalid_languages"].as_array().unwrap() {
+        let mut bad = v["token_request"].clone();
+        bad["languages"] = languages.clone();
+        let error = serde_json::from_value::<TokenRequest>(bad)
+            .unwrap()
+            .validate()
+            .unwrap_err();
+        assert_eq!(error.field.as_deref(), Some("languages"), "{languages}");
+    }
     let token: TokenAnswer = round_trip(&v["token_answer"]);
     assert!(!format!("{token:?}").contains(&token.token));
     round_trip::<CallStartedRequest>(&v["call_started"]);

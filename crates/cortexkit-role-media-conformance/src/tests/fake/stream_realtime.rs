@@ -557,6 +557,17 @@ impl State {
         self.check_same_call(&key, &req)?;
         let mut request: TokenRequest = serde_json::from_value(req.clone())
             .map_err(|_| refuse("invalid_params", Some("params")))?;
+        if let Some(languages) = &request.languages {
+            if request.validate().is_err() && !self.fault("languages_unchecked") {
+                return Err(refuse("invalid_params", Some("languages")));
+            }
+            if languages.iter().any(|tag| tag == "qaa") && self.fault("unknown_language_refused") {
+                return Err(refuse("invalid_params", Some("languages")));
+            }
+            if repeats && self.fault("repeat_other_languages_is_reuse") {
+                return Err(refuse("call_id_reuse", None));
+            }
+        }
         if self.fault("empty_protocols_invalid")
             && request.protocols.as_ref().is_some_and(Vec::is_empty)
         {

@@ -1,5 +1,7 @@
 {
   "token_request":{"call_id":"call-1","agent_id":"agent-1","purpose":"voice_front","model":"live","decision_id":"d-1","protocols":["gemini_live"]},
+  "token_request_with_languages":{"call_id":"call-1","agent_id":"agent-1","purpose":"voice_front","model":"live","decision_id":"d-1","protocols":["gemini_live"],"languages":["en-ES","tr-TR"]},
+  "invalid_languages":[[],["english language"],["e"],["en_ES"],["en-"],["12"],["de-abcdefghi"],["de-aaaaaaaa-bbbbbbbb-cccccccc-dddddddd"],["en","en","en","en","en","en","en","en","en"]],
   "token_answer":{"token":"PLACEHOLDER_NOT_A_TOKEN","token_ref":"opaque-reference","expires_at_ms":1000,"provider":"example","model":"live","protocol":"gemini_live","interaction_id":"interaction-example"},
   "token_answer_with_connect_url":{"token":"PLACEHOLDER_NOT_A_TOKEN","token_ref":"opaque-reference","expires_at_ms":1000,"provider":"example","model":"live","connect_url":"https://example.invalid/v1/live","protocol":"gemini_live","interaction_id":"interaction-example"},
   "invalid_connect_urls":["http://example.invalid/v1/live","https://"],
