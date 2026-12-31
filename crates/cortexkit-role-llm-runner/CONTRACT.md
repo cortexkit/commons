@@ -6155,7 +6155,9 @@ without a prompt.
   shows both plans as before. Any other plan is `plan_drift`, with the latest
   accepted plan as `frozen` (`session_change::check_send_drift`). This holds for a
   chat that was archived and brought back, too: its owner adopts it with the plan
-  that the runner accepted last.
+  that the runner accepted last. The refusal always has `frozen` when the runner
+  holds a plan for the session: an owner reads a missing one as a chat that isn't
+  there any more, and begins a new one.
 - [pinned] Idempotency is keyed by the bound session and `send_id`, and
   compares the whole request, as owner sends do (§9). An exact repeat is
   answered with the original reply, unchanged, even after the transcript
@@ -6267,6 +6269,16 @@ without a prompt.
   `send_id` once the head exists answers
   `{started: true, applied_plan_digest}` when its plan is the applied plan,
   and `plan_drift` otherwise, using §10.1's identities and detail.
+- [pinned] **A chat that is brought back** (added in 0.10.123). The plan that the
+  runner kept can be unusable by then, for example because a module changed its
+  tools while the chat was archived (`plan_stale`). So the rule above has one
+  exception: while a head has no host session, as after it was archived, a host
+  start with another plan isn't drift. It passes the checks of a first start, and
+  its plan becomes the latest accepted one. It replaces a change that waited and
+  takes effect with the host session that this start creates or prepares. The
+  `session.adopt` that follows names this plan and succeeds (§9.5). A refused
+  start changes nothing. The history, the owner and the numbering stay as they
+  were.
 - [pinned] **Failure after the head write.** A failure after the head's
   record write, such as failure to store the reply's replay record, returns
   the store's error. This is not a pre-write refusal. A later repeat then
