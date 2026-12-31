@@ -88,6 +88,11 @@ fn strict_placement_and_run_approval_samples() {
             .with_run_id("example-run")
     );
     run.validate().unwrap();
+    let unused: ReleaseRequest = round_trip("release-request-nothing-sent.json");
+    assert_eq!(
+        unused,
+        ReleaseRequest::new("example-hold").with_nothing_sent()
+    );
     let release: ReleaseRequest = round_trip("release-request-ended-run-id.json");
     assert_eq!(
         release,
@@ -1249,6 +1254,7 @@ fn budget_sample_checksums_cover_every_file() {
         "verdict-wait.json",
         "verdict-wait-without-retry.json",
         "release-request-ended-run-id.json",
+        "release-request-nothing-sent.json",
         "refusal-malformed-strict-placement.json",
         "refusal-malformed-run-id.json",
         "refusal-malformed-placement-run.json",

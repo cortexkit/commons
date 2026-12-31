@@ -45,6 +45,7 @@ with one final newline; `SHA256SUMS` pins their exact bytes.
 | `verdict-invalid-card-expires-on-declined.json` | Invalid verdict: a card that was answered has no end any more |
 | `release-request.json` | `budget.release` for a hold |
 | `release-request-ended-run-id.json` | A runner releases its last hold when the run ends; needs `budget-run-approval/v1` |
+| `release-request-nothing-sent.json` | A hold is given back before anything was sent, so it stops counting at once; needs `budget-release-unused/v1` |
 | `release-released.json` | The hold was released |
 | `release-unknown.json` | The owner did not know the hold |
 | `withdraw-request.json` | `budget.withdraw` for a request whose card is open |

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.35
+
+- **For spenders and the budget owner:** `budget.release` may say `nothing_sent: true` when no request under the hold has gone to a provider; the reservation then ends at once instead of after two minutes. Only with `budget-release-unused/v1`. New: `ReleaseRequest::with_nothing_sent`.
+
 ## 0.1.34
 
 - An `allow` with `hold_id` carries `hold_expires_at_ms`, too, and that time may lie in the past. Contract text only.
