@@ -95,6 +95,49 @@
             "resets_at_ms": 1900000300000,
             "reason": "declined"
           }
+        },
+        "nothing_ran": true
+      }
+    }
+  },
+  "declined_in_the_middle": {
+    "run_result": {
+      "run_id": "run-summary-3",
+      "state": "error",
+      "usage": {
+        "steps": 1,
+        "unreported_steps": 0,
+        "input_tokens": 1250,
+        "cached_input_tokens": 0,
+        "cache_write_tokens": 0,
+        "output_tokens": 200,
+        "by_model": [
+          {
+            "provider": "stub",
+            "model": "stub-model",
+            "steps": 1,
+            "unreported_steps": 0,
+            "input_tokens": 1250,
+            "cached_input_tokens": 0,
+            "cache_write_tokens": 0,
+            "output_tokens": 200
+          }
+        ]
+      },
+      "error": {
+        "class": "permanent",
+        "message": "The cost of the next step wasn't allowed.",
+        "provider_code": "spend_limit_reached",
+        "detail": {
+          "limit": {
+            "scope": "project",
+            "id": "example-project",
+            "period": "day",
+            "limit_nanos": 200000000,
+            "spent_nanos": 180000000,
+            "resets_at_ms": 1900000300000,
+            "reason": "declined"
+          }
         }
       }
     }

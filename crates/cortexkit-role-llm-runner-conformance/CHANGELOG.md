@@ -4,6 +4,7 @@
 
 - `answer_check_never_waits` counts its five seconds from the question about the extra step. Until now the start of the runner's program used them up on slow machines.
 - Checks runners against contract 0.10.124. No new case yet for a person's no to a spending card.
+- `head_last_run_error_matches_run_status` also compares `spend_limit` and `nothing_ran` when the head carries them.
 
 ## 0.19.133
 

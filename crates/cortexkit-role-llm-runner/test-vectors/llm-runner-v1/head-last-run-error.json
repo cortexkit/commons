@@ -61,6 +61,67 @@
         "updated_at": 1790000001500,
         "incarnation": "log-1"
       }
+    },
+    {
+      "name": "a person's no before anything ran",
+      "answer": {
+        "last_ordinal": 8,
+        "first_ordinal": 1,
+        "history_version": 1,
+        "last_run_state": {
+          "run_id": "invented-declined-first",
+          "state": "error",
+          "reason": "provider_error"
+        },
+        "last_run_error": {
+          "class": "permanent",
+          "provider_code": "spend_limit_reached",
+          "spend_limit": {
+            "limit": {
+              "scope": "project",
+              "id": "example-project",
+              "period": "day",
+              "limit_nanos": 200000000,
+              "spent_nanos": 180000000,
+              "resets_at_ms": 1900000300000,
+              "reason": "declined"
+            }
+          },
+          "nothing_ran": true
+        },
+        "updated_at": 1790000001500,
+        "incarnation": "log-1"
+      }
+    },
+    {
+      "name": "a person's no in the middle of a turn",
+      "answer": {
+        "last_ordinal": 8,
+        "first_ordinal": 1,
+        "history_version": 1,
+        "last_run_state": {
+          "run_id": "invented-declined-later",
+          "state": "error",
+          "reason": "provider_error"
+        },
+        "last_run_error": {
+          "class": "permanent",
+          "provider_code": "spend_limit_reached",
+          "spend_limit": {
+            "limit": {
+              "scope": "project",
+              "id": "example-project",
+              "period": "day",
+              "limit_nanos": 200000000,
+              "spent_nanos": 180000000,
+              "resets_at_ms": 1900000300000,
+              "reason": "declined"
+            }
+          }
+        },
+        "updated_at": 1790000001500,
+        "incarnation": "log-1"
+      }
     }
   ]
 }
