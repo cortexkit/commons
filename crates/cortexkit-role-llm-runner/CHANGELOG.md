@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.122
+
+- §9.36: the answer to a new send may lack `send_awaits` when the runner has to start its program before it can ask; `session.send_status` and the event carry it as soon as the runner knows. Contract text only.
+
 ## 0.10.121
 
 - §6.2: a person's stop withdraws a call held as `running` if the run still waits for it, but not a call already handed back. Contract text only.

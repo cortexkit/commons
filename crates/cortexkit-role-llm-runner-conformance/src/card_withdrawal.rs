@@ -2,7 +2,7 @@ use std::{
     collections::BTreeSet,
     path::Path,
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use cortexkit_role_harness::{CrashDriver, HarnessError, KillPoint};
@@ -80,6 +80,15 @@ pub struct CardWithdrawalBudgetPeer {
     release_answer: Arc<watch::Sender<bool>>,
 }
 
+/// The owner allows the call and holds its price for a day.
+fn allowed(hold: &str) -> Value {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .expect("a clock after 1970")
+        .as_millis() as u64;
+    json!({"decision":"allow", "hold_id":hold, "hold_expires_at_ms":now + 86_400_000})
+}
+
 impl CardWithdrawalBudgetPeer {
     fn new(mode: ReplyMode, limit: Value) -> Self {
         Self {
@@ -111,7 +120,7 @@ impl CardWithdrawalBudgetPeer {
                         .ok_or_else(|| HarnessError::new("budget.verdict has no request_id"))?;
                     if let ReplyMode::AnswerCheck { silent } = self.mode {
                         if journal.first_verdict.get_or_insert_with(|| id.into()) == id {
-                            json!({"decision":"allow", "hold_id":NEXT_HOLD})
+                            allowed(NEXT_HOLD)
                         } else {
                             held = silent;
                             if params["card"] == "never" {
@@ -124,7 +133,7 @@ impl CardWithdrawalBudgetPeer {
                     } else if journal.card_request.as_deref() != Some(id)
                         && journal.allow_fresh_requests
                     {
-                        json!({"decision":"allow", "hold_id":NEXT_HOLD})
+                        allowed(NEXT_HOLD)
                     } else if params["card"] == "never" {
                         json!({"decision":"refuse", "limit":self.limit})
                     } else if journal.card_request.as_deref() == Some(id)
@@ -132,7 +141,7 @@ impl CardWithdrawalBudgetPeer {
                     {
                         journal.late_verdict_waiting = true;
                         held = true;
-                        json!({"decision":"allow", "hold_id":LATE_HOLD})
+                        allowed(LATE_HOLD)
                     } else {
                         journal.card_request.get_or_insert_with(|| id.into());
                         json!({"decision":"pending", "limit":self.limit, "card_id":"open-card"})

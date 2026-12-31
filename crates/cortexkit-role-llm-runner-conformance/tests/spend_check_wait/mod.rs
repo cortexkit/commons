@@ -4,6 +4,7 @@ const CASES_AND_FAULTS: &[(&str, &str)] = &[
     ("spend_check_wait_new_send", "wrong_ending"),
     ("spend_check_wait_resumes_on_same_account", "moves_account"),
     ("spend_check_wait_no_card", "asks_for_card"),
+    ("spend_check_wait_no_card", "never_shown"),
     ("spend_check_wait_refuse_deadline", "ignores_deadline"),
     ("spend_check_wait_keeps_limit_pause", "loses_card"),
 ];
@@ -39,6 +40,17 @@ async fn spend_check_wait_cases_pass_or_skip_without_group() {
                 ));
             }
         }
+        assert_none_failed_but(&report, &[]);
+    }
+}
+
+/// A runner that starts its program first knows only later that the check
+/// doesn't come. `send_status` says it then.
+#[tokio::test]
+async fn spend_check_wait_may_be_shown_after_the_first_answer() {
+    for name in ["spend_check_wait_new_send", "spend_check_wait_no_card"] {
+        let report = exercise(&subject(true, Some((name, "shown_later")))).await;
+        assert_feature_passed(&report, name);
         assert_none_failed_but(&report, &[]);
     }
 }

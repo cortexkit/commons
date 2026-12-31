@@ -668,6 +668,11 @@ The hold may have been placed by a different module than the one reporting the
 usage (routing places a run's hold; the runner reports its spend), which is why
 the key is unique on the computer.
 
+**[pinned]** An `allow` that carries `hold_id` carries `hold_expires_at_ms`, too (added in
+0.1.34; owners always sent both). The time can lie in the past when the answer repeats a
+hold whose call is recorded already. A spender takes it as it stands and doesn't treat it as an
+error. A spender that meets a hold without an end counts it as open for at most 24 hours.
+
 **[pinned]** An unmatched hold expires at `hold_expires_at_ms`. A reservation
 still open at expiry (a paid call the owner cannot price) is recorded as
 counted spend for its period, so unpriced paid spend counts at its estimate.

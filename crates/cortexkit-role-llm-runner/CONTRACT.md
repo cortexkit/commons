@@ -9874,6 +9874,9 @@ absent or slow". This section says what a chat shows and how it ends.
   finished stays. The next turn is a new run and asks the new owner.
 - [pinned] **A new send** stays `pending` for at most 60 seconds, with
   `send_awaits {party: "runner", reason: "spend_check", since_ms, deadline_ms}`.
+  The answer to `session.send` may still lack `send_awaits` when the runner has to start
+  its program before it can ask. `session.send_status` and the send's event carry it as
+  soon as the runner knows that the check doesn't come (added in 0.10.122).
   Then it ends `not_delivered` with the reason `spend_check_unavailable`, its run
   ends `error` with that code and without a model step, and nothing was spent. The code is
   retryable: the sender may send the words again as a new send. An app keeps the

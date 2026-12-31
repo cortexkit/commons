@@ -38,6 +38,15 @@ pub(super) fn hold_before_chat(world: &World, session: &str) -> bool {
         == Some(SpendLimitPoint::BeforeFirstStep)
 }
 
+/// The first answer doesn't say yet what the send waits for.
+pub(super) fn shown_later(world: &World, session: &str) -> bool {
+    matches!(fault(world, session), Some("shown_later" | "never_shown"))
+}
+
+pub(super) fn never_shown(world: &World, session: &str) -> bool {
+    fault(world, session) == Some("never_shown")
+}
+
 pub(super) fn model_called(world: &World, session: &str, step: usize) {
     if let Some(fixture) = world.spend_checks.lock().unwrap().get_mut(session) {
         let account = if fault(world, session) == Some("moves_account") && step > 0 {
