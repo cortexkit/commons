@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.125
+
+- **For runners and apps:** new opt-in group `kept_parts` (§9.44): an earlier part of a chat that can't be joined with it can be listed, saved as a document and deleted. New operations `session.kept_parts`, `session.kept_part_file`, `session.kept_part_read` and `session.kept_part_drop`, `HeadMeta::kept_parts`, and the module `kept_parts`.
+
 ## 0.10.124
 
 - **For runners, owners and apps:** when a person answers no to the cost of a step, the run ends with `spend_limit_reached` and `limit.reason: "declined"` instead of waiting (§9.33). A send that never started ends `not_delivered` with the same detail, and nobody sends it again by itself.

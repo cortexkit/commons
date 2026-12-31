@@ -1,0 +1,98 @@
+{
+  "head": {
+    "last_ordinal": 8,
+    "first_ordinal": 1,
+    "history_version": 1,
+    "updated_at": 1790000001500,
+    "kept_parts": 2,
+    "incarnation": "log-1"
+  },
+  "list": {
+    "request": {},
+    "answer": {
+      "parts": [
+        {
+          "part": "kp_example_1",
+          "bytes": 734003,
+          "kept_since_ms": 1789990000000,
+          "readable": true
+        },
+        {
+          "part": "kp_example_2",
+          "bytes": 52110,
+          "kept_since_ms": 1789995000000,
+          "readable": false,
+          "code": "deletion_unknown"
+        }
+      ]
+    }
+  },
+  "file": {
+    "request": {
+      "part": "kp_example_1"
+    },
+    "preparing": {
+      "state": "preparing",
+      "retry_after_ms": 1000
+    },
+    "ready": {
+      "state": "ready",
+      "size": 70,
+      "sha256": "825f3b38944aae4ca2d17bcbe2f04791f87a05b798394cfdafae865db6d7a1e6",
+      "name": "Chat in Pi, 3 to 5 May 2026.md"
+    }
+  },
+  "read": {
+    "request": {
+      "part": "kp_example_1",
+      "sha256": "825f3b38944aae4ca2d17bcbe2f04791f87a05b798394cfdafae865db6d7a1e6",
+      "offset": 0,
+      "length": 131072
+    },
+    "answer": {
+      "data": "IyBDaGF0IGluIFBpLCAzIHRvIDUgTWF5IDIwMjYKCk1lc3NhZ2VzIGFyZSBtaXNzaW5nIGFmdGVyIHRoaXMgcG9pbnQuCg==",
+      "size": 70
+    }
+  },
+  "drop": {
+    "request": {
+      "part": "kp_example_1"
+    },
+    "answer": {
+      "dropped": true
+    }
+  },
+  "refusals": [
+    {
+      "code": "kept_part_gone",
+      "detail": {
+        "part": "kp_example_1"
+      }
+    },
+    {
+      "code": "kept_part_unreadable",
+      "detail": {
+        "code": "deletion_unknown"
+      }
+    },
+    {
+      "code": "kept_part_not_ready",
+      "detail": {
+        "retry_after_ms": 1000
+      }
+    },
+    {
+      "code": "kept_part_changed",
+      "detail": {
+        "part": "kp_example_1"
+      }
+    },
+    {
+      "code": "kept_part_no_space",
+      "detail": {
+        "needed_bytes": 1468006,
+        "free_bytes": 400000
+      }
+    }
+  ]
+}

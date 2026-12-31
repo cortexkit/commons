@@ -61,6 +61,7 @@ pub mod head_selection;
 pub mod history;
 pub mod hooked_message;
 pub mod host_start;
+pub mod kept_parts;
 pub mod live;
 pub mod message_marks;
 pub mod output_refs;
@@ -162,6 +163,10 @@ pub mod ops {
     pub const SESSION_UPLOAD_STATUS: &str = "session.upload_status";
     pub const SESSION_UPLOAD_COMMIT: &str = "session.upload_commit";
     pub const SESSION_MEDIA_READ: &str = "session.media_read";
+    pub const SESSION_KEPT_PARTS: &str = "session.kept_parts";
+    pub const SESSION_KEPT_PART_FILE: &str = "session.kept_part_file";
+    pub const SESSION_KEPT_PART_READ: &str = "session.kept_part_read";
+    pub const SESSION_KEPT_PART_DROP: &str = "session.kept_part_drop";
     /// Discovery before use: the role's majors, ops and capabilities.
     /// Required.
     pub const ROLE_DESCRIBE: &str = "role.describe";
@@ -604,6 +609,9 @@ pub mod capabilities {
     /// `backup` on `session.head` when this computer doesn't back the chat up;
     /// absence means there is nothing to say (§9.43).
     pub const HEAD_BACKUP: &str = "head_backup";
+    /// Earlier parts of a chat that can't be joined with it: list, save as a
+    /// document, delete (§9.44).
+    pub const KEPT_PARTS: &str = "kept_parts";
     /// `session.send` with `delivery_order`: an ordered list of delivery
     /// modes, plan-named senders and plan templates for system-authority
     /// text.
@@ -873,6 +881,16 @@ pub mod capabilities {
         (HEAD_SENDER, &[ops::SESSION_HEAD]),
         (HEAD_FALLBACK, &[ops::SESSION_HEAD]),
         (HEAD_BACKUP, &[ops::SESSION_HEAD]),
+        (
+            KEPT_PARTS,
+            &[
+                ops::SESSION_HEAD,
+                ops::SESSION_KEPT_PARTS,
+                ops::SESSION_KEPT_PART_FILE,
+                ops::SESSION_KEPT_PART_READ,
+                ops::SESSION_KEPT_PART_DROP,
+            ],
+        ),
         (DELIVERY_ORDER, &[ops::SESSION_SEND]),
         (TEMPLATE_DATETIME, &[ops::SESSION_SEND]),
         (SENDER_SUCCESSION, &[ops::SESSION_SEND]),

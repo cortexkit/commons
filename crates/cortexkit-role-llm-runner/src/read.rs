@@ -2214,6 +2214,10 @@ pub struct HeadMeta {
     /// Absence means there is nothing to say only with the `head_backup` group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backup: Option<crate::head_backup::HeadBackup>,
+    /// How many earlier parts of this chat the computer keeps aside (§9.44).
+    /// Absence means none only with the `kept_parts` group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kept_parts: Option<u64>,
     /// The tier a send naming none would use next. Values are open on read.
     /// Under `head_selection`, absence means standard; otherwise it is unknown.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2505,6 +2509,7 @@ impl HeadMeta {
             model_change: None,
             fallback: None,
             backup: None,
+            kept_parts: None,
             service_tier: None,
             usage: None,
             sender: None,
@@ -2638,6 +2643,11 @@ impl HeadMeta {
 
     pub fn with_backup(mut self, backup: crate::head_backup::HeadBackup) -> Self {
         self.backup = Some(backup);
+        self
+    }
+
+    pub fn with_kept_parts(mut self, count: u64) -> Self {
+        self.kept_parts = (count > 0).then_some(count);
         self
     }
 
