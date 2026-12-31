@@ -20,6 +20,7 @@ const CASES_ON_BOTH: &[&str] = &[
     "realtime_token_requires_decision",
     "realtime_token_refuses_unadmitted_principal",
     "realtime_token_refuses_unknown_purpose",
+    "realtime_token_takes_languages",
     "realtime_token_within_max_ttl",
     "realtime_front_unavailable",
     "realtime_front_check_order",
@@ -183,6 +184,11 @@ rejects_faults! {
         "realtime_token_refuses_unknown_purpose" on BOTH => "expected unsupported",
         "unknown_purpose_invalid_params" on BOTH => "expected unsupported",
         "unknown_purpose_admitted" on BOTH => "without effect reached routing",
+    }
+    live_calls_languages: "realtime_token_takes_languages" {
+        "languages_unchecked" on BOTH => "accepted instead of invalid_params",
+        "unknown_language_refused" on BOTH => "refused",
+        "repeat_other_languages_is_reuse" on BOTH => "refused",
     }
     live_calls_bound_to_call: "realtime_token_bound_to_call" {
         "realtime_token_bound_to_call" on &[GEMINI] => "accepted instead of token_call_mismatch",

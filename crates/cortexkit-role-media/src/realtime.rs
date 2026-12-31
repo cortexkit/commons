@@ -8,6 +8,10 @@ open_enum!(CallProtocol { GeminiLive => "gemini_live", OpenAiLive => "openai_liv
 
 /// Byte bound of `offer_sdp` and `answer_sdp` (`media.realtime.offer`).
 pub const SDP_MAX: usize = 65_536;
+/// Most entries of `languages` (`media.realtime.languages`).
+pub const LANGUAGES_MAX: usize = 8;
+/// Longest entry of `languages`, in characters.
+pub const LANGUAGE_TAG_MAX: usize = 35;
 /// Upper bound of `video_ms` on call_ended (`media.realtime.video`).
 pub const VIDEO_MS_MAX: u64 = 86_400_000;
 
@@ -41,6 +45,13 @@ pub struct TokenRequest {
         deserialize_with = "deserialize_present"
     )]
     pub offer_sdp: Option<String>,
+    /// The person's languages, the one that the voice starts in first.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_present"
+    )]
+    pub languages: Option<Vec<String>>,
 }
 
 impl std::fmt::Debug for TokenRequest {
@@ -53,6 +64,7 @@ impl std::fmt::Debug for TokenRequest {
             .field("decision_id", &self.decision_id)
             .field("protocols", &self.protocols)
             .field("offer_sdp", &self.offer_sdp.as_ref().map(|_| "[REDACTED]"))
+            .field("languages", &self.languages)
             .finish()
     }
 }
@@ -63,6 +75,20 @@ where
     T: serde::Deserialize<'de>,
 {
     T::deserialize(deserializer).map(Some)
+}
+
+/// The form of a BCP 47 tag, such as `en-ES`. Whether anybody knows the language
+/// isn't checked, because an unknown one is left out and never refused.
+fn is_language_tag(tag: &str) -> bool {
+    let mut parts = tag.split('-');
+    tag.len() <= LANGUAGE_TAG_MAX
+        && parts.next().is_some_and(|language| {
+            (2..=8).contains(&language.len())
+                && language.bytes().all(|byte| byte.is_ascii_alphabetic())
+        })
+        && parts.all(|part| {
+            (1..=8).contains(&part.len()) && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        })
 }
 
 impl TokenRequest {
@@ -81,6 +107,7 @@ impl TokenRequest {
             decision_id,
             protocols: None,
             offer_sdp: None,
+            languages: None,
         }
     }
 
@@ -91,6 +118,13 @@ impl TokenRequest {
 
     pub fn with_offer_sdp(mut self, offer_sdp: String) -> Self {
         self.offer_sdp = Some(offer_sdp);
+        self
+    }
+
+    /// Only for a provider that lists the group `realtime_languages`: others
+    /// refuse a member they don't know.
+    pub fn with_languages(mut self, languages: Vec<String>) -> Self {
+        self.languages = Some(languages);
         self
     }
 
@@ -125,6 +159,12 @@ impl TokenRequest {
             {
                 return Err(invalid("protocols"));
             }
+        }
+        if self.languages.as_ref().is_some_and(|languages| {
+            !(1..=LANGUAGES_MAX).contains(&languages.len())
+                || !languages.iter().all(|tag| is_language_tag(tag))
+        }) {
+            return Err(invalid("languages"));
         }
         Ok(())
     }

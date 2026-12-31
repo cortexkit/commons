@@ -103,7 +103,8 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
 ## Describe and matching
 
 - [pinned] `media.describe.facts`: Describe lists groups `jobs`, `usage_feed`,
-  `stream_transcribe`, `realtime`, `bias_packs`, `voice-front/v1`, `word_times`
+  `stream_transcribe`, `realtime`, `bias_packs`, `voice-front/v1`, `word_times`,
+  `realtime_languages`
   and engines
   `{kind, provider, model, local, formats, reference_formats?, languages?,
   voices?, sizes?, resolutions?, aspect_ratios?, audio?, qualities?, max_input_bytes?,
@@ -708,7 +709,7 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
 ## Realtime
 
 - [pinned] `media.realtime.token`: `realtime.token` `{call_id, agent_id, purpose, model,
-  decision_id, protocols?, offer_sdp?}` returns `{token?, token_ref?, expires_at_ms,
+  decision_id, protocols?, offer_sdp?, languages?}` returns `{token?, token_ref?, expires_at_ms,
   provider, model, connect_url?, protocol, interaction_id?, answer_sdp?,
   vendor_session_id?}`. `protocols` and `protocol` follow `media.realtime.protocol`;
   `interaction_id` is present exactly when `protocol` is `gemini_live`. `token` and
@@ -741,6 +742,19 @@ bias packs and realtime calls. Bounds in characters count Unicode scalar values.
   consume call_id; the same id may retry. Require decision_id;
   unsupported model names model. Answer and admission use requested model.
   Expiry is no later than issue plus token_max_ttl_ms or admission validity.
+- [pinned] `media.realtime.languages`: (added in 0.3.14) `languages` on `realtime.token` lists
+  the person's languages in their own order, as BCP 47 tags such as `["en-ES","tr-TR"]`: 1
+  to 8 tags of at most 35 characters, each two to eight letters and then parts of one to
+  eight letters or digits after hyphens. Anything else is `invalid_params
+  {field: "languages"}`. A provider that takes the member lists the group
+  `realtime_languages`; a caller sends it only then, because others refuse a member they
+  don't know. The provider tells the voice to begin in the first language and to follow the
+  person when they speak another; the others only say what else to expect. It leaves out a
+  tag it doesn't know, and never refuses for one. The languages decide nothing about the
+  model, the price or a permission. The first request of a call counts: a repeat may carry
+  others or none, which is no call_id_reuse and changes nothing. Missing means that the
+  voice hears for itself which language is spoken. The vendor gets the languages with the
+  voice's instructions, and they aren't written to usage records or logs.
 - [pinned] `media.realtime.token_ref`: Token_ref is opaque, non-secret and
   authenticated with a provider-held key; it carries call/principal/agent,
   purpose/provider/model/decision, `interaction_id`, expiry, admission id, pin

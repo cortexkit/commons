@@ -38,8 +38,8 @@ async fn media_kit_full_featured_case_count() {
         passed += 1;
     }
     assert_eq!(
-        passed, 132,
-        "108 general, eleven gemini_live, nine openai_live and four privacy cases"
+        passed, 133,
+        "109 general, eleven gemini_live, nine openai_live and four privacy cases"
     );
 }
 
@@ -79,8 +79,8 @@ async fn media_kit_fixed_catalog_non_stream_cases() {
         assert_eq!(engines[0].kind.as_str(), "transcribe", "{case}");
         assert!(engines[0].local, "{case}");
     }
-    assert_eq!((passed, not_applicable), (24, 42));
-    assert_eq!(passed + not_applicable, 66);
+    assert_eq!((passed, not_applicable), (24, 43));
+    assert_eq!(passed + not_applicable, 67);
 }
 
 #[tokio::test]
