@@ -29,6 +29,13 @@ const TRUNCATE_ABI: ABI = ABI::V3;
 pub(super) const SIGNAL_ABI: ABI = ABI::V6;
 
 pub(super) fn native_abi() -> Option<u32> {
+    let version = query_native_abi().ok().flatten();
+    #[cfg(test)]
+    let version = version.map(|version| version.min(KERNEL_ABI.get()));
+    version
+}
+
+fn query_native_abi() -> std::io::Result<Option<u32>> {
     // SAFETY: LANDLOCK_CREATE_RULESET_VERSION accepts a null attributes pointer
     // and zero size and queries the ABI without creating a ruleset.
     let version = unsafe {
@@ -39,10 +46,14 @@ pub(super) fn native_abi() -> Option<u32> {
             1u32,
         )
     };
-    let version = (version > 0).then(|| (version as u32).min(TARGET_ABI as u32));
-    #[cfg(test)]
-    let version = version.map(|version| version.min(KERNEL_ABI.get()));
-    version
+    if version > 0 {
+        return Ok(Some((version as u32).min(TARGET_ABI as u32)));
+    }
+    let error = std::io::Error::last_os_error();
+    match error.raw_os_error() {
+        Some(libc::ENOSYS | libc::EOPNOTSUPP) => Ok(None),
+        _ => Err(error),
+    }
 }
 
 #[cfg(test)]
@@ -87,6 +98,29 @@ impl std::fmt::Display for ApplyError {
 }
 
 impl std::error::Error for ApplyError {}
+
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+pub(crate) fn confine_to_open_files() -> Result<(), ApplyError> {
+    let Some(abi) = query_native_abi().map_err(|error| error.to_string())? else {
+        return Ok(());
+    };
+    // Handle every filesystem right the kernel knows, and grant none. The
+    // syscall filter also covers operations Landlock does not mediate, like stat.
+    let status = Ruleset::default()
+        .set_compatibility(CompatLevel::HardRequirement)
+        .handle_access(AccessFs::from_all(abi_from(abi)))
+        .map_err(|error| error.to_string())?
+        .create()
+        .map_err(|error| error.to_string())?
+        .restrict_self()
+        .map_err(|error| error.to_string())?;
+    if status.ruleset != RulesetStatus::FullyEnforced {
+        return Err("the kernel did not enforce all requested filesystem rights"
+            .to_owned()
+            .into());
+    }
+    Ok(())
+}
 
 #[derive(Debug)]
 pub struct AppliedLandlock {

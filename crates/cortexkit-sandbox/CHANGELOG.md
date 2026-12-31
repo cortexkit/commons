@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.15
+
+- Add one-way self-confinement for helpers that read untrusted documents through already open
+  descriptors, and an inventory function to audit those descriptors before entering confinement.
+- Fix compilation of the Linux session-socket detector against musl.
+
 ## 0.3.14
 
 - Add the opt-in v2 rule `allow_ps`: on macOS, `/bin/ps` runs without the sandbox. macOS starts no

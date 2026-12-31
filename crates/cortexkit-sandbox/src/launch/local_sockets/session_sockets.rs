@@ -139,7 +139,7 @@ fn is_empty(folder: &Path) -> bool {
         }
         system.f_type
     };
-    system == libc::TMPFS_MAGIC
+    i128::from(system) == i128::from(libc::TMPFS_MAGIC)
         && std::fs::symlink_metadata(folder).is_ok_and(|folder| folder.size() == 40)
 }
 

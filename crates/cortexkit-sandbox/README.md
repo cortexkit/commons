@@ -59,6 +59,44 @@ The `--failure-fd` pipe reports these reason codes:
   target, for example because the program was missing or not executable. This
   is a target launch error, not a sandbox application error.
 
+## Confining an already running helper
+
+In a dedicated helper that accepts untrusted input, load the parser and open
+its input and output first. Use `open_files()` to inventory descriptors by
+number, kind, and writability, and close anything the parser should not have.
+Keep the descriptor table stable while applying confinement. Then call
+`confine_self_to_open_files()` **before reading any untrusted bytes**. If it
+returns an error, report it and exit without processing input: some of the
+restrictions may already be in force. A successful call cannot be undone.
+
+Open files and pipes can still be read, written, sought, or closed as their
+type and access mode permit. Memory allocation, clocks, randomness, threads,
+and panic output still work, but a backtrace cannot open files to look up
+symbols. No path grants are added, and the helper cannot launch other
+programs or make new network connections. This does not revoke capabilities
+in mappings or descriptors the caller deliberately keeps.
+
+- **Linux:** x86-64 and AArch64, Linux 4.18 or later, with glibc or musl. The
+  call refuses more than one live thread; new threads inherit its seccomp allow
+  list and Landlock filesystem restrictions, where Landlock is enabled. Seccomp
+  returns `EPERM` on refusal except for `clone3`, which returns `ENOSYS` so glibc
+  falls back to `clone` with checked thread flags. Path-taking calls, `recvmsg`/`recvmmsg`,
+  resource-limit changes, new network sockets, and requests to add executable
+  memory are refused.
+- **macOS:** Seatbelt confines the whole process. Close all sockets first, or
+  the call returns `InheritedSocket`: an inherited Unix socket could otherwise
+  receive a new descriptor. A network socket can be allocated but cannot connect,
+  bind, send, or receive network traffic; private local socket pairs can still
+  communicate within the process. Seatbelt does not stop a soft resource limit
+  from being raised within its hard limit, or impose executable anonymous-memory
+  restrictions on arbitrary binaries.
+  Process existence and termination remain observable, and already-owned child
+  processes can still be waited for.
+  If the process is already sandboxed and macOS refuses to install the profile,
+  the call returns an error; it never assumes the previous profile is sufficient.
+- **Windows:** `confine_self_to_open_files()` returns `NotAvailable` and
+  `open_files()` is unsupported. Apply process restrictions at launch instead.
+
 ## Embedding the launcher
 
 `run_launcher_with` accepts the same descriptor-backed arguments as
