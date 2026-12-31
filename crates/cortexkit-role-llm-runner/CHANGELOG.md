@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.121
+
+- §6.2: a person's stop withdraws a call held as `running` if the run still waits for it, but not a call already handed back. Contract text only.
+
 ## 0.10.120
 
 - §6.2: `run.cancel` takes an optional `reason`. `person_stopped` (`run::cancel_reason::PERSON_STOPPED`, `RunCancelRequest::with_reason`) says that a person stopped the run; the runner passes it on in `tool.withdraw`, so the question that a call waits for closes. `session.stop_all`, a stop in a host's own window, and a person's own `interrupt` count the same without the member.

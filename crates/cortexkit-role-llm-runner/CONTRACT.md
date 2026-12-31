@@ -3276,8 +3276,9 @@ run.
   - A runner that knows `person_stopped` stores it with the cancel. It sends it on as `reason` in `tool.withdraw`
     (tool-provider §5) before it cuts the requests, for each call of the run that has no final result and either still
     runs or was answered `held` for a person (`consent`, `login_handoff`, `login_capture`). A call that was handed back
-    and goes on in the background (`running`) isn't withdrawn, as before (§9.21). If a provider refuses the member, the
-    runner sends the withdrawal once more without it (tool-provider §5).
+    and goes on in the background isn't withdrawn (§9.21); a call held as `running` that was never handed back and
+    that the run still waits for is withdrawn like a call that still runs, because nobody would take its result.
+    If a provider refuses the member, the runner sends the withdrawal once more without it (tool-provider §5).
   - The runner sets the same reason by itself for `session.stop_all` (§9.22), for a stop in a host's own window, and for
     `delivery: "interrupt"` when the message is the person's own by the rule of §9.21: from a plan sender with
     `person: true`, with neither `notice: true` nor `speaks_for`.

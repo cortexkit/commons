@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.131
+
+- Checks runner contract 0.10.121. A person's stop must leave a handed-back call alone and withdraw a call held as `running` that the run still waits for.
+
 ## 0.19.130
 
 - Check that a person's stop reaches the tool provider when a run is cancelled or the session is stopped, and that absent or unknown reasons are not reported as a person's stop.

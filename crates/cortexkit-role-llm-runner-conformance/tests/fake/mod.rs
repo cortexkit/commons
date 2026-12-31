@@ -9746,15 +9746,26 @@ impl LlmRunnerSubject for FakeSubject {
     async fn observe_call_yield(
         &self,
         session: &str,
-        _arguments: &Value,
+        arguments: &Value,
         send_id: &str,
     ) -> Result<cortexkit_role_llm_runner_conformance::CallYieldObservation, HarnessError> {
-        let modules = self.modules.lock().unwrap();
-        let module = modules
+        let module = self
+            .modules
+            .lock()
+            .unwrap()
             .iter()
             .find(|module| module.alive.load(Ordering::SeqCst))
+            .cloned()
             .ok_or_else(|| HarnessError::new("no live fake module"))?;
-        self.world().call_yield.observe(module, session, send_id)
+        let world = self.world();
+        let mut observed = world.call_yield.observe(&module, session, send_id)?;
+        if world.call_yield.answer_background_yield(session) {
+            // The provider answers the yield with held running and an interim
+            // result. Close the call in the run without publishing a late result.
+            self.release_tool_call(arguments).await?;
+            observed.first_yield_answer_sequence = Some(2);
+        }
+        Ok(observed)
     }
     fn run_cancel_predates_person_stopped(&self) -> bool {
         self.defects.cancel_predates_person_stopped

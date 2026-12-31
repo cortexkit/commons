@@ -501,8 +501,15 @@ The cancellation cases reuse `install_call_yield` and `observe_call_yield`
 to capture the dispatched call's key and the provider's `tool.withdraw`
 requests. For these cases, wire `tool.withdraw` on the same scripted provider
 and retain every withdrawal it receives for the session. The `held_calls`
-cases also use `install_held_reply`: `consent` must be withdrawn on a person's
-stop, but `running` must be left alone. The `session.stop_all` case needs
+cases also use `install_held_reply`: a person's stop withdraws `consent`, and
+`run_cancel_withdraw_waiting_background_call` checks that it also withdraws a
+call held as `running` when the run is still waiting for its result.
+
+`run_cancel_withdraw_leaves_background_call` needs `call_yield`. A person's
+steer triggers a yield, and the provider answers with `held` set to `running`
+and `yielded: true`. The adapter holds and observes the next model step so
+the kit can cancel after the call has closed but before the run ends. This
+time the call must not be withdrawn. The `session.stop_all` case needs
 `stop_all` and sends no reason in the request.
 
 The retry case uses `reject_tool_withdraw_reason` to make the same provider
@@ -512,7 +519,7 @@ that removes only the reason, and checks that the run ends cancelled.
 Override `run_cancel_predates_person_stopped` only if the runner implements a
 contract older than 0.10.120. This skips the checks requiring the new reason
 to reach the provider or be retried on refusal. The absent-reason,
-unknown-reason and background call checks still run with their usual
+unknown-reason and handed-back call checks still run with their usual
 prerequisites. The kit does not interpret the runner's implementation version
 string.
 

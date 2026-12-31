@@ -1813,7 +1813,8 @@ fn assert_passed(report: &FakeReport, case: &str) {
         if case.starts_with("run_cancel_withdraw_") {
             let missing_group = match case {
                 "run_cancel_withdraw_consent_person_stopped"
-                | "run_cancel_withdraw_leaves_background_call" => Some("held_calls"),
+                | "run_cancel_withdraw_waiting_background_call" => Some("held_calls"),
+                "run_cancel_withdraw_leaves_background_call" => Some("call_yield"),
                 "run_cancel_withdraw_stop_all_person_stopped" => Some("stop_all"),
                 _ => None,
             };
@@ -1821,6 +1822,9 @@ fn assert_passed(report: &FakeReport, case: &str) {
                 reason == "adapter supplies no scripted provider that records tool.withdraw"
                     || (case == "run_cancel_withdraw_retries_without_reason_on_old_provider"
                         && reason == "adapter supplies no scripted provider that refuses arguments.reason")
+                    || (case == "run_cancel_withdraw_leaves_background_call"
+                        && (reason.starts_with("adapter supplies no")
+                            || reason == "observing the person-sender session's opening run needs transcript_reads or run_ops"))
                     || missing_group.is_some_and(|group| reason == &format!("the runner does not declare {group}")),
                 "{case}: {reason}"
             );
