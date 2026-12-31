@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.50
+
+- For `cortexkit-role-routing` 0.10.42 (contract text only).
+
 ## 0.12.49
 
 - For `cortexkit-role-routing` 0.10.41: the first-step cases use a route that names `account-final-on-resume/v1`, and `account_first_step_price` wants `strict_placement` on the question.

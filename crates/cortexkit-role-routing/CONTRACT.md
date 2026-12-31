@@ -2211,8 +2211,10 @@ step with the real price. At a limit that asks the person, one message got two c
 - [pinned] The router asks a `request_input_tokens` placement with `strict_placement: true` when the owner lists `budget-strict-placement/v1` and the route names `account-final-on-resume/v1`. Without the
   member an owner answers a second question with the hold it gave for the first, whatever this one names. After a restart the hold could then be smaller than the number, and the runner would leave out a check that it needs.
 - [pinned] **A runner that gets `first_step_nanos` doesn't ask the owner about the run's first step.** The hold covers it, also when the runner's own estimate is somewhat higher: the number is
-  an estimate and not a ceiling, and the real usage is counted afterwards. That holds for the step and for its repeats after a failed attempt on the same sign-in, also after a restart. The runner asks as for any other
-  step when the first request goes to another sign-in, model or service tier than the granted one, or when its input is more than twice `request_input_tokens`, for example because messages were added meanwhile.
+  an estimate and not a ceiling, and the real usage is counted afterwards. That holds for the step and for its repeats after a failed attempt on the same sign-in, also after a restart. It asks in two cases:
+  - The first request goes to another sign-in, model or service tier than the granted one: as for any other step, with the whole price. The hold's amount counts for the old sign-in.
+  - Its input is more than twice `request_input_tokens`, for example because messages were added meanwhile: only for the part of its price above `first_step_nanos`. The hold already
+    reserves that number, and an extension comes on top. With the whole price the step would count twice until its bill comes.
   From the second step on nothing changes.
 - [pinned] Without the member the runner asks about its first step as before. So older routers and runners work together as they did, with two questions at worst.
 

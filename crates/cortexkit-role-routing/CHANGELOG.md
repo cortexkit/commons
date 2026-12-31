@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.42
+
+- §9.1.6: a runner whose first request has more than doubled asks the owner only for the part above `first_step_nanos`, because the hold already reserves that number. On another sign-in, model or tier it asks for the whole price as before. Contract text only.
+
 ## 0.10.41
 
 - §9.1.6: `budget_hold.first_step_nanos` stands only when the question was asked with `strict_placement`, and not when the input or the output rate was a guess. Otherwise a repeated question could report a new price on an older, smaller hold. Contract text only.
