@@ -6,7 +6,7 @@ use runner::display::{
 };
 use runner::history::{HistoryPage, HistoryRequest};
 use runner::outline::*;
-use runner::read::{HeadMeta, ReadMessage, ReadPage, ReadRequest, ToolTime};
+use runner::read::{HeadMeta, JoinedSend, ReadMessage, ReadPage, ReadRequest, ToolTime};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::{json, Value};
 
@@ -308,6 +308,28 @@ fn sealed_first_pages_and_exact_history_omit_absent_members_and_keep_zero() {
         serde_json::to_string(&DisplayPage::new(3, "orchard", Vec::new())).unwrap(),
         r#"{"messages":[],"incarnation":"orchard","history_version":3}"#
     );
+}
+
+#[test]
+fn outline_counts_the_sends_of_a_joined_message() {
+    let read = |joined: Vec<JoinedSend>| {
+        let parts = vec![DisplayPart::Text(TextPart::new("0", "wake\nhello"))];
+        let row = DisplayRow::new("user", parts).with_joined_sends(joined);
+        message(
+            &DisplayEntry::new(3, "three", 50, row),
+            MessageFacts::new(),
+            |_| None,
+        )
+    };
+    let both = vec![
+        JoinedSend::new(0, 0, 4, "scheduler"),
+        JoinedSend::new(0, 5, 10, "chat-app"),
+    ];
+    let counted = read(both);
+    assert_eq!(counted.joined, Some(2));
+    assert_eq!(serde_json::to_value(&counted).unwrap()["joined"], 2);
+    let single = serde_json::to_value(read(vec![])).unwrap();
+    assert!(single.get("joined").is_none());
 }
 
 #[test]

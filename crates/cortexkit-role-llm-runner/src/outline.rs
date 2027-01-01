@@ -409,6 +409,11 @@ pub struct Message {
     pub sender: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speaks_for: Option<SpeaksFor>,
+    /// How many sends the host stored in this one message. `sender`,
+    /// `speaks_for`, `notice` and the marks name only the first of them, so a
+    /// reader that looks for a person's words reads such a message in full.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined: Option<u64>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub notice: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -457,6 +462,7 @@ impl Message {
             done_at: None,
             sender: None,
             speaks_for: None,
+            joined: None,
             notice: false,
             runner_entry: None,
             text_bytes,
@@ -578,6 +584,7 @@ pub fn message(
     out.done_at = facts.completed_at;
     out.sender.clone_from(&row.sender);
     out.speaks_for.clone_from(&row.speaks_for);
+    out.joined = (!row.joined_sends.is_empty()).then_some(row.joined_sends.len() as u64);
     out.notice = row.notice;
     out.runner_entry.clone_from(&row.runner_entry);
     out.reply_method = row.reply_method;
