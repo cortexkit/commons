@@ -243,11 +243,11 @@ class TableTests(unittest.TestCase):
             elif module.id == "cerebellum":
                 expected = {"AppleEvents": "Your Fonsos use Mail, Notes and Photoshop with this, only in the ways you allow."}
             elif module.id == "cerebellum-pim":
-                reads = "Browser and Computer Use reads"
+                allowed = "you choose, and change them only where you allow it."
                 expected = {
-                    "CalendarsFullAccess": f"{reads} the calendars you choose for your Fonsos.",
-                    "RemindersFullAccess": f"{reads} the reminder lists you choose for your Fonsos.",
-                    "Contacts": f"{reads} contacts in the groups or accounts you choose for your Fonsos.",
+                    "CalendarsFullAccess": f"Your Fonsos read the calendars {allowed}",
+                    "RemindersFullAccess": f"Your Fonsos read the reminder lists {allowed}",
+                    "Contacts": f"Your Fonsos read contacts in the groups or accounts {allowed}",
                 }
             elif module.id == "cerebellum-fda":
                 expected = {}
