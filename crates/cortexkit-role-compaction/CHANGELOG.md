@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.12
+
+- **A view that waits goes out with a request that rewrites the cache anyway** (RD9). When a provider hands over a view just after a step's boundary and that step's request rides, a runner applies the view to this very request, unless the ride brings a newer one. Until now the prompt could be written to the provider's cache under the old view and, one request later, again under the new one. Contract text only: no type and no wire value changed.
+
 ## 0.5.11
 
 - **A fork whose origin is gone isn't refused any more** (M2). When a runner can't name the session that a fork was split off from, it may treat the copied marker as the host's own summary: it names the newest message before it in `host_compacted_through`, and the provider writes the summaries anew (M3). Only for providers declaring `compaction-host-compacted/v1`. No change to any type.
