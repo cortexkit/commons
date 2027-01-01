@@ -83,21 +83,30 @@ impl Item {
         baseline
             .absent_items
             .retain(|item| item.provider != self.provider);
-        match &self.answer {
-            Answer::Catalog(definitions) => baseline.items.push(BaselineItem::new(
+        if let Answer::Catalog(definitions) = &self.answer {
+            baseline.items.push(BaselineItem::new(
                 &self.provider,
                 content_digest(&json!(definitions)),
-            )),
-            Answer::Absent {
-                reason,
-                provider_code,
-            } => baseline.absent_items.push(AbsentItem {
-                provider: self.provider.clone(),
-                kind: "tools".into(),
-                reason: reason.clone(),
-                provider_code: provider_code.clone(),
-            }),
+            ));
+        } else {
+            baseline.absent_items.extend(self.absence());
         }
+    }
+
+    pub(super) fn absence(&self) -> Option<AbsentItem> {
+        let Answer::Absent {
+            reason,
+            provider_code,
+        } = &self.answer
+        else {
+            return None;
+        };
+        Some(AbsentItem {
+            provider: self.provider.clone(),
+            kind: "tool".into(),
+            reason: reason.clone(),
+            provider_code: provider_code.clone(),
+        })
     }
 }
 

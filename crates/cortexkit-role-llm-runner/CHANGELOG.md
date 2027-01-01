@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.134
+
+- `effective.absent_items` names the optional items that are absent from the plan in force after a refresh, also after an append. The top-level `absent_items` goes on describing the frozen prefix. `Baseline::absent_items_in_force` chooses the right list.
+- Rust upgrade: a runner builds `EffectiveBaseline` with `EffectiveBaseline::new(generation, applied_by, manifest_digest)` and `.with_absent_items(items)` instead of a struct literal.
+
 ## 0.10.133
 
 - §12.1 says what §9 has said since 0.10.82: a queued send that is refused at its own admission ends `not_delivered`, not `finished`.

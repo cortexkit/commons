@@ -167,37 +167,63 @@ fn definition(request: &ModelRequestObservation) -> Check<&Value> {
         .ok_or_else(|| format!("expected the captured model-facing definition of {SCRIPTED_TOOL}"))
 }
 
-fn item_digest<'a>(baseline: &'a Baseline, fixture: &KeptItemsFixture) -> Check<&'a str> {
+fn is_absent(baseline: &Baseline, fixture: &KeptItemsFixture) -> bool {
+    baseline
+        .absent_items_in_force()
+        .iter()
+        .any(|item| item.provider == fixture.provider)
+}
+
+/// A prefix need not contain an item that was added by an append. If it does,
+/// its digest still describes the frozen prefix, not a later fetch.
+fn item_digest<'a>(baseline: &'a Baseline, fixture: &KeptItemsFixture) -> Check<Option<&'a str>> {
     let mut items = baseline
         .items
         .iter()
         .filter(|item| item.provider == fixture.provider);
     match (items.next(), items.next()) {
-        (Some(item), None) if !item.item_digest.is_empty() && !baseline.absent_items.iter().any(|item| item.provider == fixture.provider) => Ok(&item.item_digest),
-        _ => Err(format!("expected optional item from {} in baseline items and not absent_items; items {:?}, absent_items {:?}", fixture.provider, baseline.items, baseline.absent_items)),
+        (item, None)
+            if !is_absent(baseline, fixture)
+                && item.is_none_or(|item| !item.item_digest.is_empty()) =>
+        {
+            Ok(item.map(|item| item.item_digest.as_str()))
+        }
+        _ => Err(format!(
+            "expected optional item from {} not absent from the current plan; prefix items {:?}, current absent_items {:?}",
+            fixture.provider, baseline.items, baseline.absent_items_in_force()
+        )),
     }
 }
 
+fn prefix_digest<'a>(baseline: &'a Baseline, fixture: &KeptItemsFixture) -> Check<&'a str> {
+    item_digest(baseline, fixture)?
+        .ok_or_else(|| format!("expected {} in the frozen prefix's items", fixture.provider))
+}
+
 fn absent(baseline: &Baseline, fixture: &KeptItemsFixture) -> Check {
-    if baseline
-        .items
-        .iter()
-        .any(|item| item.provider == fixture.provider)
-        || !baseline
-            .absent_items
-            .iter()
-            .any(|item| item.provider == fixture.provider)
+    if !is_absent(baseline, fixture)
+        || (baseline.effective.is_none()
+            && baseline
+                .items
+                .iter()
+                .any(|item| item.provider == fixture.provider))
     {
-        return Err(format!("expected optional item from {} in absent_items and not items; items {:?}, absent_items {:?}", fixture.provider, baseline.items, baseline.absent_items));
+        return Err(format!(
+            "expected optional item from {} absent from the current plan; prefix items {:?}, current absent_items {:?}",
+            fixture.provider, baseline.items, baseline.absent_items_in_force()
+        ));
     }
     Ok(())
 }
 
 fn kept(before: &Baseline, after: &Baseline, fixture: &KeptItemsFixture) -> Check {
-    let (old, new) = (item_digest(before, fixture)?, item_digest(after, fixture)?);
-    if old != new {
+    let (old, new) = (
+        prefix_digest(before, fixture)?,
+        item_digest(after, fixture)?,
+    );
+    if new.is_some_and(|new| old != new) {
         return Err(format!(
-            "expected optional item from {} to keep its digest {old}, got {new}",
+            "expected optional item from {} to keep its digest {old}, got {new:?}",
             fixture.provider
         ));
     }
@@ -466,7 +492,7 @@ where
         return Ok(outcome_gap(KeptItemsCatalog::Available));
     };
     let (opening, before, first) = admit(case, &mut session, &fixture).await?;
-    item_digest(&before, &fixture)?;
+    prefix_digest(&before, &fixture)?;
     definition(&first)?;
     let Some(policy) = tool_change_policy(&before)? else {
         return Ok(gap(
@@ -500,7 +526,7 @@ where
         return Ok(outcome_gap(Available));
     };
     let (opening, before, first) = admit(case, &mut session, &fixture).await?;
-    item_digest(&before, &fixture)?;
+    prefix_digest(&before, &fixture)?;
     definition(&first)?;
     if configure(case, &session, StoreDamaged).await?.is_none() {
         return Ok(outcome_gap(StoreDamaged));
@@ -584,7 +610,12 @@ where
     flush_if_needed(case, &session.route, policy).await?;
     run_once(case, &mut session, Some(&opening)).await?;
     applied(&session.route, generation).await?;
-    item_digest(&baseline(&session.route).await?, &fixture)?;
+    if is_absent(&baseline(&session.route).await?, &fixture) {
+        return Err(format!(
+            "{} is still absent after refetch",
+            fixture.provider
+        ));
+    }
     definition(&first_after(case.subject, &session.name, 1).await?)?;
     check_call(case.subject, &tool).await?;
     Ok(Ending::Passed)
@@ -665,4 +696,60 @@ where
     unchanged_input(&first, &first_after(subject, &name, 2).await?)?;
     check_call(subject, &tool).await?;
     Ok(Ending::Passed)
+}
+
+#[cfg(test)]
+mod baseline_checks {
+    use super::*;
+    use cortexkit_role_llm_runner::baseline::{
+        applied_by, AbsentItem, BaselineItem, EffectiveBaseline,
+    };
+
+    fn optional_absence() -> Vec<AbsentItem> {
+        serde_json::from_value(json!([{
+            "provider":"optional", "kind":"tool", "reason":"timeout"
+        }]))
+        .unwrap()
+    }
+
+    #[test]
+    fn without_an_effective_baseline_the_prefix_says_what_is_present() {
+        let fixture = KeptItemsFixture::new("optional", Map::new());
+        let missing =
+            Baseline::new(Vec::new(), "prefix", Vec::new()).with_absent_items(optional_absence());
+        absent(&missing, &fixture).unwrap();
+        assert!(item_digest(&missing, &fixture).is_err());
+
+        let present = Baseline::new(
+            vec![BaselineItem::new("optional", "old-digest")],
+            "prefix",
+            Vec::new(),
+        );
+        assert!(absent(&present, &fixture).is_err());
+        assert_eq!(item_digest(&present, &fixture).unwrap(), Some("old-digest"));
+    }
+
+    #[test]
+    fn an_append_changes_current_absences_but_not_the_prefix_digests() {
+        let fixture = KeptItemsFixture::new("optional", Map::new());
+        let append = EffectiveBaseline::new(1, applied_by::APPEND, "applied");
+        let lost = Baseline::new(
+            vec![BaselineItem::new("optional", "old-digest")],
+            "prefix",
+            Vec::new(),
+        )
+        .with_effective(append.clone().with_absent_items(optional_absence()));
+        absent(&lost, &fixture).unwrap();
+        assert!(item_digest(&lost, &fixture).is_err());
+
+        let kept = lost.with_effective(append.clone());
+        assert!(absent(&kept, &fixture).is_err());
+        assert_eq!(item_digest(&kept, &fixture).unwrap(), Some("old-digest"));
+
+        let recovered = Baseline::new(Vec::new(), "prefix", Vec::new())
+            .with_absent_items(optional_absence())
+            .with_effective(append);
+        assert!(absent(&recovered, &fixture).is_err());
+        assert_eq!(item_digest(&recovered, &fixture).unwrap(), None);
+    }
 }
