@@ -430,7 +430,7 @@ format stays between the catalog and the runner.
 | `live_ids` | `session.subscribe` with opt-in provisional display ids (requires `live_events`; added in 0.7.46) | §7.1 |
 | `block_order` | `session.subscribe` with opt-in block announcements and `order` on live frames, and `session.read`'s `part_orders` (requires `live_events` and `read_display_facts`; added in 0.10.24) | §7.1, §4.2 |
 | `subscribe_lanes` | `session.subscribe` with `lanes`: a subscription without the live words (requires `live_events`; added in 0.10.130) | §7.1 |
-| `session_outline` | `session.outline`; `session.history` with `ordinals` (requires `history_display` and `read_display_facts`; added in 0.10.131) | §4.10 |
+| `session_outline` | `session.outline`; `session.read` with `ordinals` (requires `history_display` and `read_display_facts`; added in 0.10.131) | §4.10 |
 | `sealed_first` | `session.read` and `session.history` with `sealed_first`, and `sealed_through` on their pages and on `session.head` (requires `sealed_history`; added in 0.10.131) | §9.31.6 |
 | `message_senders` | `session.history`, `session.subscribe`; sender binding on display rows by `message_started`, and raw entries with `read_display_facts` (requires `history_display` and `live_events`; added in 0.7.47) | §4.7, §7.1 |
 | `step_events` | No added op; plain bus hints after native step recording | §14.3 |
@@ -2683,7 +2683,7 @@ answer without opening a message.
 
 - [pinned] `session_outline` is an opt-in describe group (added in 0.10.131);
   it requires `history_display` and `read_display_facts`. It adds the operation
-  `session.outline` and the member `ordinals` on `session.history`. Admission
+  `session.outline` and the member `ordinals` on `session.read`. Admission
   is that of `session.read`, readers of the plan included (§9.19).
 - [pinned] `session_outline.request`: the request is `{from_ordinal?,
   before_ordinal?, select?, stretches?, limit?}` (`outline::OutlineRequest`),
@@ -2785,14 +2785,17 @@ answer without opening a message.
   runner learns the host's creation time afterwards (§4.7.1). Up to the sealed
   end (`sealed_first.through`, §9.31.6) nothing changes any more, so a reader may
   keep those entries for as long as the pair stays.
-- [pinned] `session_outline.ordinals`: `session.history` with `form: "display"`
-  takes `ordinals`, 1 to 200 ascending different numbers, in place of a
-  position or cursor. The page holds exactly these messages in this order.
-  `max_bytes` ends it early as always; then `next_ordinal` names the first one
-  left out, and the first message is always served. `older` and `newer` are
-  absent. A number that isn't there is refused `unknown_ordinal`, and the page
-  isn't served with a gap. With `form: "raw"`, or together with a position, the
-  member is refused `invalid_params {field: "ordinals"}`.
+- [pinned] `session_outline.ordinals`: `session.read` takes `ordinals`, 1 to 200
+  ascending different numbers, in place of `from_ordinal`, `after_mid`, `view`
+  and `limit`. Every other member works as on any read. The page holds exactly
+  these messages in this order. It ends early by `max_bytes` or where the row's
+  shape changes (§9.31); the first message is always served. Then `next_ordinal`
+  names the first number of the list that was left out, and the reader asks again
+  with the rest of its list; `next_from_ordinal` is absent on such a page. A
+  number that isn't there, or whose message the chat no longer shows, refuses the
+  whole request as `unknown_ordinal`; after an undo the reader asks for the
+  outline again. Any other list, or one beside another position or a `limit`, is
+  refused `invalid_params {field: "ordinals"}`.
 - [pinned] `session_outline.index`: whether a runner keeps the facts, and where,
   is its own matter. They are derived: an index may be deleted, made again or
   missing, and then the runner reads the messages and gives the same answer,

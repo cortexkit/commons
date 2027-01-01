@@ -111,6 +111,7 @@ pub mod fields {
     pub const INCLUDE_TURN_END_WORD: &str = "include_turn_end_word";
     pub const INCLUDE_SEALED: &str = "include_sealed";
     pub const SEALED_FIRST: &str = "sealed_first";
+    pub const ORDINALS: &str = "ordinals";
     pub const INCLUDE_DISPLAY_FACTS: &str = "include_display_facts";
 }
 
@@ -187,6 +188,14 @@ pub struct ReadRequest {
     /// Read forward from this ordinal. Excludes `after_mid`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub from_ordinal: Option<u64>,
+    /// Read exactly these messages: 1 to 200 ascending ordinals, in place of any
+    /// other position and of `limit`. Send only to a runner declaring `session_outline`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_ordinals"
+    )]
+    pub ordinals: Option<Vec<u64>>,
     /// Read strictly after this message id. Requires `history_version`. A `mid`
     /// is opaque to consumers: only ever a value a page returned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -245,6 +254,18 @@ pub struct ReadRequest {
     pub include_display_facts: bool,
 }
 
+/// The most messages one list of ordinals may name.
+pub const MAX_ORDINALS: usize = 200;
+
+fn deserialize_ordinals<'de, D>(deserializer: D) -> Result<Option<Vec<u64>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Vec::<u64>::deserialize(deserializer)
+        .map(Some)
+        .map_err(|error| serde::de::Error::custom(format_args!("ordinals: {error}")))
+}
+
 /// The mode a well-formed [`ReadRequest`] selects: the newest page, a range
 /// from an ordinal, or the messages after a message id at a history version.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -275,6 +296,44 @@ impl ReadRequest {
             from_ordinal: Some(from_ordinal),
             ..Self::default()
         }
+    }
+
+    /// Exactly the messages with these ordinals.
+    pub fn exactly(ordinals: Vec<u64>) -> Self {
+        Self {
+            ordinals: Some(ordinals),
+            ..Self::default()
+        }
+    }
+
+    /// Check the opt-in against the runner's declared groups.
+    pub fn check_ordinals<S: AsRef<str>>(&self, groups: &[S]) -> Result<(), &'static str> {
+        if self.ordinals.is_some()
+            && !groups
+                .iter()
+                .any(|group| group.as_ref() == crate::capabilities::SESSION_OUTLINE)
+        {
+            return Err(fields::ORDINALS);
+        }
+        Ok(())
+    }
+
+    /// Validate the list of exact positions before trying [`Self::mode`]. A
+    /// declaring runner must still look up every one of them before it serves a page.
+    pub fn ordinals(&self) -> Result<Option<&[u64]>, &'static str> {
+        let Some(ordinals) = self.ordinals.as_deref() else {
+            return Ok(None);
+        };
+        if self.from_ordinal.is_some()
+            || self.after_mid.is_some()
+            || self.view.is_some()
+            || self.limit.is_some()
+            || !(1..=MAX_ORDINALS).contains(&ordinals.len())
+            || ordinals.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err(fields::ORDINALS);
+        }
+        Ok(Some(ordinals))
     }
 
     /// Messages strictly after `mid` at `history_version`.
@@ -432,7 +491,12 @@ impl ReadRequest {
     /// Select tail, range or after-message mode. Return `from_ordinal` when
     /// combined with `after_mid`, or `history_version` when `after_mid` omits
     /// it. Normalize range ordinal 0 to 1. View validity is checked while decoding.
+    /// A list of ordinals is none of these modes and is refused here: call
+    /// [`Self::ordinals`] first with `session_outline`.
     pub fn mode(&self) -> Result<ReadMode<'_>, &'static str> {
+        if self.ordinals.is_some() {
+            return Err(fields::ORDINALS);
+        }
         match (&self.after_mid, self.from_ordinal, self.history_version) {
             (Some(_), Some(_), _) => Err(fields::FROM_ORDINAL),
             (Some(_), None, None) => Err(fields::HISTORY_VERSION),
@@ -479,6 +543,10 @@ pub struct ReadPage {
     /// 21-byte header; otherwise it is refused `reply_too_large`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub next_from_ordinal: Option<u64>,
+    /// Only on a page asked for by `ordinals`: the first number of that list that
+    /// the page leaves out. Ask again with the rest of the list from there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_ordinal: Option<u64>,
     /// The position of the last durable event covered by the same snapshot
     /// as this page: a JSON object, opaque to consumers. A subscription from
     /// it continues strictly after it. Absent on a session with no events
@@ -507,6 +575,7 @@ impl ReadPage {
             history_version,
             incarnation: incarnation.into(),
             next_from_ordinal: None,
+            next_ordinal: None,
             head: None,
             row_shape: None,
             sealed_through: None,
@@ -524,6 +593,11 @@ impl ReadPage {
 
     pub fn with_row_shape(mut self, row_shape: impl Into<String>) -> Self {
         self.row_shape = Some(row_shape.into());
+        self
+    }
+
+    pub fn with_next_ordinal(mut self, next_ordinal: u64) -> Self {
+        self.next_ordinal = Some(next_ordinal);
         self
     }
 

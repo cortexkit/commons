@@ -3071,9 +3071,6 @@ pub struct DisplayPage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newer: Option<String>,
     pub history_version: u64,
-    /// First requested list ordinal omitted because of `max_bytes`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub next_ordinal: Option<u64>,
     /// The chat's sealed border for this read, even if the page has no sealed rows.
     /// Present with `sealed_first`; zero means no sealed messages can be served.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3093,14 +3090,8 @@ impl DisplayPage {
             older: None,
             newer: None,
             history_version,
-            next_ordinal: None,
             sealed_through: None,
         }
-    }
-
-    pub fn with_next_ordinal(mut self, next_ordinal: u64) -> Self {
-        self.next_ordinal = Some(next_ordinal);
-        self
     }
 
     pub fn with_sealed_through(mut self, sealed_through: u64) -> Self {
@@ -3130,7 +3121,6 @@ impl DisplayPage {
             newer: page.newer.clone(),
             history_version: page.history_version,
             pruned_reasoning: page.pruned_reasoning.clone(),
-            next_ordinal: None,
             sealed_through: page.sealed_through,
         })
     }
@@ -4280,7 +4270,6 @@ mod tests {
             older: None,
             newer: None,
             history_version: 1,
-            next_ordinal: None,
             sealed_through: None,
         };
         assert_eq!(

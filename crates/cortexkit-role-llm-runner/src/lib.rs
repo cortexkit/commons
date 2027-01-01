@@ -359,7 +359,7 @@ pub mod capabilities {
     /// `session.history` with `form: "display"`: each entry as a canonical
     /// row (`display::DisplayRow`), cut only by the caller's `limits`.
     pub const HISTORY_DISPLAY: &str = "history_display";
-    /// Transcript facts and display history by an explicit list of ordinals.
+    /// Transcript facts, and `session.read` by an explicit list of ordinals.
     pub const SESSION_OUTLINE: &str = "session_outline";
     /// Opt-in client ids, per-call times, assistant completion times and
     /// reasoning summaries beside `session.read` message bodies.
@@ -766,10 +766,7 @@ pub mod capabilities {
         (TRANSCRIPT_READS, &[ops::SESSION_READ, ops::SESSION_HEAD]),
         (HOST_HISTORY, &[ops::SESSION_HISTORY]),
         (HISTORY_DISPLAY, &[ops::SESSION_HISTORY]),
-        (
-            SESSION_OUTLINE,
-            &[ops::SESSION_OUTLINE, ops::SESSION_HISTORY],
-        ),
+        (SESSION_OUTLINE, &[ops::SESSION_OUTLINE, ops::SESSION_READ]),
         (
             SEALED_FIRST,
             &[ops::SESSION_READ, ops::SESSION_HISTORY, ops::SESSION_HEAD],
