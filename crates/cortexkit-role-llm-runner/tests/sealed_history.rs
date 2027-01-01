@@ -663,6 +663,19 @@ fn sealed_history_read_opt_in_and_closed_rows() {
         serde_json::from_value(json!({"include_sealed":false})).unwrap();
     assert_eq!(serde_json::to_value(false_read).unwrap(), json!({}));
     assert_eq!(serde_json::to_value(false_history).unwrap(), json!({}));
+    assert_eq!(serde_json::to_string(&ReadRequest::tail()).unwrap(), "{}");
+    assert_eq!(
+        serde_json::to_string(&HistoryRequest::newest()).unwrap(),
+        "{}"
+    );
+    assert_eq!(
+        serde_json::to_string(&ReadRequest::tail().with_sealed_first(false)).unwrap(),
+        "{}"
+    );
+    assert_eq!(
+        serde_json::to_string(&HistoryRequest::newest().with_sealed_first(false)).unwrap(),
+        "{}"
+    );
     assert!(
         !serde_json::from_str::<ReadRequest>("{}")
             .unwrap()
@@ -736,6 +749,15 @@ fn sealed_history_read_opt_in_and_closed_rows() {
     }
     let page = round_trip::<HistoryPage>("history-closed.json");
     assert_eq!(page.row_shape.as_deref(), Some(row_shapes::BROCA));
+    assert_eq!(page.sealed_through, None);
+    assert_eq!(
+        round_trip::<ReadPage>("read-closed.json").sealed_through,
+        None
+    );
+    assert_eq!(
+        round_trip::<HeadMeta>("head-sealed-formats.json").sealed_through,
+        None
+    );
     assert_eq!(page.newer.as_deref(), Some("page-live"));
     assert!(page.messages[0].tool_times[0].provider_executed);
     page.check().unwrap();

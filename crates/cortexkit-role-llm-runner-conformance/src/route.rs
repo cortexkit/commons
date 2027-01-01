@@ -1,5 +1,7 @@
 //! What the suite needs from a runner's management route.
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 use serde_json::{json, Value};
 use subc_protocol::ErrorBody;
@@ -27,6 +29,15 @@ pub enum SubscribeOutcome {
     Refused(ErrorBody),
     /// Every event the runner sent, in order, until the stream went quiet.
     Events(Vec<Value>),
+}
+
+/// A subscription that stays open while the suite drives the runner.
+/// Dropping the handle must close the subscription.
+#[async_trait]
+pub trait OpenSubscription: Send {
+    /// Return the next bare `STREAM_DATA` body in wire order, or `None` if
+    /// the stream closed normally or no frame arrived within `wait`.
+    async fn next_frame(&mut self, wait: Duration) -> Result<Option<Value>, RouteFailure>;
 }
 
 /// The route closed or broke before the runner answered, for example
@@ -69,6 +80,18 @@ pub trait RunnerRoute: Send + Sync {
     /// reads finite replays, including while a held tool call waits without
     /// producing further events, and resumes from durable cursors as needed.
     async fn subscribe(&self, params: Value) -> Result<SubscribeOutcome, RouteFailure>;
+
+    /// Open a real `session.subscribe` and return once the runner accepts
+    /// it, even if it has no frames to send yet. Keep all frames (including
+    /// attach replay) available on the handle and allow other requests and
+    /// subscriptions on this route while it is open. Report refusals as
+    /// route failures naming the refusal; `None` means the hook is unsupported.
+    async fn open_subscription(
+        &self,
+        _params: Value,
+    ) -> Result<Option<Box<dyn OpenSubscription>>, RouteFailure> {
+        Ok(None)
+    }
 
     /// Observe display rows at live `message_started` receipt while driving
     /// `operation`. The start operation only sends; the join operation also

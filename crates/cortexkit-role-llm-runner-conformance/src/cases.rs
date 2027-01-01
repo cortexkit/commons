@@ -866,6 +866,9 @@ where
         name if name.starts_with("live_ids_") => {
             Box::pin(async move { crate::live_ids::run(case, name).await })
         }
+        name if name.starts_with("subscribe_lanes_") => {
+            Box::pin(async move { crate::subscribe_lanes::run(case, name).await })
+        }
         name if name.starts_with("block_order_") => {
             Box::pin(async move { crate::block_order::run(case, name).await })
         }

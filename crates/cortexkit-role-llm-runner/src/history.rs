@@ -69,6 +69,13 @@ pub struct HistoryRequest {
     /// exclusive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub before_ordinal: Option<u64>,
+    /// Fetch exactly these one-based positions in display form, subject to the byte cap.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_ordinals"
+    )]
+    pub ordinals: Option<Vec<u64>>,
     /// At most this many entries. The runner may cap it lower.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u64>,
@@ -89,6 +96,13 @@ pub struct HistoryRequest {
     /// Allow closed rows, including in display form. Only with `sealed_history`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_sealed: bool,
+    /// Prefer the sealed store. Also allows closed rows, even without `include_sealed`.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "crate::sealed::deserialize_sealed_first"
+    )]
+    pub sealed_first: bool,
     /// Only `raw` is served; `model` is refused naming `view`.
     #[serde(
         default,
@@ -129,6 +143,7 @@ pub enum HistoryForm {
 pub mod history_fields {
     pub const FORM: &str = "form";
     pub const LIMITS: &str = "limits";
+    pub const ORDINALS: &str = "ordinals";
 }
 
 fn deserialize_form<'de, D>(deserializer: D) -> Result<Option<HistoryForm>, D::Error>
@@ -136,6 +151,15 @@ where
     D: Deserializer<'de>,
 {
     crate::strict::optional(deserializer, history_fields::FORM, "\"raw\" or \"display\"")
+}
+
+fn deserialize_ordinals<'de, D>(deserializer: D) -> Result<Option<Vec<u64>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Vec::<u64>::deserialize(deserializer)
+        .map(Some)
+        .map_err(|error| serde::de::Error::custom(format_args!("ordinals: {error}")))
 }
 
 /// The position a well-formed [`HistoryRequest`] names.
@@ -165,6 +189,60 @@ impl HistoryRequest {
     /// The field an `invalid_params` refusal names when the group is undeclared.
     pub fn check_include_sealed<S: AsRef<str>>(&self, groups: &[S]) -> Result<(), &'static str> {
         crate::sealed::check_include_sealed(self.include_sealed, groups)
+    }
+
+    pub fn with_sealed_first(mut self, sealed_first: bool) -> Self {
+        self.sealed_first = sealed_first;
+        self
+    }
+
+    /// Check the opt-in against the runner's declared groups.
+    pub fn check_sealed_first<S: AsRef<str>>(&self, groups: &[S]) -> Result<(), &'static str> {
+        crate::sealed::check_sealed_first(self.sealed_first, groups)
+    }
+
+    /// Either opt-in allows a page of closed rows.
+    pub fn allows_closed_rows(&self) -> bool {
+        self.include_sealed || self.sealed_first
+    }
+
+    pub fn with_ordinals(mut self, ordinals: Vec<u64>) -> Self {
+        self.ordinals = Some(ordinals);
+        self
+    }
+
+    /// Check the opt-in against the runner's declared groups.
+    pub fn check_ordinals<S: AsRef<str>>(&self, groups: &[S]) -> Result<(), &'static str> {
+        if self.ordinals.is_some()
+            && !groups
+                .iter()
+                .any(|group| group.as_ref() == crate::capabilities::SESSION_OUTLINE)
+        {
+            return Err(history_fields::ORDINALS);
+        }
+        Ok(())
+    }
+
+    /// Validate the exact-position mode before trying [`Self::mode`]. A
+    /// declaring runner must still look up all requested ordinals before serving
+    /// any page. Other display-form restrictions also apply to this mode.
+    pub fn ordinals(&self) -> Result<Option<&[u64]>, &'static str> {
+        let Some(ordinals) = self.ordinals.as_deref() else {
+            return Ok(None);
+        };
+        if self.form() != HistoryForm::Display
+            || self.cursor.is_some()
+            || self.from_mid.is_some()
+            || self.before_mid.is_some()
+            || self.from_ordinal.is_some()
+            || self.before_ordinal.is_some()
+            || !(1..=200).contains(&ordinals.len())
+            || ordinals.windows(2).any(|pair| pair[0] >= pair[1])
+        {
+            return Err(history_fields::ORDINALS);
+        }
+        self.check_form()?;
+        Ok(Some(ordinals))
     }
 
     /// The newest page.
@@ -262,20 +340,15 @@ impl HistoryRequest {
     /// field an `invalid_params` refusal names: in display form, `media`
     /// or `include_originals` when given (a row always describes media by
     /// refs and carries no originals); `limits` outside display form; and
+    /// `ordinals` if given (use [`Self::ordinals`] first with `session_outline`);
     /// otherwise the second of `cursor`, `from_mid`, `before_mid`,
     /// `from_ordinal` and `before_ordinal` present, in that order.
     /// View validity is checked while decoding.
     pub fn mode(&self) -> Result<HistoryMode<'_>, &'static str> {
-        if self.form() == HistoryForm::Display {
-            if self.media.is_some() {
-                return Err(fields::MEDIA);
-            }
-            if self.include_originals {
-                return Err("include_originals");
-            }
-        } else if self.limits.is_some() {
-            return Err(history_fields::LIMITS);
+        if self.ordinals.is_some() {
+            return Err(history_fields::ORDINALS);
         }
+        self.check_form()?;
         let positions = [
             (
                 fields::CURSOR,
@@ -308,6 +381,20 @@ impl HistoryRequest {
             (None, None) => Ok(HistoryMode::Newest),
         }
     }
+
+    fn check_form(&self) -> Result<(), &'static str> {
+        if self.form() == HistoryForm::Display {
+            if self.media.is_some() {
+                return Err(fields::MEDIA);
+            }
+            if self.include_originals {
+                return Err("include_originals");
+            }
+        } else if self.limits.is_some() {
+            return Err(history_fields::LIMITS);
+        }
+        Ok(())
+    }
 }
 
 /// A `session.history` page. Decoded leniently.
@@ -337,6 +424,10 @@ pub struct HistoryPage {
     /// Closed raw pages use [`crate::sealed::row_shapes::BROCA`]. Never on display pages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row_shape: Option<String>,
+    /// The chat's sealed border for this read, even if the page has no sealed rows.
+    /// Present with `sealed_first`; zero means no sealed messages can be served.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_through: Option<u64>,
 }
 
 impl HistoryPage {
@@ -361,6 +452,7 @@ impl HistoryPage {
             newer: None,
             history_version,
             row_shape: None,
+            sealed_through: None,
         }
     }
 
@@ -371,6 +463,11 @@ impl HistoryPage {
 
     pub fn with_row_shape(mut self, row_shape: impl Into<String>) -> Self {
         self.row_shape = Some(row_shape.into());
+        self
+    }
+
+    pub fn with_sealed_through(mut self, sealed_through: u64) -> Self {
+        self.sealed_through = Some(sealed_through);
         self
     }
 

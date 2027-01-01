@@ -92,6 +92,7 @@ mod notice_keep;
 mod notices;
 mod on_spend_limit;
 mod spending_key;
+mod subscribe_lanes;
 pub use spending_key::{SpendingKeyProbe, SpendingKeyTrace};
 mod output_refs;
 mod plan_mid_run_apply;
@@ -164,7 +165,7 @@ pub use cortexkit_role_llm_runner as wire;
 pub use cortexkit_role_step_transform_provider as step_transform;
 pub use progress::{SuiteOptions, SuiteProgress};
 pub use report::{CaseOutcome, CaseReport, CaseSpec, SuiteReport, SuiteVerdict, CASES, NARROWINGS};
-pub use route::{envelope, Reply, RouteFailure, RunnerRoute, SubscribeOutcome};
+pub use route::{envelope, OpenSubscription, Reply, RouteFailure, RunnerRoute, SubscribeOutcome};
 pub use routed_accounts::RecordingRoutingPeer;
 pub use runner::{run_suite, run_suite_with, SetupError};
 pub use subject::{

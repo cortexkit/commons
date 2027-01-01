@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.144
+
+- Built with cortexkit-role-llm-runner 0.10.131. The cases for `session_outline` and `sealed_first` follow.
+- Implement `RunnerRoute::open_subscription` to let the `subscribe_lanes` cases observe simultaneous live streams and a switch between them. Without it, the kit checks finite captures and refusals but cannot prove live broadcast filtering or a gap-free switch.
+
 ## 0.19.142
 
 - Built with `cortexkit-role-llm-runner` 0.10.130. The cases for `subscribe_lanes` follow.

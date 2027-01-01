@@ -110,6 +110,7 @@ pub mod fields {
     /// end-of-turn word.
     pub const INCLUDE_TURN_END_WORD: &str = "include_turn_end_word";
     pub const INCLUDE_SEALED: &str = "include_sealed";
+    pub const SEALED_FIRST: &str = "sealed_first";
     pub const INCLUDE_DISPLAY_FACTS: &str = "include_display_facts";
 }
 
@@ -230,6 +231,13 @@ pub struct ReadRequest {
     /// Allow a page of closed rows. Send only to a runner declaring `sealed_history`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_sealed: bool,
+    /// Prefer the sealed store. Also allows closed rows, even without `include_sealed`.
+    #[serde(
+        default,
+        skip_serializing_if = "std::ops::Not::not",
+        deserialize_with = "crate::sealed::deserialize_sealed_first"
+    )]
+    pub sealed_first: bool,
     /// Add client ids, creation/completion times, reasoning summaries and per-call times
     /// beside message bodies. Only served by a runner declaring
     /// `read_display_facts`; absent means false.
@@ -349,6 +357,21 @@ impl ReadRequest {
         crate::sealed::check_include_sealed(self.include_sealed, groups)
     }
 
+    pub fn with_sealed_first(mut self, sealed_first: bool) -> Self {
+        self.sealed_first = sealed_first;
+        self
+    }
+
+    /// Check the opt-in against the runner's declared groups.
+    pub fn check_sealed_first<S: AsRef<str>>(&self, groups: &[S]) -> Result<(), &'static str> {
+        crate::sealed::check_sealed_first(self.sealed_first, groups)
+    }
+
+    /// Either opt-in allows a page of closed rows.
+    pub fn allows_closed_rows(&self) -> bool {
+        self.include_sealed || self.sealed_first
+    }
+
     /// The field an `invalid_params` refusal names when the request asks
     /// for display facts without the declared group.
     pub fn check_display_facts<S: AsRef<str>>(&self, groups: &[S]) -> Result<(), &'static str> {
@@ -465,6 +488,10 @@ pub struct ReadPage {
     /// Closed pages use [`crate::sealed::row_shapes::BROCA`]; absent on ordinary pages.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub row_shape: Option<String>,
+    /// The chat's sealed border for this read, even if the page has no sealed rows.
+    /// Present with `sealed_first`; zero means no sealed messages can be served.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_through: Option<u64>,
 }
 
 impl ReadPage {
@@ -482,6 +509,7 @@ impl ReadPage {
             next_from_ordinal: None,
             head: None,
             row_shape: None,
+            sealed_through: None,
         }
     }
 
@@ -496,6 +524,11 @@ impl ReadPage {
 
     pub fn with_row_shape(mut self, row_shape: impl Into<String>) -> Self {
         self.row_shape = Some(row_shape.into());
+        self
+    }
+
+    pub fn with_sealed_through(mut self, sealed_through: u64) -> Self {
+        self.sealed_through = Some(sealed_through);
         self
     }
 
@@ -2258,6 +2291,10 @@ pub struct HeadMeta {
     /// never takes absence for "nothing needed".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed_formats: Option<crate::sealed::Formats>,
+    /// Last ordinal served from the seal, on a runner declaring `sealed_first`.
+    /// Zero means none. The border can move in either direction at one history version.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_through: Option<u64>,
 }
 
 /// Host degradation under `restart_survival`. Other values remain readable
@@ -2519,11 +2556,17 @@ impl HeadMeta {
             released: None,
             reasoning_pruned: None,
             sealed_formats: None,
+            sealed_through: None,
         }
     }
 
     pub fn with_sealed_formats(mut self, formats: crate::sealed::Formats) -> Self {
         self.sealed_formats = Some(formats);
+        self
+    }
+
+    pub fn with_sealed_through(mut self, sealed_through: u64) -> Self {
+        self.sealed_through = Some(sealed_through);
         self
     }
 

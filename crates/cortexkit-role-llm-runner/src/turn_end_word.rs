@@ -15,6 +15,29 @@ pub(crate) fn valid(word: &str) -> bool {
             .any(|ch| ch.is_control() || matches!(ch, '\u{2028}' | '\u{2029}'))
 }
 
+/// Whether one line matches the plan's closing word (CONTRACT §9.27).
+/// The caller checks that the line is in its final-text position.
+pub fn is_closing_line(line: &str, word: &str) -> bool {
+    let line = line.trim();
+    if !valid(word) || line.contains(['\n', '\r', '\u{2028}', '\u{2029}']) {
+        return false;
+    }
+    let word = word.to_lowercase();
+    let matches_word = |text: &str| {
+        let text = text.to_lowercase();
+        text == word || text.strip_suffix('.') == Some(word.as_str())
+    };
+    matches_word(line)
+        || line
+            .strip_prefix('§')
+            .and_then(|line| line.split_once('§'))
+            .is_some_and(|(number, text)| {
+                !number.is_empty()
+                    && number.bytes().all(|byte| byte.is_ascii_digit())
+                    && matches_word(text.trim_start())
+            })
+}
+
 /// Decode the optional word from the verbatim plan. A present `null` is not a word.
 pub fn plan_turn_end_word(plan: &Map<String, Value>) -> Result<Option<String>, &'static str> {
     let Some(raw) = plan.get(PLAN_TURN_END_WORD) else {

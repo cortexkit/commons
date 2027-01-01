@@ -135,6 +135,11 @@ pub mod problem_names {
     pub const LIVE_IDS_WITHOUT_LIVE_EVENTS: &str = "live_ids_without_live_events";
     pub const BLOCK_ORDER_WITHOUT_LIVE_EVENTS: &str = "block_order_without_live_events";
     pub const SUBSCRIBE_LANES_WITHOUT_LIVE_EVENTS: &str = "subscribe_lanes_without_live_events";
+    pub const SESSION_OUTLINE_WITHOUT_HISTORY_DISPLAY: &str =
+        "session_outline_without_history_display";
+    pub const SESSION_OUTLINE_WITHOUT_READ_DISPLAY_FACTS: &str =
+        "session_outline_without_read_display_facts";
+    pub const SEALED_FIRST_WITHOUT_SEALED_HISTORY: &str = "sealed_first_without_sealed_history";
     pub const BLOCK_ORDER_WITHOUT_READ_DISPLAY_FACTS: &str =
         "block_order_without_read_display_facts";
     pub const MESSAGE_SENDERS_WITHOUT_HISTORY_DISPLAY: &str =
@@ -1044,6 +1049,21 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             capabilities::SUBSCRIBE_LANES,
             capabilities::LIVE_EVENTS,
             problem_names::SUBSCRIBE_LANES_WITHOUT_LIVE_EVENTS,
+        ),
+        (
+            capabilities::SESSION_OUTLINE,
+            capabilities::HISTORY_DISPLAY,
+            problem_names::SESSION_OUTLINE_WITHOUT_HISTORY_DISPLAY,
+        ),
+        (
+            capabilities::SESSION_OUTLINE,
+            capabilities::READ_DISPLAY_FACTS,
+            problem_names::SESSION_OUTLINE_WITHOUT_READ_DISPLAY_FACTS,
+        ),
+        (
+            capabilities::SEALED_FIRST,
+            capabilities::SEALED_HISTORY,
+            problem_names::SEALED_FIRST_WITHOUT_SEALED_HISTORY,
         ),
         (
             capabilities::BLOCK_ORDER,

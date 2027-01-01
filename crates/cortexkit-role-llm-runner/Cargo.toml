@@ -9,7 +9,7 @@
 # production build never pulls in the suite.
 [package]
 name = "cortexkit-role-llm-runner"
-version = "0.10.130"
+version = "0.10.131"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -71,6 +71,10 @@ required-features = ["test-vectors"]
 
 [[test]]
 name = "sealed_history"
+required-features = ["test-vectors"]
+
+[[test]]
+name = "session_outline"
 required-features = ["test-vectors"]
 
 [[test]]

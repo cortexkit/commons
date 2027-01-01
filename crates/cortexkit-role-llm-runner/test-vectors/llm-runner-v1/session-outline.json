@@ -1,0 +1,106 @@
+{
+  "chat": [
+    {"display": {"ordinal": 1, "mid": "hill", "written_at": 10, "row": {"role": "user", "text": "Café?", "client_message_id": "client-hill", "parts": [{"type": "text", "part": "0", "text": "Café?"}]}},
+     "raw": {"created_at": 8, "send_id": "send-hill"}},
+    {"display": {"ordinal": 2, "mid": "lake", "written_at": 20, "row": {"role": "user", "text": "", "parts": [{"type": "file", "part": "0", "url": "https://example.invalid/lake.png", "mime": "image/png"}]}}, "raw": {}},
+    {"display": {"ordinal": 3, "mid": "beam", "written_at": 30, "row": {"role": "user", "text": "Ready.", "sender": "cloud-beam", "notice": true, "speaks_for": {"agent_id": "rowan"}, "parts": [{"type": "text", "part": "0", "text": "Ready."}]}},
+     "raw": {"send_id": "notice-beam"}},
+    {"display": {"ordinal": 4, "mid": "kite", "written_at": 40, "row": {"role": "assistant", "text": "§4§ SENT.", "reply_method": "say", "turn_end_word": "sent", "parts": [
+      {"type": "text", "part": "0", "host": true, "text": "host words"},
+      {"type": "tool_call", "part": "1", "tool_call_id": "voice-1", "name": "say", "arguments": "{}", "outcome": "ok"},
+      {"type": "reasoning", "part": "2", "text": "Unshown reasoning."},
+      {"type": "text", "part": "3", "text": "§4§ SENT."}
+    ]}}, "raw": {"completed_at": 42, "run": {"run_id": "run-kite", "episode": "episode-kite", "final": true}}},
+    {"display": {"ordinal": 5, "mid": "trail", "written_at": 50, "row": {"role": "assistant", "text": "", "parts": [
+      {"type": "tool_call", "part": "0", "tool_call_id": "probe-1", "name": "native_probe", "arguments": "{}"},
+      {"type": "tool_call", "part": "1", "tool_call_id": "probe-2", "name": "native_probe", "arguments": "{}"},
+      {"type": "tool_call", "part": "2", "tool_call_id": "watch-1", "name": "watch", "arguments": "{}"}
+    ]}}, "raw": {"completed_at": 52, "run": {"run_id": "run-pine", "episode": "episode-pine", "final": false}, "tool_times": [
+      {"tool_call_id": "probe-1", "name": "probe"},
+      {"tool_call_id": "probe-2", "name": "probe", "outcome": "denied", "unanswered": "denied"}
+    ]}},
+    {"display": {"ordinal": 6, "mid": "wind", "written_at": 60, "row": {"role": "tool", "text": "", "parts": [
+      {"type": "tool_result", "part": "0", "tool_call_id": "probe-1", "is_error": true, "content": "Unavailable."}
+    ], "notices": [{"part": 0, "call_key": "call-probe", "send_id": "notice-wind", "sender": "wind-bell", "text": "Déjà.", "delivered_as": "tool_result", "speaks_for": {"agent_id": "alder"}}]}}, "raw": {}},
+    {"display": {"ordinal": 7, "mid": "pine", "written_at": 70, "row": {"role": "assistant", "text": "Try later.", "reply_method": "text", "parts": [{"type": "text", "part": "0", "text": "Try later."}]}},
+     "raw": {"run": {"run_id": "run-pine", "episode": "episode-pine", "final": true}}},
+    {"unlisted": 8}
+  ],
+  "views": [
+    {
+      "name": "Conversation",
+      "request": {"select": {"any": [
+        {"roles": ["user"], "sender": "none", "text": true},
+        {"roles": ["user"], "sender": "none", "files": true},
+        {"roles": ["assistant"], "reply_methods": ["say"], "calls": ["say"]},
+        {"roles": ["assistant"], "reply_methods": ["text"], "text": true}
+      ]}, "stretches": true},
+      "reply": {"entries": [
+        {"type": "message", "ordinal": 1, "mid": "hill", "role": "user", "text_bytes": 6, "at": 8, "send_mark": "da70355a8e0eded8", "client_mark": "e81facdbbc7ebee2"},
+        {"type": "message", "ordinal": 2, "mid": "lake", "role": "user", "text_bytes": 0, "at": 20, "files": 1},
+        {"type": "stretch", "from": {"ordinal": 3, "mid": "beam"}, "through": {"ordinal": 3, "mid": "beam"}, "messages": 1, "at": 30},
+        {"type": "message", "ordinal": 4, "mid": "kite", "role": "assistant", "text_bytes": 11, "at": 40, "done_at": 42, "closing_only": true, "reply_method": "say", "calls": [{"name": "say", "count": 1}], "run_mark": "bcd4e7320b1196d2", "final": true},
+        {"type": "stretch", "from": {"ordinal": 5, "mid": "trail"}, "through": {"ordinal": 6, "mid": "wind"}, "messages": 2, "at": 50, "done_at": 52, "calls": [{"name": "probe", "count": 2, "failed": 1, "unanswered": 1}, {"name": "watch", "count": 1}]},
+        {"type": "message", "ordinal": 7, "mid": "pine", "role": "assistant", "text_bytes": 10, "at": 70, "reply_method": "text", "run_mark": "152fe10ab94bb2f5", "final": true}
+      ], "covered": {"from": 1, "through": 8}, "older": false, "newer": false, "history_version": 3, "incarnation": "orchard"}
+    },
+    {
+      "name": "Activity",
+      "request": {"from_ordinal": 1, "select": {"any": [
+        {"sender": ["cloud-beam"], "notice": true},
+        {"reply_methods": ["none"], "calls": ["probe"]},
+        {"notices": ["wind-bell"]}
+      ]}, "stretches": true},
+      "reply": {"entries": [
+        {"type": "stretch", "from": {"ordinal": 1, "mid": "hill"}, "through": {"ordinal": 2, "mid": "lake"}, "messages": 2, "at": 8},
+        {"type": "message", "ordinal": 3, "mid": "beam", "role": "user", "text_bytes": 6, "at": 30, "sender": "cloud-beam", "notice": true, "speaks_for": {"agent_id": "rowan"}, "send_mark": "412ecfcbc46bad26"},
+        {"type": "stretch", "from": {"ordinal": 4, "mid": "kite"}, "through": {"ordinal": 4, "mid": "kite"}, "messages": 1, "at": 40, "done_at": 42, "calls": [{"name": "say", "count": 1}]},
+        {"type": "message", "ordinal": 5, "mid": "trail", "role": "assistant", "text_bytes": 0, "at": 50, "done_at": 52, "calls": [{"name": "probe", "count": 2, "failed": 1, "unanswered": 1}, {"name": "watch", "count": 1}], "run_mark": "152fe10ab94bb2f5"},
+        {"type": "message", "ordinal": 6, "mid": "wind", "role": "tool", "text_bytes": 0, "at": 60, "notices": [{"sender": "wind-bell", "send_mark": "adf21bed876a159a", "text_bytes": 7, "speaks_for": {"agent_id": "alder"}}]},
+        {"type": "stretch", "from": {"ordinal": 7, "mid": "pine"}, "through": {"ordinal": 7, "mid": "pine"}, "messages": 1, "at": 70}
+      ], "covered": {"from": 1, "through": 8}, "older": false, "newer": false, "history_version": 3, "incarnation": "orchard"}
+    }
+  ],
+  "outline_refusals": [
+    {"name": "conflicting_seeks", "request": {"from_ordinal": 2, "before_ordinal": 3}, "refusal": {"code": "invalid_params", "detail": {"field": "before_ordinal"}}},
+    {"name": "limit_zero", "request": {"limit": 0}, "refusal": {"code": "invalid_params", "detail": {"field": "limit"}}},
+    {"name": "limit_over_maximum", "request": {"limit": 1001}, "refusal": {"code": "invalid_params", "detail": {"field": "limit"}}},
+    {"name": "empty_select", "request": {"select": {"any": []}}, "refusal": {"code": "invalid_params", "detail": {"field": "select"}}},
+    {"name": "empty_pattern", "request": {"select": {"any": [{}]}}, "refusal": {"code": "invalid_params", "detail": {"field": "select"}}},
+    {"name": "too_many_patterns", "request": {"select": {"any": [
+      {"text":true}, {"text":true}, {"text":true}, {"text":true}, {"text":true}, {"text":true},
+      {"text":true}, {"text":true}, {"text":true}, {"text":true}, {"text":true}, {"text":true},
+      {"text":true}, {"text":true}, {"text":true}, {"text":true}, {"text":true}
+    ]}}, "refusal": {"code": "invalid_params", "detail": {"field": "select"}}},
+    {"name": "unknown_method", "request": {"select": {"any": [{"reply_methods": ["voice"]}]}}, "refusal": {"code": "invalid_params", "detail": {"field": "select"}}},
+    {"name": "misspelled_request_member", "request": {"stretch": true}, "refusal": {"code": "invalid_params", "detail": {"field": "stretch"}}},
+    {"name": "unknown_anchor", "request": {"before_ordinal": 9}, "refusal": {"code": "unknown_ordinal"}}
+  ],
+  "history_refusals": [
+    {"name": "ordinals_in_raw", "request": {"form": "raw", "ordinals": [2]}, "refusal": {"code": "invalid_params", "detail": {"field": "ordinals"}}},
+    {"name": "ordinals_with_cursor", "request": {"form": "display", "cursor": "older-2", "ordinals": [2]}, "refusal": {"code": "invalid_params", "detail": {"field": "ordinals"}}},
+    {"name": "ordinals_empty", "request": {"form": "display", "ordinals": []}, "refusal": {"code": "invalid_params", "detail": {"field": "ordinals"}}},
+    {"name": "ordinals_duplicate", "request": {"form": "display", "ordinals": [2, 2]}, "refusal": {"code": "invalid_params", "detail": {"field": "ordinals"}}},
+    {"name": "ordinals_descending", "request": {"form": "display", "ordinals": [2, 1]}, "refusal": {"code": "invalid_params", "detail": {"field": "ordinals"}}},
+    {"name": "ordinals_too_long", "request": {"form": "display", "ordinals": [
+      1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,
+      26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,
+      51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,
+      76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100,
+      101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,121,122,123,124,125,
+      126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142,143,144,145,146,147,148,149,150,
+      151,152,153,154,155,156,157,158,159,160,161,162,163,164,165,166,167,168,169,170,171,172,173,174,175,
+      176,177,178,179,180,181,182,183,184,185,186,187,188,189,190,191,192,193,194,195,196,197,198,199,200,201
+    ]}, "refusal": {"code": "invalid_params", "detail": {"field": "ordinals"}}},
+    {"name": "ordinals_unlisted", "request": {"form": "display", "ordinals": [7, 8]}, "refusal": {"code": "unknown_ordinal"}}
+  ],
+  "sealed_first": {
+    "read_request": {"include_sealed": true, "sealed_first": true},
+    "history_request": {"form": "display", "ordinals": [1, 4], "sealed_first": true, "max_bytes": 100},
+    "head": {"first_ordinal": 6, "last_ordinal": 8, "history_version": 3, "incarnation": "orchard", "sealed_through": 4},
+    "raw_read": {"messages": [], "history_version": 3, "incarnation": "orchard", "sealed_through": 0},
+    "raw_history": {"messages": [], "history_version": 3, "incarnation": "orchard", "sealed_through": 0},
+    "display_history": {"messages": [{"ordinal": 1, "mid": "hill", "written_at": 10, "row": {"role": "user", "text": "Café?", "client_message_id": "client-hill", "parts": [{"type": "text", "part": "0", "text": "Café?"}]}}], "history_version": 3, "incarnation": "orchard", "sealed_through": 4, "next_ordinal": 4},
+    "fallback_history": {"messages": [{"ordinal": 1, "mid": "hill", "written_at": 10, "row": {"role": "user", "text": "Café?", "client_message_id": "client-hill", "parts": [{"type": "text", "part": "0", "text": "Café?"}]}}], "history_version": 3, "incarnation": "orchard", "sealed_through": 0, "next_ordinal": 4}
+  }
+}

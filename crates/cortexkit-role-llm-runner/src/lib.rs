@@ -64,6 +64,7 @@ pub mod host_start;
 pub mod kept_parts;
 pub mod live;
 pub mod message_marks;
+pub mod outline;
 pub mod output_refs;
 pub mod plan_notes;
 pub mod plan_view;
@@ -192,6 +193,8 @@ pub mod ops {
     /// The session's whole active-path history, including entries below native
     /// markers, paged by opaque cursors. On demand only. In `host_history`.
     pub const SESSION_HISTORY: &str = "session.history";
+    /// A page of transcript facts without message contents, in `session_outline`.
+    pub const SESSION_OUTLINE: &str = "session.outline";
     /// A run's terminal state and final message. In `run_ops`.
     pub const RUN_RESULT: &str = "run.result";
     /// A run's current state without reading its transcript. In `run_status`.
@@ -356,6 +359,8 @@ pub mod capabilities {
     /// `session.history` with `form: "display"`: each entry as a canonical
     /// row (`display::DisplayRow`), cut only by the caller's `limits`.
     pub const HISTORY_DISPLAY: &str = "history_display";
+    /// Transcript facts and display history by an explicit list of ordinals.
+    pub const SESSION_OUTLINE: &str = "session_outline";
     /// Opt-in client ids, per-call times, assistant completion times and
     /// reasoning summaries beside `session.read` message bodies.
     pub const READ_DISPLAY_FACTS: &str = "read_display_facts";
@@ -690,6 +695,8 @@ pub mod capabilities {
 
     /// Moves and reads that leave closed history in its original stores.
     pub const SEALED_HISTORY: &str = "sealed_history";
+    /// Read sealed messages from their sealed store first.
+    pub const SEALED_FIRST: &str = "sealed_first";
 
     /// Every capability group, with the ops a runner that declares the group
     /// must serve. A group adds no op of its own when it only adds fields to
@@ -759,6 +766,14 @@ pub mod capabilities {
         (TRANSCRIPT_READS, &[ops::SESSION_READ, ops::SESSION_HEAD]),
         (HOST_HISTORY, &[ops::SESSION_HISTORY]),
         (HISTORY_DISPLAY, &[ops::SESSION_HISTORY]),
+        (
+            SESSION_OUTLINE,
+            &[ops::SESSION_OUTLINE, ops::SESSION_HISTORY],
+        ),
+        (
+            SEALED_FIRST,
+            &[ops::SESSION_READ, ops::SESSION_HISTORY, ops::SESSION_HEAD],
+        ),
         (READ_DISPLAY_FACTS, &[ops::SESSION_READ]),
         (CALL_OUTCOMES, &[]),
         (SEND_IDS, &[ops::SESSION_READ, ops::SESSION_HISTORY]),
