@@ -3,6 +3,7 @@
 ## 0.10.129
 
 - **For runners and coordinators:** new opt-in group `kept_items` (§10.2) keeps an unchanged optional item's last answer when its provider gives no answer on refresh. With an explicit `refetch`, a runner instead refuses `fetch_unavailable` and the coordinator can retry the same plan. `capabilities::KEPT_ITEMS` requires `session_change` and adds no operation.
+- **For runners and apps:** `session-read-direct/v1` (`SESSION_READ_DIRECT_CAPABILITY`) in a runner's manifest says that reading a chat never waits for its running turn and never slows it (§4.1). An app reads ahead only where it stands.
 
 ## 0.10.128
 

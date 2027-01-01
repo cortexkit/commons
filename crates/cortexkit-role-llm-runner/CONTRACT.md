@@ -694,6 +694,14 @@ member it keeps that runner's current read admission.
 `{from_ordinal?, after_mid?, history_version?, lineage_id?, limit?, max_bytes?,
 include_originals?, view?, media?, tool_media?, include_rich_ui?, include_reply_method?, include_turn_end_word?, include_display_facts?}` (`ReadRequest`).
 
+- [pinned] **Reads that disturb nobody** (added in 0.10.129). A runner whose reads
+  come from its own store or straight from the host's, without asking the program
+  that runs the chat, lists `session-read-direct/v1` (`SESSION_READ_DIRECT_CAPABILITY`)
+  in its manifest's `capabilities.provides`. Such a read doesn't wait for a running
+  turn and doesn't slow one down. The word holds for every program that the runner
+  drives, so a runner leaves it out as long as one of them has to be asked. An app
+  that reads ahead, before the person scrolls, does so only where the word stands.
+  Without the word nothing else changes: reads work as before.
 - [pinned] **Tail.** No cursor means the newest page of the active path.
 - [pinned] **Range.** `from_ordinal` reads forward from that ordinal. 0 and 1
   both mean from the first entry. The whole active path is available, even
