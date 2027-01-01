@@ -74,7 +74,7 @@ fn outline_and_sealed_first_advertise_their_dependencies_and_ops() {
     }
     for (capability, op) in [
         (caps::SESSION_OUTLINE, "session.outline"),
-        (caps::SESSION_OUTLINE, "session.history"),
+        (caps::SESSION_OUTLINE, "session.read"),
         (caps::SEALED_FIRST, "session.read"),
         (caps::SEALED_FIRST, "session.history"),
         (caps::SEALED_FIRST, "session.head"),
