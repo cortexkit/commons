@@ -298,12 +298,15 @@ async fn first_nonwait<S: LlmRunnerSubject<Route: RunnerRoute>>(
                 .first()
                 .is_some_and(|request| request["card"] != "never");
         }
-        if cause != "lost_answer" && head(&session.route).await?.waiting_send.is_some() {
+        if head(&session.route).await?.waiting_send.is_some() {
             return Err(format!(
                 "wait_for_account (§9.35): {cause} became an account-waiting send"
             ));
         }
-        if models(case, &session.name).await? != before {
+        // Without an answer, the run may start on the choice that routing made for
+        // the run before it (§12.1), so that a person's words don't wait.
+        let allowed = usize::from(cause == "lost_answer");
+        if models(case, &session.name).await? > before + allowed {
             return Err(format!("wait_for_account (§9.35): {cause} bypassed the first routing answer and reached the model"));
         }
     }

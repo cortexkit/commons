@@ -4894,19 +4894,21 @@ Model-view reads and replacement-entry pages are not part of this contract.
     run's error, and MUST NOT resend it automatically. The owner may send the
     words again only as a new send after changing something, such as editing
     the message or attachment;
-  - `routing_refused` (`send::REASON_ROUTING_REFUSED`): routing refused the
-    account before any provider attempt;
+  - `routing_refused` (`send::REASON_ROUTING_REFUSED`): an older word for a
+    start that routing refused. Readers go on treating it as they did; since
+    0.10.136 a runner writes `start_refused` instead, because the run's `class`
+    then says whether waiting can help;
   - `catalog_withdrawn` (`send::REASON_CATALOG_WITHDRAWN`, added in 0.10.52):
     the model list was withdrawn when the send's run was due, so no request
     left the computer (§14.8);
   - `start_refused` (`send::REASON_START_REFUSED`, added in 0.10.82): the send's
-    own run was refused before its first step, for example because no sign-in for
-    its model's provider is left (`provider_not_signed_in`) or its model isn't in
-    the list any more (`model_unknown`). The answer carries the run's `run_id`.
+    own run was refused before its first step, for example because routing gave
+    it no account, no sign-in for its model's provider is left
+    (`provider_not_signed_in`) or its model isn't in the list any more
+    (`model_unknown`). The answer carries the run's `run_id`.
     The run ends `error` with no model step, and its `class` and `provider_code`
-    say why. The reasons with a name of their own (`routing_refused`,
-    `catalog_withdrawn`, `credential_vault_unavailable`, `spend_limit_reached`)
-    stay as they are;
+    say why. The reasons with a name of their own (`catalog_withdrawn`,
+    `credential_vault_unavailable`, `spend_limit_reached`) stay as they are;
   - `credential_vault_unavailable` (`send::REASON_CREDENTIAL_VAULT_UNAVAILABLE`,
     added in 0.10.56): the run got no credential from the reloading vault
     within the five minutes described above, so it never started;

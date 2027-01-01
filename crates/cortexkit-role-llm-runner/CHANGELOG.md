@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.136
+
+- §9: a queued send whose start routing refused ends `not_delivered` with `start_refused`, whose run error says whether waiting can help. `routing_refused` stays a word that readers know and that no runner writes any more.
+
 ## 0.10.135
 
 - A stretch of `session.outline` says how many thoughts it holds (`thoughts`) and how many messages reached the chat from a module in it (`arrivals`), so that an app can sum up old work in one line. A listed message has `thoughts`, too. `outline::message` and `outline::Stretch` count them.
