@@ -1,6 +1,6 @@
 [package]
 name = "cortexkit-store"
-version = "0.5.15"
+version = "0.5.16"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -10,7 +10,13 @@ include = ["src/**", "tests/**", "README.md", "CHANGELOG.md", "causes-cortexkit-
 
 [features]
 default = ["sqlite"]
-sqlite = ["dep:rusqlite", "dep:serde_json"]
+sqlite = ["dep:rusqlite", "dep:serde_json", "dep:sha2", "dep:libc"]
+# Builds a new database from what can still be read of a damaged one. Off by
+# default: a program calls it, and only one that has said what its tables mean.
+repair = ["sqlite", "dep:fs2", "dep:rustix"]
+# With `repair`: damages databases on purpose, for this crate's tests and for
+# those of the programs that use it. Not for production use.
+test-support = []
 
 [dependencies]
 cortexkit-causes = { version = "0.1.1", path = "../cortexkit-causes" }
@@ -18,9 +24,20 @@ cortexkit-store-types = { version = "0.2.1", path = "../cortexkit-store-types" }
 cortexkit-lease = { version = "0.1.16", path = "../cortexkit-lease" }
 rusqlite = { version = "0.43", features = ["bundled"], optional = true }
 serde_json = { version = "1", optional = true }
+sha2 = { version = "0.10", optional = true }
+fs2 = { version = "0.4", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { version = "0.2", optional = true }
+rustix = { version = "1", features = ["fs"], optional = true }
 
 [dev-dependencies]
 rusqlite = { version = "0.43", features = ["hooks"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"
+
+[[test]]
+name = "repair"
+path = "tests/repair/main.rs"
+required-features = ["repair", "test-support"]

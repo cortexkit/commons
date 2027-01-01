@@ -191,6 +191,8 @@ lint() {
     run_step 'Clippy (default target)' cargo clippy --workspace --all-targets --locked -- -D warnings
     # Its feature `tokio` is off by default, so the workspace build leaves it out.
     run_step 'Clippy (proxy connections with Tokio)' cargo clippy -p cortexkit-tls --all-targets --all-features --locked -- -D warnings
+    # So are the store's features `repair` and `test-support`.
+    run_step 'Clippy (repair of a damaged store)' cargo clippy -p cortexkit-store --all-targets --all-features --locked -- -D warnings
     if [ -z "${GATE_CI_OS:-}" ] || [ "$GATE_CI_OS" = ubuntu-latest ]; then
         run_step 'Clippy (Windows GNU target)' cargo clippy --workspace --all-targets --locked --target x86_64-pc-windows-gnu -- -D warnings
         # A package-only build can enable different features from a workspace build.
@@ -205,6 +207,7 @@ test_stage() {
     run_step 'Doctor runner and conformance fixtures' cargo test --locked --no-fail-fast -p cortexkit-doctor -p cortexkit-doctor-conformance --features cortexkit-doctor/runner-test-fixture,cortexkit-doctor-conformance/test-fixture
     run_step 'Shipped vector feature tests' cargo test --locked -p cortexkit-role-agent-data -p cortexkit-role-compaction-provider -p cortexkit-role-step-transform-provider -p cortexkit-role-llm-runner@0.10 -p cortexkit-role-tool-provider -p cortexkit-anthropic-policy -p cortexkit-chatgpt-policy -p cortexkit-role-agent-inbox -p cortexkit-role-agent-orchestrator -p cortexkit-role-classifier -p cortexkit-role-routing -p cortexkit-model-batch -p cortexkit-role-extractor -p cortexkit-rich-ui-syntax@0.4 -p cortexkit-llm-tools -p cortexkit-role-media@0.3 -p cortexkit-doctor -p cortexkit-fleet-records -p cortexkit-session-description -p cortexkit-causes -p cortexkit-restore -p cortexkit-mail-source --features test-vectors
     run_step 'Proxy connections with Tokio' cargo test --locked -p cortexkit-tls --all-features
+    run_step 'Repair of a damaged store' cargo test --locked -p cortexkit-store --all-features
     # Ignored by default: it needs the Rust target and the linker that lint's Windows checks need.
     run_step 'Name, version and icon of a cross-built Windows program' cargo test --locked -p cortexkit-windows-program-info --test built_program -- --ignored
     run_step 'Mutation runner positive controls (nextest required)' env CK_MUTATE_REQUIRE_NEXTEST=1 cargo test -p cortexkit-mutate --locked

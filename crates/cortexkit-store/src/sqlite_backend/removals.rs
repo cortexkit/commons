@@ -196,6 +196,15 @@ pub fn open_sqlite_with_removals(
     options: SqliteOpenOptions,
     handler: &dyn RemovalsHandler,
 ) -> Result<SqliteStore, StoreError> {
+    open_with_removals(descriptor, options, handler, OnLostCommits::DontLook)
+}
+
+pub(super) fn open_with_removals(
+    descriptor: &StorageDescriptor,
+    options: SqliteOpenOptions,
+    handler: &dyn RemovalsHandler,
+    on_lost_commits: OnLostCommits,
+) -> Result<SqliteStore, StoreError> {
     initialize_sqlite()?;
     // All three checks run before anything touches the disk.
     let path = sqlite_path(descriptor)?;
@@ -210,8 +219,12 @@ pub fn open_sqlite_with_removals(
         Arc::from(lease),
         AppliedRemovals::Allow,
         u64::MAX,
+        on_lost_commits,
     )?;
-    let journal_seq = replay_journal(&store, &path, descriptor, handler, Target::Live)?;
+    let journal_seq = match replay_journal(&store, &path, descriptor, handler, Target::Live) {
+        Ok(journal_seq) => journal_seq,
+        Err(error) => return Err(store.fail_open(error)),
+    };
     store.removals = Some(Mutex::new(JournalWriter {
         path: journal_file(&path),
         next_seq: journal_seq + 1,
@@ -260,14 +273,16 @@ impl StoreLease {
         initialize_sqlite()?;
         let path = self.scratch_path(path.as_ref(), &options)?;
         let store = self.open_scratch_at(path, options, AppliedRemovals::Allow)?;
-        replay_journal(
+        match replay_journal(
             &store,
             &self.live_path,
             &self.descriptor,
             handler,
             Target::Scratch,
-        )?;
-        Ok(store)
+        ) {
+            Ok(_) => Ok(store),
+            Err(error) => Err(store.fail_open(error)),
+        }
     }
 }
 

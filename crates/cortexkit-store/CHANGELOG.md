@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.5.16
+
+- New feature `repair`: `repair::repair_sqlite` builds a new database from what can still be read of a damaged one,
+  says what is missing and puts it in place. The program says what a missing row of each table means and
+  decides about the things that miss something. The damaged files are kept in `damaged-store/` beside the database.
+  Every later repair and `SqliteStore::finished_repair` return the report until the program calls `acknowledge_repair`.
+- `SqliteOpener` opens a store with more choices. `look_for_lost_commits` says when the newest commits can no longer be
+  read, because an entry of the write-ahead log before them is damaged: `SqliteStore::lost_commits`. SQLite says nothing
+  about it. The log is kept in `damaged-store/`, and every such open reports the loss until the program calls
+  `acknowledge_lost_commits`. `refuse_lost_commits` makes the open end with the new error `StoreError::LostCommits`
+  instead. The other openers don't look.
+- `StoreLease::restore_database` puts a backup in the place of a database and moves the old one with its `-wal`, `-shm`
+  and `-journal` into `damaged-store/`. Replacing only `store.db` lets SQLite play the old log into the backup.
+- `StoreLease::give_up_cut_repair` gives up a repair that a crash cut and that no open can finish.
+- `kept_damaged_copies`, `delete_damaged_copy` and `delete_expired_damaged_copies` manage what is in `damaged-store/`.
+- An open for writing is refused as damaged when the database file is missing or empty while its write-ahead log still
+  holds data. SQLite deleted that log and began an empty database. A reset has to remove `store.db-wal` together with
+  `store.db` now, and a restore has to move both away first, as `StoreLease::restore_database` does.
+- An open that fails because the database is damaged no longer writes the write-ahead log into it and no longer removes
+  the log, which a repair needs.
+- An open for writing finishes a repair that a crash cut, or removes what is left of it, also without the feature
+  `repair`. It touches only what a repair of this crate has marked, and costs one question to the file system when there
+  is nothing. `read_schema_versions` reports such a database as unavailable.
+
 ## 0.5.15
 
 - A closure of `with_conn` or `with_conn_mut` that fails or panics after a raw `BEGIN` or `SAVEPOINT` no longer leaves its

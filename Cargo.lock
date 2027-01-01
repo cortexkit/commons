@@ -1440,14 +1440,17 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-store"
-version = "0.5.15"
+version = "0.5.16"
 dependencies = [
  "cortexkit-causes",
  "cortexkit-lease",
  "cortexkit-store-types",
+ "fs2",
  "libc",
  "rusqlite",
+ "rustix",
  "serde_json",
+ "sha2 0.10.9",
 ]
 
 [[package]]
