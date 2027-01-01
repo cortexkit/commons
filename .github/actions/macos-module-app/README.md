@@ -117,6 +117,9 @@ list. It changes nothing. It refuses a ZIP unless:
 - Apple's notarization ticket is in the app;
 - the `.sha256` file fits, if it lies beside the ZIP.
 
+If Apple can't be reached, or answers that its service has a fault, the action asks
+again after 30, 60 and 120 seconds. A refused app fails at once.
+
 For a rehearsal, set `notarized: false`, or `team-id: ad-hoc` for a build without
 a certificate.
 

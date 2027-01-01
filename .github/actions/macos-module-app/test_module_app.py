@@ -61,6 +61,8 @@ class FakeMac:
         self.entitlements = None
         self.notary = "Accepted"
         self.staple = 0
+        # What Apple's tools say before they answer, one for each call.
+        self.troubles = []
         self.says = f"{PROGRAM} {VERSION}\n"
 
     def __call__(self, command, **_):
@@ -119,6 +121,8 @@ class FakeMac:
 
     def xcrun(self, command):
         tool, action = command[1:3]
+        if self.troubles:
+            return self.answer(err=self.troubles.pop(0), code=1)
         if (tool, action) == ("notarytool", "submit"):
             return self.answer(json.dumps({"id": "submission", "status": self.notary}))
         if (tool, action) == ("notarytool", "log"):
@@ -591,6 +595,22 @@ class SigningTests(Case):
         self.failed("Apple didn't accept the app (Invalid): the program isn't signed", *self.credentials)
         self.mac.notary, self.mac.staple = "Accepted", 65
         self.failed("no ticket", *self.credentials)
+
+    def test_apple_is_asked_again_only_when_it_gave_no_answer(self):
+        offline = "Error: HTTPError(statusCode: nil, error: Error Domain=NSURLErrorDomain Code=-1009"
+        busy = "Error: HTTPError(statusCode: Optional(503), error: nil)"
+        refused = "Error: HTTPError(statusCode: Optional(403), error: nil)"
+        with mock.patch.object(module_app.time, "sleep") as sleep, contextlib.redirect_stderr(io.StringIO()):
+            self.mac.troubles = [refused]
+            self.failed("Optional(403)", *self.credentials)
+            sleep.assert_not_called()
+            self.mac.troubles = [offline] * 4
+            self.failed("Code=-1009", *self.credentials)
+            self.assertEqual([call.args for call in sleep.call_args_list], [(30,), (60,), (120,)])
+            self.mac.troubles = [offline, busy]
+            self.mac.calls.clear()
+            self.step(*self.build(*self.credentials))
+        self.assertEqual(len(self.mac.did("notarytool", "submit")), 3)
 
     def test_credentials_must_be_complete_and_need_a_certificate(self):
         self.failed("needs all three", *self.credentials[:4])

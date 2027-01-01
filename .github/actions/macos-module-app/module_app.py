@@ -21,6 +21,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple, Optional
@@ -448,18 +449,39 @@ def pack(module, app, archive):
     run("ditto", "-c", "-k", "--keepParent", app, archive)
 
 
+# How notarytool and stapler say that Apple didn't answer, or answered that its own service has a fault.
+UNREACHED = re.compile(r"statusCode: (nil|Optional\(5\d\d\))|NSURLErrorDomain")
+PAUSES = (30, 60, 120)
+
+
+def ask_apple(*command):
+    """Run a tool that talks to Apple, again after a pause if Apple couldn't be reached.
+
+    A release counts only when it was built in one go, so one second without a network would cost all of it.
+    Sending the same ZIP twice is harmless. An answer from Apple is never asked for again."""
+    for pause in PAUSES:
+        try:
+            return run(*command)
+        except ValueError as error:
+            if not UNREACHED.search(str(error)):
+                raise
+            print(f"Apple couldn't be reached, next try in {pause} seconds: {error}", file=sys.stderr, flush=True)
+            time.sleep(pause)
+    return run(*command)
+
+
 def notarize(app, archive, credentials):
     """Have Apple check the signed ZIP and fasten Apple's ticket to the app."""
     key, key_id, issuer = credentials
     login = ("--key", key, "--key-id", key_id, "--issuer", issuer)
-    answer = json.loads(run("xcrun", "notarytool", "submit", archive, *login, "--wait", "--output-format", "json").stdout)
+    answer = json.loads(ask_apple("xcrun", "notarytool", "submit", archive, *login, "--wait", "--output-format", "json").stdout)
     # notarytool also ends without an error when Apple refuses the app.
     if answer.get("status") != "Accepted":
-        reasons = run("xcrun", "notarytool", "log", answer.get("id"), *login).stdout.decode(errors="replace")
+        reasons = ask_apple("xcrun", "notarytool", "log", answer.get("id"), *login).stdout.decode(errors="replace")
         raise ValueError(f"Apple didn't accept the app ({answer.get('status')}): {reasons}")
     # A ZIP can't carry the ticket, but the app can.
-    run("xcrun", "stapler", "staple", app)
-    run("xcrun", "stapler", "validate", app)
+    ask_apple("xcrun", "stapler", "staple", app)
+    ask_apple("xcrun", "stapler", "validate", app)
 
 
 @contextlib.contextmanager
