@@ -429,6 +429,7 @@ format stays between the catalog and the runner.
 | `live_events` | `session.subscribe` with typed events, `seq` and the attach replay | §7.1 |
 | `live_ids` | `session.subscribe` with opt-in provisional display ids (requires `live_events`; added in 0.7.46) | §7.1 |
 | `block_order` | `session.subscribe` with opt-in block announcements and `order` on live frames, and `session.read`'s `part_orders` (requires `live_events` and `read_display_facts`; added in 0.10.24) | §7.1, §4.2 |
+| `subscribe_lanes` | `session.subscribe` with `lanes`: a subscription without the live words (requires `live_events`; added in 0.10.130) | §7.1 |
 | `message_senders` | `session.history`, `session.subscribe`; sender binding on display rows by `message_started`, and raw entries with `read_display_facts` (requires `history_display` and `live_events`; added in 0.7.47) | §4.7, §7.1 |
 | `step_events` | No added op; plain bus hints after native step recording | §14.3 |
 | `routed_accounts` | No added op; sign-in methods whose accounts the runner routes itself | §2, §9.3.3 |
@@ -604,6 +605,11 @@ format stays between the catalog and the runner.
   `session.subscribe` and `session.read`. A subscriber MUST NOT send
   `block_order: true` unless the runner declares `block_order`: an older
   runner rejects the unknown request field and refuses the whole subscribe.
+- [pinned] `subscribe_lanes` is a group of its own (added in 0.10.130),
+  declared only beside `live_events`. `check_describe` refuses it without that
+  group by name (`subscribe_lanes_without_live_events`) and checks it for
+  `session.subscribe`. A subscriber MUST NOT send `lanes` unless the runner
+  declares it, for the same reason.
 - [pinned] `message_senders` (added in 0.7.47) requires both
   `history_display` and `live_events`. `check_describe` reports each missing
   dependency by name (`message_senders_without_history_display`,
@@ -4315,6 +4321,39 @@ new members.
   running call, as before.
 - [informative] Rollout: readers that cleared tool state on a reset must
   stop doing so before runners turn current-step control replay on.
+- [pinned] **Without the live words (`subscribe_lanes`, added in 0.10.130).**
+  An app or a module that keeps many chats ready needs to know what was
+  stored and which runs started and ended, and not each word on its way.
+  1. The request's `lanes` (`live::SubscribeLanes`) is `["control"]` or
+     `["control", "display"]`, in either order. Absent means both, and then
+     the stream is exactly what it was before this group. Any other value
+     (an empty array, `["display"]` alone, a repeated or unknown name) is
+     refused `invalid_params {field: "lanes"}`.
+  2. With `["control"]`, every frame is a `control` event with its `cursor`:
+     the same records, in the same order, with the same members as on a
+     subscription to both lanes. No `display` event is sent: no delta,
+     `block_started`, `display_gap`, `display_reset` or `run_status`.
+  3. Attach replay keeps its durable half. A cursor or `"start"` attach
+     replays as always, and a `"live"` attach during a step replays that
+     step's control events. The display snapshot isn't sent, and the runner
+     doesn't build it.
+  4. `seq` counts the frames of this stream, so it rises by one from each
+     control event to the next. What the runner leaves out because of `lanes`
+     makes no jump.
+  5. `live_ids` and `block_order` concern the words. Without the display lane
+     they have no effect, also where they'd add a member to a control event:
+     `message_started` has no `live_id` and `tool_started` no `order`.
+     `limits` counts as always.
+  6. To get the words, the subscriber opens a second subscription with both
+     lanes from the cursor of the last control event it has applied, and ends
+     the first one once the second has sent its first frame or, with nothing
+     to send, was accepted. Both may deliver the same control event
+     meanwhile; it's applied idempotently by its ids. To stop getting words,
+     the same the other way round.
+- [informative] `run_status`, which says that a live run's wait began or
+  ended, belongs to the display lane. A subscriber without that lane that
+  shows such a wait reads `session.head` or `run.status` when it needs to
+  know; a wait that pauses the run arrives as `run_paused` anyway.
 
 ## 8. Model input
 

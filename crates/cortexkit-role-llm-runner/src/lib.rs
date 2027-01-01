@@ -399,6 +399,9 @@ pub mod capabilities {
     pub const LIVE_IDS: &str = "live_ids";
     /// Opt-in block announcements and `order` on live frames, with stored `part_orders`.
     pub const BLOCK_ORDER: &str = "block_order";
+    /// A subscription to the control lane alone, without the live words
+    /// ([`crate::live::SubscribeLanes`]). Requires [`LIVE_EVENTS`].
+    pub const SUBSCRIBE_LANES: &str = "subscribe_lanes";
     /// Module-principal sends have their attested sender and any supplied
     /// client message id on the display row before `message_started`.
     /// Requires both [`HISTORY_DISPLAY`] and [`LIVE_EVENTS`].
@@ -788,6 +791,7 @@ pub mod capabilities {
         (LIVE_EVENTS, &[ops::SESSION_SUBSCRIBE]),
         (LIVE_IDS, &[ops::SESSION_SUBSCRIBE]),
         (BLOCK_ORDER, &[ops::SESSION_SUBSCRIBE, ops::SESSION_READ]),
+        (SUBSCRIBE_LANES, &[ops::SESSION_SUBSCRIBE]),
         (
             MESSAGE_SENDERS,
             &[ops::SESSION_HISTORY, ops::SESSION_SUBSCRIBE],
