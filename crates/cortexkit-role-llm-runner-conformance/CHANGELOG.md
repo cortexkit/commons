@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.145
+
+- Goes with `cortexkit-role-llm-runner` 0.10.132. No case changed.
+
 ## 0.19.144
 
 - Built with cortexkit-role-llm-runner 0.10.131. The cases for `session_outline` and `sealed_first` follow.
