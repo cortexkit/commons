@@ -241,7 +241,7 @@ class TableTests(unittest.TestCase):
             # These three open no connection to the network. Full Disk Access, which the
             # third one needs, has no sentence.
             elif module.id == "cerebellum":
-                expected = {"AppleEvents": "Your Fonsos use Mail and Photoshop with this, only in the ways you allow."}
+                expected = {"AppleEvents": "Your Fonsos use Mail, Notes and Photoshop with this, only in the ways you allow."}
             elif module.id == "cerebellum-pim":
                 reads = "Browser and Computer Use reads"
                 expected = {
