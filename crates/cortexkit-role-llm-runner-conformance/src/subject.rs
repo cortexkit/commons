@@ -237,6 +237,10 @@ pub enum Capability {
     /// The `history_display` group: `session.history` with `form:
     /// "display"`, each entry as a canonical display row.
     HistoryDisplay,
+    /// Facts-only transcript pages and exact raw reads by ordinal (§4.10).
+    SessionOutline,
+    /// Read sealed messages from the seal ahead of the harness (§9.31.6).
+    SealedFirst,
     /// The `live_events` group: typed control and display events, `seq`
     /// on every frame and the attach replay of the step in flight on
     /// `session.subscribe`.
@@ -477,6 +481,8 @@ role_groups! {
     CallInputReceipt => CALL_INPUT_RECEIPT,
     UserCommands => USER_COMMANDS,
     HistoryDisplay => HISTORY_DISPLAY,
+    SessionOutline => SESSION_OUTLINE,
+    SealedFirst => SEALED_FIRST,
     LiveEvents => LIVE_EVENTS,
     LiveIds => LIVE_IDS,
     BlockOrder => BLOCK_ORDER,
@@ -2139,6 +2145,20 @@ pub trait LlmRunnerSubject: Harness {
         _session: &str,
     ) -> Result<Option<cortexkit_role_llm_runner::sealed::FreezeSealedRequest>, HarnessError> {
         Ok(None)
+    }
+
+    /// Make this part unreadable while keeping the session and part reference.
+    /// With `keep_own_rows`, preserve an independent copy of the part's rows;
+    /// otherwise leave no such copy. Return `false` if this state cannot be
+    /// arranged. Only the sealed-first fallback case uses this hook.
+    async fn damage_sealed_part(
+        &self,
+        _handle: &Self::Handle,
+        _session: &str,
+        _part: &cortexkit_role_llm_runner::sealed::SealedPart,
+        _keep_own_rows: bool,
+    ) -> Result<bool, HarnessError> {
+        Ok(false)
     }
 
     /// Whether the adapter can run the session-usage fixtures. Defaults keep

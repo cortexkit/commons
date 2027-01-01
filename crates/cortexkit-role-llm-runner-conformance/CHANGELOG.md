@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.19.146
+
+- `session_outline_*` compares the outline with display history and opted-in reads, walks both page directions, checks selection and stretches, and exercises exact-ordinal `session.read` with display facts and its refusals. It checks stable facts at run completion and, with orderly restart support, after reopening the chat. The main check always uses two ordinary runs and names the richer ingredients an adapter cannot arrange.
+- `sealed_first_*` checks the optional boundary, raw row shapes, display continuity, and fallback from a damaged seal. The new optional `LlmRunnerSubject::damage_sealed_part` fixture defaults to unsupported. It can exercise the fallback with independent own rows and the refusal without them separately; neither is required to run the ordinary sealed-read cases.
+- `wait_for_account_first_*` uses the real routing request trace to allow either store-first admission or a single promotion after a definite, waitable refusal. It checks stable conversation keys, retirement across restart, and that spending, selection and lost-answer outcomes don't spur a new waiting admission. The routing peer exposes `RecordingRoutingPeer::DROPPED_ACCOUNT_ANSWER` so adapters can forward a deliberately lost answer without sending an ERROR frame instead.
+
 ## 0.19.145
 
 - Goes with `cortexkit-role-llm-runner` 0.10.132. No case changed.

@@ -66,5 +66,20 @@
   "fork_answer.code_fork_account_blocked": {"case": "fork_answer_account_blocked_refusal", "bug_shaped": false},
   "fork_answer.retryable": {"case": "fork_answer_base_matches_digest", "bug_shaped": false},
   "tool_result_limit.hooks_first": {"case": "tool_result_hooks_first_replaced_key", "bug_shaped": false},
-  "saved_output": {"case": "saved_output_whole_text", "bug_shaped": false}
+  "saved_output": {"case": "saved_output_whole_text", "bug_shaped": false},
+  "session_outline.request": {"case": "session_outline_request", "bug_shaped": true},
+  "session_outline.page": {"case": "session_outline_page", "bug_shaped": true},
+  "session_outline.early_end": {"case": "session_outline_page", "bug_shaped": true},
+  "session_outline.message": {"case": "session_outline_message", "bug_shaped": true},
+  "session_outline.select": {"case": "session_outline_select_stretches", "bug_shaped": true},
+  "session_outline.stretches": {"case": "session_outline_select_stretches", "bug_shaped": true},
+  "session_outline.stability": {"case": "session_outline_stability", "bug_shaped": true},
+  "session_outline.ordinals": {"case": "session_outline_ordinals", "bug_shaped": true},
+  "session_outline.index": {"case": "session_outline_restart", "bug_shaped": true},
+  "sealed_first.request": {"case": "sealed_first_through", "bug_shaped": true},
+  "sealed_first.through": {"case": "sealed_first_through", "bug_shaped": true},
+  "sealed_first.rows": {"case": "sealed_first_rows_pages", "bug_shaped": true},
+  "sealed_first.pages": {"case": "sealed_first_rows_pages", "bug_shaped": true},
+  "sealed_first.version": {"case": "sealed_first_rows_pages", "bug_shaped": true},
+  "sealed_first.fallback": {"case": "sealed_first_fallback", "bug_shaped": true}
 }

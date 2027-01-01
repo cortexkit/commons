@@ -76,6 +76,8 @@ mod cache_policy;
 mod call_yield;
 mod plan_view;
 mod reply_method;
+mod sealed_first;
+mod session_outline;
 pub use call_yield::{CancelWithdrawBehavior, Mode as CallYieldFixture};
 pub type CallYieldSnapshot = call_yield::Snapshot;
 mod billing_owner;
@@ -214,6 +216,7 @@ fn new_incarnation() -> String {
     format!("{:032x}", u128::from_be_bytes(bytes))
 }
 const READ_FIELDS: &[&str] = &[
+    "ordinals",
     "include_display_facts",
     "include_rich_ui",
     "include_reply_method",
@@ -503,6 +506,8 @@ pub struct Defects {
     /// Declare `sealed_history` and `harness_move`, and name the formats:
     /// `valid`, or with the fault that the mode names.
     pub sealed_formats: Option<&'static str>,
+    pub sealed_first: Option<&'static str>,
+    pub session_outline: Option<&'static str>,
     pub service_tier: ServiceTierDefect,
     pub declare_retract_own_send: bool,
     pub retract_sender_refused: bool,
@@ -1125,6 +1130,7 @@ struct World {
     awaited_accounts: Mutex<BTreeSet<String>>,
     /// The move that freezes each session, by session name.
     moves: Mutex<BTreeMap<String, String>>,
+    test_seals: Mutex<BTreeMap<String, sealed_first::Seal>>,
 }
 
 /// Route requests in arrival order: the case marked current when each
@@ -3280,6 +3286,9 @@ impl Module {
         use cortexkit_role_llm_runner::{
             capabilities::ACCOUNT_FINAL_ON_RESUME, errors::causes::SPENDING_PLACEMENT_CHANGED,
         };
+        if wait_for_account::first_question_peer(&self.world, session).is_some() {
+            return Ok(false);
+        }
 
         let Some(peer) = self
             .world
@@ -4414,16 +4423,23 @@ impl Module {
                     // not serve its ops.
                     Ok(refuse("unknown_method", Some(json!({ "method": method }))))
                 } else if method == ops::SESSION_READ {
-                    Ok(self.read(session, &params))
+                    Ok(sealed_first::read(self, session, &params))
                 } else {
-                    Ok(self.head(stamp, session, &params))
+                    Ok(sealed_first::head(
+                        self,
+                        session,
+                        self.head(stamp, session, &params),
+                    ))
                 }
+            }
+            ops::SESSION_OUTLINE if self.world.serves(groups::SESSION_OUTLINE) => {
+                Ok(session_outline::outline(self, session, params))
             }
             ops::SESSION_HISTORY
                 if self.world.serves(groups::HOST_HISTORY)
                     || self.world.serves(groups::HISTORY_DISPLAY) =>
             {
-                Ok(self.history(session, &params))
+                Ok(sealed_first::history(self, session, &params))
             }
             ops::SESSION_PLAN_VIEW if self.world.serves(groups::PLAN_VIEW) => {
                 Ok(plan_view::read(self, session, &params))
@@ -6495,6 +6511,7 @@ impl Module {
         }
         let mut request: ReadRequest = match serde_json::from_value(params.clone()) {
             Ok(request) => request,
+            Err(e) if e.to_string().contains("ordinals") => return invalid("ordinals"),
             Err(e) if e.to_string().contains("tool_media") => return invalid("tool_media"),
             Err(e) if e.to_string().contains("media") => return invalid("media"),
             Err(_) => return invalid("view"),
@@ -6502,7 +6519,18 @@ impl Module {
         if self.world.defects.zero_skips_first && params["from_ordinal"] == 0 {
             request.from_ordinal = Some(2);
         }
-        let mode = match request.mode() {
+        if let Err(field) = request.check_ordinals(&self.world.groups) {
+            return invalid(field);
+        }
+        let ordinals = match request.ordinals() {
+            Ok(ordinals) => ordinals,
+            Err(field) => return invalid(field),
+        };
+        let mode = match if ordinals.is_some() {
+            Ok(ReadMode::Range { from_ordinal: 1 })
+        } else {
+            request.mode()
+        } {
             Ok(mode) => mode,
             Err(field) => return invalid(field),
         };
@@ -6533,6 +6561,9 @@ impl Module {
         }
         let sessions = self.sessions.lock().unwrap();
         let Some(sess) = sessions.get(session) else {
+            if ordinals.is_some() {
+                return refuse(errors::UNKNOWN_ORDINAL, None);
+            }
             if request.history_version.is_some() {
                 return refuse(errors::HISTORY_CHANGED, None);
             }
@@ -6557,7 +6588,10 @@ impl Module {
         }) {
             return refuse(errors::HISTORY_CHANGED, None);
         }
-        let limit = request.limit.unwrap_or(DEFAULT_LIMIT).min(MAXIMUM_LIMIT) as usize;
+        let limit = ordinals.map_or_else(
+            || request.limit.unwrap_or(DEFAULT_LIMIT).min(MAXIMUM_LIMIT) as usize,
+            <[u64]>::len,
+        );
         let cap = request
             .max_bytes
             .unwrap_or(DEFAULT_MAX_BYTES)
@@ -6582,6 +6616,14 @@ impl Module {
                     || message.calls.iter().all(|key| sess.calls[key].result)
             })
             .collect();
+        let all = if let Some(ordinals) = ordinals {
+            let Some(rows) = session_outline::exact_rows(&all, ordinals) else {
+                return refuse(errors::UNKNOWN_ORDINAL, None);
+            };
+            rows
+        } else {
+            all
+        };
         let (start, end) = match mode {
             ReadMode::Tail if !self.world.defects.tail_returns_oldest => {
                 let mut start = all.len();
@@ -6820,7 +6862,11 @@ impl Module {
         )
         .with_head(cursor(session, sess.events.len()));
         if end < all.len() {
-            page = page.with_next_from_ordinal(all[end].ordinal);
+            if ordinals.is_none() {
+                page = page.with_next_from_ordinal(all[end].ordinal);
+            } else if self.world.defects.session_outline != Some("omit_next_ordinal") {
+                page.next_ordinal = Some(all[end].ordinal);
+            }
         }
         let mut reply = media::page_with_tool_media(
             page,
@@ -8924,6 +8970,7 @@ impl FakeSubject {
                     rich_ui_replans: Mutex::new(BTreeMap::new()),
                     awaited_accounts: Mutex::new(BTreeSet::new()),
                     moves: Mutex::new(BTreeMap::new()),
+                    test_seals: Mutex::new(BTreeMap::new()),
                 })
             })
             .clone()
@@ -9851,6 +9898,16 @@ impl LlmRunnerSubject for FakeSubject {
         _session: &str,
     ) -> Result<Option<cortexkit_role_llm_runner::sealed::FreezeSealedRequest>, HarnessError> {
         Ok(sealed_formats::prepare(self))
+    }
+
+    async fn damage_sealed_part(
+        &self,
+        handle: &Self::Handle,
+        session: &str,
+        _part: &cortexkit_role_llm_runner::sealed::SealedPart,
+        keep_own_rows: bool,
+    ) -> Result<bool, HarnessError> {
+        Ok(sealed_first::damage(handle, session, keep_own_rows))
     }
 
     fn session_usage_fixtures(&self) -> bool {
@@ -11468,7 +11525,16 @@ impl LlmRunnerSubject for FakeSubject {
 
     async fn pause(&self) {
         self.poll_hooks();
-        for module in self.modules.lock().unwrap().clone() {
+        let modules = self.modules.lock().unwrap().clone();
+        let mut seen = BTreeSet::new();
+        for module in modules
+            .iter()
+            .rev()
+            .filter(|module| module.alive.load(Ordering::SeqCst))
+        {
+            wait_for_account::retry_first_questions(module, &mut seen);
+        }
+        for module in modules {
             module.poll_routing_pauses();
             spend_declined::recheck(&module);
             if self.defects.billing_owner_fixture {

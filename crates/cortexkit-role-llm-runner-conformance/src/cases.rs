@@ -760,6 +760,12 @@ where
         name if name.starts_with("kept_items_") => {
             Box::pin(async move { crate::kept_items::run(case, name).await })
         }
+        name if name.starts_with("session_outline_") => {
+            Box::pin(async move { crate::session_outline::run(case, name).await })
+        }
+        name if name.starts_with("sealed_first_") => {
+            Box::pin(async move { crate::sealed_first::run(case, name).await })
+        }
         "max_steps_seals_pending_calls"
         | "max_steps_final_step_completes"
         | "max_output_tokens_caps_response"

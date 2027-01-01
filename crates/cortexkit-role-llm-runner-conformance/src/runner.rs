@@ -222,6 +222,24 @@ where
                 } else if spec.name == crate::kept_items::RESTART {
                     crate::kept_items::restart(subject, &mut driver, work_dir, &declared, &mint)
                         .await
+                } else if spec.name == crate::wait_for_account::FIRST_RESTART {
+                    crate::wait_for_account::first_restart(
+                        subject,
+                        &mut driver,
+                        work_dir,
+                        &declared,
+                        &mint,
+                    )
+                    .await
+                } else if spec.name == crate::session_outline::RESTART {
+                    crate::session_outline::restart(
+                        subject,
+                        &mut driver,
+                        work_dir,
+                        &declared,
+                        &mint,
+                    )
+                    .await
                 } else if spec.name == "pool_reset_survives_restart" {
                     crate::pool_reset::restart(subject, work_dir, &mint).await
                 } else if spec.name == "input_token_cap_restart_between_episodes" {
@@ -777,6 +795,8 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             || spec.name.starts_with("on_spend_limit_")
             || spec.name == crate::refusal_causes::NAME
             || spec.name.starts_with("wait_for_account_")
+            || spec.name.starts_with("session_outline_")
+            || spec.name.starts_with("sealed_first_")
             || spec.name.starts_with("selected_turn_")
             || spec.name.starts_with("pool_reset_")
             || spec.name.starts_with("spend_check_wait_")
