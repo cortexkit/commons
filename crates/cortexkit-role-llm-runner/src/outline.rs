@@ -443,6 +443,9 @@ pub struct Message {
     pub send_mark: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client_mark: Option<String>,
+    /// Pieces of reasoning with something to read in them.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub thoughts: u64,
 }
 
 fn zero(count: &u64) -> bool {
@@ -477,7 +480,15 @@ impl Message {
             is_final: false,
             send_mark: None,
             client_mark: None,
+            thoughts: 0,
         }
+    }
+
+    /// How many messages reached the chat from a module with this one: itself,
+    /// and those that rode along on its tool results.
+    fn arrivals(&self) -> u64 {
+        let itself = self.role == "user" && (self.notice || self.sender.is_some());
+        u64::from(itself) + self.notices.len() as u64
     }
 }
 
@@ -636,6 +647,8 @@ pub fn message(
                 }
             }
             DisplayPart::File(_) => out.files += 1,
+            // A provider can keep its reasoning to itself and send an empty part.
+            DisplayPart::Reasoning(part) if !part.text.trim().is_empty() => out.thoughts += 1,
             DisplayPart::ToolCall(call) => {
                 tool_follows = true;
                 let id = call.tool_call_id.as_str();
@@ -721,6 +734,11 @@ pub struct Stretch {
     pub calls: Vec<CallCount>,
     #[serde(default, skip_serializing_if = "zero")]
     pub other_calls: u64,
+    #[serde(default, skip_serializing_if = "zero")]
+    pub thoughts: u64,
+    /// Messages that reached the chat from a module.
+    #[serde(default, skip_serializing_if = "zero")]
+    pub arrivals: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -729,6 +747,7 @@ pub struct Stretch {
 
 impl Stretch {
     pub fn from_message(message: Message) -> Self {
+        let arrivals = message.arrivals();
         let point = Point::new(message.ordinal, message.mid);
         let (calls, other_calls) = stretch_counts(message.calls, 0);
         Self {
@@ -737,6 +756,8 @@ impl Stretch {
             messages: 1,
             calls,
             other_calls,
+            thoughts: message.thoughts,
+            arrivals,
             at: message.at,
             done_at: message.done_at,
         }
@@ -755,6 +776,8 @@ impl Stretch {
             messages: self.messages.saturating_add(newer.messages),
             calls,
             other_calls,
+            thoughts: self.thoughts.saturating_add(newer.thoughts),
+            arrivals: self.arrivals.saturating_add(newer.arrivals),
             at: match (self.at, newer.at) {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),

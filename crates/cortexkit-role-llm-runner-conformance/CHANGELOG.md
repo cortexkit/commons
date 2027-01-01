@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.149
+
+- The `session_outline` cases compare `thoughts` and `arrivals` with the messages. Uses `cortexkit-role-llm-runner` 0.10.135.
+
 ## 0.19.148
 
 - The `kept_items` cases read what is absent from the plan in force and no longer from the frozen prefix. A runner that applies a refresh by an append failed four of them although it did everything right.

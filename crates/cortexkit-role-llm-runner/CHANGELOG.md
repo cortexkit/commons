@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.135
+
+- A stretch of `session.outline` says how many thoughts it holds (`thoughts`) and how many messages reached the chat from a module in it (`arrivals`), so that an app can sum up old work in one line. A listed message has `thoughts`, too. `outline::message` and `outline::Stretch` count them.
+
 ## 0.10.134
 
 - `effective.absent_items` names the optional items that are absent from the plan in force after a refresh, also after an append. The top-level `absent_items` goes on describing the frozen prefix. `Baseline::absent_items_in_force` chooses the right list.

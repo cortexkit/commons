@@ -612,6 +612,46 @@ fn next_random(state: &mut u64) -> u64 {
 }
 
 #[test]
+fn outline_stretches_count_thoughts_and_what_arrived() {
+    let text = |id, text| TextPart::new(id, text);
+    let thinking = DisplayRow::new(
+        "assistant",
+        vec![
+            DisplayPart::Reasoning(text("0", "First the hedge.")),
+            // A provider that keeps its reasoning to itself leaves these.
+            DisplayPart::Reasoning(text("1", "")),
+            DisplayPart::Reasoning(text("2", " \n")),
+            DisplayPart::Reasoning(text("3", "Then the gate.")),
+            DisplayPart::Text(text("4", "Done.")),
+        ],
+    );
+    let entry = DisplayEntry::new(1, "one", 10, thinking);
+    let mut first = message(&entry, MessageFacts::new(), |_| None);
+    assert_eq!(first.thoughts, 2);
+    first.notices = vec![runner::outline::NoticeMark::new("sample", "00", 5)];
+
+    let mut from_module = Message::new(2, "two", "user", 4);
+    from_module.sender = Some("sample".into());
+    let mut notice = Message::new(3, "three", "user", 4);
+    notice.notice = true;
+    // Without a mark nobody knows who wrote it, so it isn't counted.
+    let unmarked = Message::new(4, "four", "user", 4);
+    let mut answer = Message::new(5, "five", "assistant", 4);
+    answer.sender = Some("sample".into());
+
+    let whole = [first, from_module, notice, unmarked, answer]
+        .into_iter()
+        .map(runner::outline::Stretch::from_message)
+        .reduce(runner::outline::Stretch::join)
+        .unwrap();
+    assert_eq!((whole.thoughts, whole.arrivals), (2, 3));
+
+    let quiet = runner::outline::Stretch::from_message(Message::new(6, "six", "assistant", 1));
+    let quiet = serde_json::to_value(quiet).unwrap();
+    assert!(quiet.get("thoughts").is_none() && quiet.get("arrivals").is_none());
+}
+
+#[test]
 fn outline_random_forward_and_backward_pages_join_to_the_whole_chat() {
     let last = 4_109;
     let bounds = Some(Covered::new(1, last));
@@ -631,6 +671,8 @@ fn outline_random_forward_and_backward_pages_join_to_the_whole_chat() {
             let r = next_random(&mut random);
             row.at = r.is_multiple_of(2).then_some(r % 10_000);
             row.done_at = r.is_multiple_of(3).then_some(r % 5_000);
+            row.thoughts = r % 3;
+            row.notice = r.is_multiple_of(5);
             for i in 0..3 {
                 let mut call =
                     CallCount::new(format!("tool-{:03}", next_random(&mut random) % 147), 2);

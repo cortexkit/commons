@@ -2715,7 +2715,7 @@ answer without opening a message.
 - [pinned] `session_outline.message`: a listed message is `{type: "message",
   ordinal, mid, role, at?, done_at?, sender?, speaks_for?, joined?, notice?,
   runner_entry?, text_bytes, files?, closing_only?, reply_method?, calls?,
-  notices?, run_mark?, final?, send_mark?, client_mark?}`. Every member states a fact about the message's
+  notices?, run_mark?, final?, send_mark?, client_mark?, thoughts?}`. Every member states a fact about the message's
   display row (§4.7) without `limits`, or about its raw entry (§4.2) where the
   rule below says so, and a runner that keeps an index answers
   exactly as one that reads the rows (`outline::message`):
@@ -2751,6 +2751,8 @@ answer without opening a message.
     (the row's `notices`, §9.7). An answer to a question or a late result often
     reaches a running agent that way and never becomes a message of its own.
     Absent when there is none.
+  - `thoughts` (added in 0.10.135) is the number of the row's `reasoning` parts
+    with more than white space in them, absent when there is none.
   - `run_mark` tells which run the message belongs to, and `final: true` that it
     is the run's last message, both from the raw entry's `run` (§6). Without
     that fact both are absent. Two messages of one run carry the same mark.
@@ -2777,12 +2779,17 @@ answer without opening a message.
 - [pinned] `session_outline.stretches`: with `stretches: true`, the messages
   between the listed ones aren't left out without a word. Each longest row of
   covered messages that weren't listed is one entry `{type: "stretch", from:
-  {ordinal, mid}, through: {ordinal, mid}, messages, calls?, other_calls?, at?,
-  done_at?}`. `messages` is their number, `calls` adds theirs up
+  {ordinal, mid}, through: {ordinal, mid}, messages, calls?, other_calls?,
+  thoughts?, arrivals?, at?, done_at?}`. `messages` is their number, `calls` adds theirs up
   by name, in the order of the names' bytes (the first 64 names in that order;
   the calls of all others are counted in `other_calls`, so that two stretches
   can be joined without an error), and `at` is the earliest and `done_at` the latest time in the
-  row. A stretch doesn't count towards
+  row. `thoughts` adds theirs up, and `arrivals` is the number of messages that
+  reached the chat from a module there: each `role: "user"` message with
+  `notice: true` or a `sender`, and each item of `notices`. Both were added in
+  0.10.135 and are absent at 0, so from an older runner an absent one says
+  nothing. A reader for whom some senders are people lists those messages with
+  `select`, and then no stretch holds them. A stretch doesn't count towards
   `limit`. One that ends at the edge of a page may go on in the next: a reader
   joins the two by adding them up (`outline::Stretch::join`).
 - [pinned] `session_outline.stability`: at one (`history_version`,
