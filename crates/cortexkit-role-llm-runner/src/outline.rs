@@ -387,6 +387,8 @@ impl Covered {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 #[non_exhaustive]
+// A page is mostly messages, so boxing them would only add an allocation for each one.
+#[allow(clippy::large_enum_variant)]
 pub enum Entry {
     Message(Message),
     Stretch(Stretch),
