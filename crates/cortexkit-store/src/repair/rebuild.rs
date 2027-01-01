@@ -606,7 +606,7 @@ impl Rebuild<'_> {
         // Keep more dirty pages until commit so SQLite rewrites fewer of them
         // during the rebuild. The rollback journal still protects failed SQL
         // statements, such as a unique index creation that we retry as plain.
-        conn.pragma_update(None, "cache_size", -262_144)?;
+        conn.pragma_update(None, "cache_size", -131_072)?;
         conn.pragma_update(None, "foreign_keys", false)?;
         // Every row goes in as it was. The check at the end reports what breaks
         // a constraint.

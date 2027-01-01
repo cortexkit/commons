@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.19
+
+- A repair takes at most 128 MiB for the pages of the new database instead of
+  256 MiB, so that it also fits a computer with little memory.
+
 ## 0.5.18
 
 - Repairs keep more of the private rebuild in memory, so a part rebuilding a
