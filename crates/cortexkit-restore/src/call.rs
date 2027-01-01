@@ -35,6 +35,16 @@ pub struct Call {
     pub json: bool,
 }
 
+/// What can come with `--here` beside the run and the form of the answer.
+#[derive(Debug, Clone, Default, PartialEq)]
+#[non_exhaustive]
+pub struct HereExtras {
+    /// `--since`: when the chosen backup of this computer was made.
+    pub since: Option<u64>,
+    /// `--facts`: the module's own facts from the chosen backup, as it wrote them.
+    pub facts: Option<serde_json::Map<String, serde_json::Value>>,
+}
+
 impl Call {
     /// Parses the arguments after the subcommand name `restore` (for example
     /// `std::env::args_os().skip(2)` for a binary whose first argument is `restore`).
@@ -142,12 +152,28 @@ impl Call {
 
     /// Parses like [`Self::parse`] and also takes `--since <ms>`, which only goes
     /// with `--here`. For a module that lists the query `restore.here_since`.
+    /// Takes `--facts` as a wrong call; [`Self::parse_with_extras`] reads both.
     pub fn parse_with_since<I, S>(args: I) -> Result<(Self, Option<u64>), CallError>
     where
         I: IntoIterator<Item = S>,
         S: Into<OsString>,
     {
-        let mut since = None;
+        let (call, extras) = Self::parse_with_extras(args)?;
+        if extras.facts.is_some() {
+            return Err(CallError::new("unknown argument: --facts"));
+        }
+        Ok((call, extras.since))
+    }
+
+    /// Parses like [`Self::parse`] and also takes what goes only with `--here`:
+    /// `--since <ms>` for the query `restore.here_since`, and `--facts <JSON>`
+    /// for a module whose backup has facts for the plan (section 5).
+    pub fn parse_with_extras<I, S>(args: I) -> Result<(Self, HereExtras), CallError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        let mut extras = HereExtras::default();
         let mut rest = Vec::new();
         let mut args = args.into_iter().map(Into::into);
         while let Some(arg) = args.next() {
@@ -158,8 +184,19 @@ impl Call {
                     .filter(|text| text.bytes().all(|byte| byte.is_ascii_digit()))
                     .and_then(|text| text.parse().ok())
                     .ok_or_else(|| CallError::new("--since needs a time in milliseconds"))?;
-                if since.replace(ms).is_some() {
+                if extras.since.replace(ms).is_some() {
                     return Err(CallError::new("--since given twice"));
+                }
+                continue;
+            }
+            if arg == "--facts" {
+                let value = take_option_value(&mut args, "--facts", "a JSON object")?;
+                let facts = value
+                    .to_str()
+                    .and_then(|text| serde_json::from_str(text).ok())
+                    .ok_or_else(|| CallError::new("--facts needs a JSON object"))?;
+                if extras.facts.replace(facts).is_some() {
+                    return Err(CallError::new("--facts given twice"));
                 }
                 continue;
             }
@@ -171,10 +208,15 @@ impl Call {
             }
         }
         let call = Self::parse(rest)?;
-        if since.is_some() && !call.is_here() {
-            return Err(CallError::new("--since goes only with --here"));
+        for (name, given) in [
+            ("--since", extras.since.is_some()),
+            ("--facts", extras.facts.is_some()),
+        ] {
+            if given && !call.is_here() {
+                return Err(CallError::new(format!("{name} goes only with --here")));
+            }
         }
-        Ok((call, since))
+        Ok((call, extras))
     }
 
     /// Parses like [`Self::parse`], or writes the reason and one usage line to

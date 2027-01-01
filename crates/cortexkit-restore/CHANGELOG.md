@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.25
+
+- **For modules:** `Call::parse_with_extras` reads `--facts <JSON>` of `restore --here`, beside `--since`. Until now the contract described `--facts`, and the library refused it.
+
 ## 0.1.24
 
 - **For modules:** `todo_sentences` in the answer gives each row of `todo` your own sentence, which `ck restore` prints in a terminal. The library keeps it in `Answer::extra`. Contract text only.
