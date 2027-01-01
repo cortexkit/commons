@@ -34,6 +34,7 @@ Statements marked **[pinned]** are what other programs rely on.
 | `entries` | entry id to `this_computer` | entries that come back only on the computer that they are from |
 | `secrets` | prefixes | the beginnings of the names of the module's own secrets that the Credential Vault may bring back |
 | `keep_settings` | JSON pointers | settings that belong to one computer, such as a folder or a port. The new computer keeps its own values |
+| `check_first` | boolean, default `false` | since 0.1.23. The module's `--check` can rule out the whole restore, for example because this computer isn't connected with the right one. `ck` prepares and checks it before it downloads, places or changes anything for the others |
 
 **[pinned]** At most 32 modules in `after`, 256 `entries`, 16 `secrets`, 16 `aside` and 64 `keep_settings`. A prefix is 2 to 128 characters of
 `a-z`, `0-9`, `-`, `_` and `.`, and ends in `.` or `-`, so that `slack.` can't reach `slackbot.`. A module that stands in its own
@@ -146,6 +147,7 @@ extension, as in `aux.txt`). Entry paths differing only in ASCII letter case (`D
 ```
 <program> restore --here [--run <id>] --json                changes nothing; says what a restore would delete here
 <program> restore --here --since <ms> --json                the same for a backup of this computer itself, by hand; only for a module that lists `restore.here_since`
+<program> restore --here --facts <JSON> --json              the same with the module's own facts from the chosen backup, only if the backup has some (section 5)
 <program> restore <folder> --check [--run <id>] --json      changes no data; says whether it would work
 <program> restore <folder> [--run <id>] [--replace] --json  takes the data over, all or nothing
 <program> restore --undo <undo folder> [--run <id>] --json  puts back what was replaced
@@ -337,6 +339,9 @@ taking over agents, bringing back secrets) asks the service instead, on channel 
 - `step` is the module that is being worked on, absent between two. `phase` is `here`, `prepare`, `check`, `place`, `start` or `undo`. A module acts only
   in its own step. The order is: stop all modules, `here` for each, `remove_lost`, `prepare` for each, `settings`, then `check`,
   `place` and `start` for one module after the other. The service gives out a step only when every step before it is done, so the step itself says that they are. Steps that belong to no data of a module (`remove_lost`, `settings`) have `module` and `phase: "place"` without folders.
+- **A module with `check_first` is prepared and checked before the rest** (since 0.1.23), right after `remove_lost`. If it refuses there, the run ends, every module starts again as it was,
+  and the person reads the module's sentence. It's checked once more right before its `place`, because a long download can lie in between. Use it only if your check can judge at that
+  moment: nothing of any other module is back yet.
 - `folder` and `undo` are the only folders that count. `document_sha256` is the digest of `restore.json` as Backup and Restore wrote it; the
   service has it from that module itself. With `entries[].digest` it proves the contents.
 - `storage` is what the service gives the module at its registration, so a stopped program finds its data in the same place. The data
@@ -345,6 +350,16 @@ taking over agents, bringing back secrets) asks the service instead, on channel 
 - The module does exactly what the plan names. **It deletes for good only ids that stand in `lost_here` of the plan, under whichever module**;
   with one more it changes nothing and refuses with `plan_changed`.
 - `restore.active` names the run that is under way, or has no `run`. Backup and Restore asks it before every backup and makes none meanwhile. `half_placed` lists the modules whose data a restore or its undo has begun to replace and not finished. It stands there without a `run` too, after a stopped restore for example, until the module is whole again: back with the restored data, or as before. Backup and Restore leaves such a module's folder unread and keeps its last copy. A module that is only held, with its data untouched, isn't in the list. An older service sends no `half_placed`; `[]` says that every module is whole.
+
+**Facts for the plan** (since 0.1.23). A module that can tell from a small piece of its data whether a backup fits this computer doesn't have to wait for the whole download.
+It writes at most 1 KB of its own into the entry `<module id>/plan-facts` of its backup, a `filetree` with the one file `plan-facts.json` that holds a JSON object. It writes the file at
+its start and whenever the facts change (under another name first, then renamed). Backup and Restore hands it out with the list of the chosen backup, and `ck` gives it back to the same module in its question before the yes:
+`{"method": "restore.here", "params": {"facts": {…}}}`, and to a stopped module's program as `--facts <JSON>` of `restore --here`.
+
+- It's a hint and no proof: the file can be a moment older or newer than the database beside it, and another version of the module may have written it. So the module checks it like
+  foreign data, may refuse early because of it, and checks its real data again later.
+- `facts` is absent if the backup has none. That alone is never a reason to refuse.
+- Nothing secret belongs in it. A restore never places the file.
 
 **What a restore would delete, asked before the yes.** A module that may delete something for good **lists the query `restore.here` in the management
 surface of its manifest**. While it runs, `ck` asks it there: `{"method": "restore.here", "params": {}}` on a management route, as an ordinary local

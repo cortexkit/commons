@@ -360,3 +360,17 @@ fn manifest_refuses_non_rfc6901_keep_settings_pointers() {
         );
     }
 }
+
+#[test]
+fn only_a_plain_true_asks_for_the_first_check() {
+    let member = |value: serde_json::Value| {
+        RestoreMember::from_value(&json!({"how": "command", "check_first": value}), "example")
+            .unwrap()
+    };
+    let first = member(json!(true));
+    assert!(first.check_first());
+    assert_eq!(first.to_value().unwrap()["check_first"], json!(true));
+    for other in [json!(false), json!("true"), json!(1), json!(null)] {
+        assert!(!member(other).check_first());
+    }
+}
