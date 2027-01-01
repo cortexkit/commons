@@ -4,7 +4,7 @@ use runner::display::{
     DisplayEntry, DisplayPage, DisplayPart, DisplayRow, RunnerEntry, TextPart, ToolCallPart,
     ToolResultPart,
 };
-use runner::history::{HistoryForm, HistoryMode, HistoryPage, HistoryRequest};
+use runner::history::{HistoryPage, HistoryRequest};
 use runner::outline::*;
 use runner::read::{HeadMeta, ReadMessage, ReadPage, ReadRequest, ToolTime};
 use serde::{de::DeserializeOwned, Serialize};
