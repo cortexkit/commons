@@ -1703,8 +1703,7 @@ def manifest_paths(options):
     return manifests
 
 
-def generate_notices(options, about=None):
-    manifests = manifest_paths(options)
+def validate(options):
     if not options.program_name.strip() or not options.target.strip():
         raise NoticesError("program-name and target are required")
     if options.linker not in {"", "zig"}:
@@ -1713,6 +1712,11 @@ def generate_notices(options, about=None):
         raise NoticesError("msvc-runtime must be static or dynamic")
     if options.repository.strip() and not web_url(options.repository.strip()):
         raise NoticesError("repository must be an HTTP(S) URL")
+
+
+def generate_notices(options, about=None):
+    manifests = manifest_paths(options)
+    validate(options)
     own = own_license(options.own_license)
     target, glibc = buildtools.split_target(options.target.strip())
     policy = load_toml(ACTION_DIR / "about.toml")["accepted"]
@@ -1740,6 +1744,26 @@ def generate_notices(options, about=None):
     print_warnings(graph, bundled, merged)
     print(f"Resolved {len(graph.packages)} Rust libraries", file=sys.stderr)
     return report
+
+
+def finished_notices(options):
+    """Read the notices that an earlier step of this run generated, for a check that doesn't generate them again.
+
+    The checksum comes from that step and not from the file, so a file left over from another run or changed since
+    then can't pass.
+    """
+    validate(options)
+    path, expected = Path(options.notices), options.notices_sha256.strip().lower()
+    if not options.notices:
+        raise NoticesError("notices-sha256 needs notices, the path of the file it names")
+    if not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise NoticesError("notices needs notices-sha256: pass the sha256 output of the step that generated the file")
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise NoticesError(f"{path} isn't the file that notices-sha256 names; generate the notices in this run")
+    if not data.startswith(f"{NOTICES_TITLE}{inline(options.program_name)}\n".encode("utf-8")):
+        raise NoticesError(f"{path} isn't the notices file of {options.program_name}")
+    return data
 
 
 def check_own_notices(path, lines):
@@ -1781,7 +1805,7 @@ def check_linker(path, with_own_notices=()):
                                    "linker input is missing; set linker: zig in the generate and check steps")
 
 
-def check_zip(path, expected):
+def check_zip(path, expected, origin):
     with zipfile.ZipFile(path) as archive:
         notices = [info for info in archive.infolist()
                    if info.filename.replace("\\", "/").rstrip("/").split("/")[-1] == NOTICE_NAME]
@@ -1798,10 +1822,10 @@ def check_zip(path, expected):
         mode = stat.S_IFMT(entry.external_attr >> 16)
         if entry.is_dir() or mode not in {0, stat.S_IFREG}:
             raise NoticesError(f"{path}: {entry.filename} is not a regular file")
-        # A match with fresh bytes also checks every library in the resolved build.
+        # A match with the bytes generated in this run also checks every library in the resolved build.
         with archive.open(entry) as actual:
             if actual.read(len(expected) + 1) != expected:
-                raise NoticesError(f"{path}: {entry.filename} does not match freshly generated notices")
+                raise NoticesError(f"{path}: {entry.filename} does not match {origin}")
 
 
 def action_options():
@@ -1818,6 +1842,7 @@ def action_options():
         archive=value("ARCHIVE"), components=value("COMPONENTS"), linker=value("LINKER").strip(),
         repository=value("REPOSITORY"), msvc_runtime=value("MSVC_RUNTIME").strip(),
         own_license=value("OWN_LICENSE"), programs_with_own_notices=value("PROGRAMS_WITH_OWN_NOTICES"),
+        notices=value("NOTICES"), notices_sha256=value("NOTICES_SHA256"),
     )
 
 
@@ -1847,6 +1872,9 @@ def parse_args(argv):
             sub.add_argument("--archive", required=True, help="finished ZIP archive")
             sub.add_argument("--programs-with-own-notices", default="",
                              help="newline-separated program=notices, both as paths in the ZIP")
+            sub.add_argument("--notices", default="",
+                             help="file that generate wrote in this run; it is compared instead of generated again")
+            sub.add_argument("--notices-sha256", default="", help="its checksum, as generate reported it")
     return parser.parse_args(argv)
 
 
@@ -1862,19 +1890,28 @@ def main(argv=None):
             raise NoticesError("mode must be generate or check")
         if options.mode == "check" and not options.archive:
             raise NoticesError("check mode requires the path to the finished ZIP in archive")
-        expected = generate_notices(options)
+        origin = "freshly generated notices"
+        if options.mode == "check" and (options.notices or options.notices_sha256):
+            expected = finished_notices(options)
+            origin = f"the notices that this run generated, {options.notices}"
+        else:
+            expected = generate_notices(options)
         if options.mode == "check":
             target, _ = buildtools.split_target(options.target.strip())
             finished = check_own_notices(Path(options.archive), options.programs_with_own_notices)
             if manifest_paths(options) and buildtools.GNU_TARGET.fullmatch(target) and not options.linker:
                 check_linker(Path(options.archive), finished)
-            check_zip(Path(options.archive), expected)
+            check_zip(Path(options.archive), expected, origin)
             print(f"Verified {NOTICE_NAME} in {options.archive}")
         else:
             output = Path(options.output)
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_bytes(expected)
-            print(f"Wrote {output}")
+            digest = hashlib.sha256(expected).hexdigest()
+            print(f"Wrote {output}, SHA-256 {digest}")
+            if argv == ["action"] and os.environ.get("GITHUB_OUTPUT"):
+                with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as outputs:
+                    outputs.write(f"sha256={digest}\n")
     except (NoticesError, OSError, ValueError, RuntimeError, tarfile.TarError, zipfile.BadZipFile) as error:
         print(f"third-party notices: {error}", file=sys.stderr)
         return 1

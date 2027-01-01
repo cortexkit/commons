@@ -56,6 +56,18 @@ inputs:
       static or dynamic, for *-pc-windows-msvc programs. The default for a Rust
       program is static.
     default: ''
+  notices:
+    description: >-
+      For check mode. The file that an earlier generate step of the same run wrote. The check then compares the ZIP
+      with it instead of generating the notices again. It needs notices-sha256.
+    default: ''
+  notices-sha256:
+    description: For check mode with notices. The sha256 output of that generate step.
+    default: ''
+outputs:
+  sha256:
+    description: Checksum of the file that generate mode wrote.
+    value: ${{ steps.notices.outputs.sha256 }}
 runs:
   using: composite
   steps:
@@ -66,7 +78,7 @@ runs:
     # The standard library's own lockfile names the versions of its optional crates. Without it, a Rust release
     # that std-backtrace.toml doesn't list yet would stop every release until this step is updated.
     - name: Install the Rust standard library's sources
-      if: inputs.manifest-paths != ''
+      if: inputs.manifest-paths != '' && inputs.notices == ''
       shell: bash
       working-directory: ${{ github.workspace }}
       run: |
@@ -76,6 +88,7 @@ runs:
           echo "rustup isn't installed; the step uses rust-src if the toolchain has it"
         fi
     - name: Generate or verify notices
+      id: notices
       shell: bash
       working-directory: ${{ github.workspace }}
       env:
@@ -94,4 +107,6 @@ runs:
         NOTICES_MSVC_RUNTIME: ${{ inputs.msvc-runtime }}
         NOTICES_OWN_LICENSE: ${{ inputs.own-license }}
         NOTICES_PROGRAMS_WITH_OWN_NOTICES: ${{ inputs.programs-with-own-notices }}
+        NOTICES_NOTICES: ${{ inputs.notices }}
+        NOTICES_NOTICES_SHA256: ${{ inputs.notices-sha256 }}
       run: python -B "$NOTICES_ACTION_PATH/notices.py" action

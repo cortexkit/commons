@@ -224,6 +224,7 @@ the copyright holders in its license are all outside CortexKit.
 | `programs-with-own-notices` | For `check`: finished programs in the ZIP that another release built, one per line as `program=notices`, both as paths in the ZIP. See [below](#a-finished-program-from-another-release) | none |
 | `output` | Path to write | `THIRD-PARTY-NOTICES.md` |
 | `archive` | Finished ZIP for `check` | none |
+| `notices`, `notices-sha256` | For `check`: the file that `generate` wrote earlier in the same run, and that step's `sha256` output. See [below](#check-without-generating-again) | none |
 
 Separate features with spaces or commas. A feature written as `package/feature`
 goes only to manifests that build that package. Cargo's `dependency/feature`
@@ -248,6 +249,34 @@ refuses the ZIP if one of the two files is missing, if the second isn't a notice
 file of this step, or if the program contains the unwinder and the file doesn't
 name it. It can't tell whether the two files belong together: verify both
 against the release that they come from before you package them.
+
+### Check without generating again
+
+To generate the notices of a large program takes minutes, and a job that packs
+several ZIPs pays them for each check. In the same job you can hand the finished
+file on:
+
+```yaml
+- name: Generate third-party notices
+  id: notices
+  uses: cortexkit/commons/.github/actions/third-party-notices@<commit>
+  with:
+    # as above
+
+- name: Check third-party notices in the release ZIP
+  uses: cortexkit/commons/.github/actions/third-party-notices@<commit>
+  with:
+    mode: check
+    # the same inputs as above, and:
+    notices: staging/THIRD-PARTY-NOTICES.md
+    notices-sha256: ${{ steps.notices.outputs.sha256 }}
+    archive: dist/example.zip
+```
+
+Everything else about the ZIP is checked as always. The checksum comes from the
+step that generated the file, so a file from an earlier run can't pass. What this
+check can't notice any more is a `Cargo.lock` that changed between the two steps:
+leave the two inputs out if something in between can change it.
 
 ### Run locally
 

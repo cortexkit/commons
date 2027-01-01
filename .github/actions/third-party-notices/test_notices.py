@@ -479,6 +479,43 @@ license = "MIT"
         self.assertNotEqual(output, without_second)
         self.check(self.zip({notices.NOTICE_NAME: without_second}), "does not match freshly generated notices")
 
+    def test_check_can_compare_with_the_file_that_this_run_generated(self):
+        output = self.two_libraries()
+        made = self.work / "made.md"
+        made.write_bytes(output.encode("utf-8"))
+        digest = hashlib.sha256(made.read_bytes()).hexdigest()
+        finished = ("--notices", str(made), "--notices-sha256", digest)
+        archive = self.zip({notices.NOTICE_NAME: output})
+        with patch.object(notices, "generate_notices", side_effect=AssertionError("generated again")):
+            self.check(archive, None, *finished)
+            # What the ZIP must look like stays the same.
+            self.check(self.zip({notices.NOTICE_NAME: output + "x"}), "does not match the notices that this run", *finished)
+            self.check(self.zip({"docs/" + notices.NOTICE_NAME: output}), "must be at the ZIP root", *finished)
+            zig = b"\x7fELF /rustc/0/library/std libunwind: %s - %s\0 libc.so.6\0"
+            self.check(self.zip({notices.NOTICE_NAME: output, "bin/example": zig}), "contains LLVM's libunwind", *finished)
+            # A file without the checksum from its own run can be an old one.
+            archive = self.zip({notices.NOTICE_NAME: output})
+            self.check(archive, "notices needs notices-sha256", "--notices", str(made))
+            self.check(archive, "notices needs notices-sha256", "--notices", str(made), "--notices-sha256", "abc")
+            self.check(archive, "notices-sha256 needs notices", "--notices-sha256", digest)
+            made.write_bytes(output.encode("utf-8") + b"x")
+            self.check(archive, "isn't the file that notices-sha256 names", *finished)
+            made.write_bytes(output.replace("Example App", "Other App").encode("utf-8"))
+            other = hashlib.sha256(made.read_bytes()).hexdigest()
+            self.check(archive, "isn't the notices file of Example App", "--notices", str(made), "--notices-sha256", other)
+
+    def test_the_action_hands_on_the_checksum_of_what_it_generated(self):
+        self.workspace([])
+        outputs = self.root / "outputs"
+        environment = {"NOTICES_MODE": "generate", "NOTICES_MANIFEST_PATHS": str(self.manifest), "NOTICES_TARGET": LINUX,
+                       "NOTICES_PROGRAM_NAME": "Example App", "NOTICES_OUTPUT": "made.md", "GITHUB_OUTPUT": str(outputs),
+                       "NOTICES_COMPONENTS": "components.json", "NOTICES_OWN_LICENSE": "LICENSE"}
+        with (patch.dict(os.environ, environment), patch.object(notices, "install_cargo_about", return_value=ABOUT),
+              contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+            self.assertEqual(notices.main(["action"]), 0)
+        digest = hashlib.sha256((self.work / "made.md").read_bytes()).hexdigest()
+        self.assertEqual(outputs.read_text(encoding="utf-8"), f"sha256={digest}\n")
+
     def test_check_rejects_wrong_folder_and_absent_notices(self):
         output = self.two_libraries()
         self.check(self.zip({"docs/" + notices.NOTICE_NAME: output}), "must be at the ZIP root")
@@ -1678,7 +1715,7 @@ resolver = "2"
 
     def test_action_passes_every_input(self):
         action = (notices.ACTION_DIR / "action.yml").read_text(encoding="utf-8")
-        inputs = re.findall(r"^  ([a-z-]+):$", action.split("runs:")[0], re.M)
+        inputs = re.findall(r"^  ([a-z0-9-]+):$", action.split("\noutputs:")[0], re.M)
         self.assertIn("msvc-runtime", inputs)
         environment = {"NOTICES_" + name.upper().replace("-", "_"): name for name in inputs}
         for variable, name in environment.items():
