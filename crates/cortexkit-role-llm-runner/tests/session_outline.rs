@@ -644,7 +644,7 @@ fn outline_stretches_count_thoughts_and_what_arrived() {
         .map(runner::outline::Stretch::from_message)
         .reduce(runner::outline::Stretch::join)
         .unwrap();
-    assert_eq!((whole.thoughts, whole.arrivals), (2, 3));
+    assert_eq!((whole.thoughts, whole.arrivals), (2, 2));
 
     let quiet = runner::outline::Stretch::from_message(Message::new(6, "six", "assistant", 1));
     let quiet = serde_json::to_value(quiet).unwrap();

@@ -484,11 +484,10 @@ impl Message {
         }
     }
 
-    /// How many messages reached the chat from a module with this one: itself,
-    /// and those that rode along on its tool results.
-    fn arrivals(&self) -> u64 {
-        let itself = self.role == "user" && (self.notice || self.sender.is_some());
-        u64::from(itself) + self.notices.len() as u64
+    /// Whether a module sent this message. Notices that rode along on tool
+    /// results belong to their call and are no messages of their own.
+    fn arrived(&self) -> bool {
+        self.role == "user" && (self.notice || self.sender.is_some())
     }
 }
 
@@ -747,7 +746,7 @@ pub struct Stretch {
 
 impl Stretch {
     pub fn from_message(message: Message) -> Self {
-        let arrivals = message.arrivals();
+        let arrivals = u64::from(message.arrived());
         let point = Point::new(message.ordinal, message.mid);
         let (calls, other_calls) = stretch_counts(message.calls, 0);
         Self {

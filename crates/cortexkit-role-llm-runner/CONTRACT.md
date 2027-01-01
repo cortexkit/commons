@@ -2786,9 +2786,9 @@ answer without opening a message.
   can be joined without an error), and `at` is the earliest and `done_at` the latest time in the
   row. `thoughts` adds theirs up, and `arrivals` is the number of messages that
   reached the chat from a module there: each `role: "user"` message with
-  `notice: true` or a `sender`, and each item of `notices`. Both were added in
-  0.10.135 and are absent at 0, so from an older runner an absent one says
-  nothing. A reader for whom some senders are people lists those messages with
+  `notice: true` or a `sender`. An item of `notices` is no message of its own
+  and isn't counted. Both were added in 0.10.135 and are absent at 0, so from an
+  older runner an absent one says nothing. A reader for whom some senders are people lists those messages with
   `select`, and then no stretch holds them. A stretch doesn't count towards
   `limit`. One that ends at the edge of a page may go on in the next: a reader
   joins the two by adding them up (`outline::Stretch::join`).
