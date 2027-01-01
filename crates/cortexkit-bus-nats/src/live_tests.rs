@@ -502,7 +502,11 @@ async fn pull_cursor_drops_forged_inbox_delivery_without_replying() {
         subject,
         "c_agent",
         -1,
-        Duration::from_secs(30),
+        // The client ends its first pull in the background. Until the server has
+        // heard of it, it can still send the genuine message there, where nobody
+        // listens any more. It sends it again after this time, and the second
+        // pull has to be open then.
+        Duration::from_secs(2),
     )
     .await;
     create_stream_and_consumer(
