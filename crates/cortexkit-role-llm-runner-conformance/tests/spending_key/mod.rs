@@ -48,3 +48,20 @@ async fn spending_key_defects_fail_only_their_own_case() {
         assert_none_failed_but(&report, &[name]);
     }
 }
+
+#[tokio::test]
+async fn a_started_admission_told_twice_is_the_same_observation() {
+    for defect in [
+        "spending_key_restart_new_event",
+        "spending_key_restart_other_content",
+    ] {
+        let report = exercise(&subject(Some(defect))).await;
+        let name = "spending_key_restart";
+        assert!(
+            matches!(report.outcome(name), Some(CaseOutcome::Failed { .. })),
+            "{defect}: {}",
+            report.render()
+        );
+        assert_none_failed_but(&report, &[name]);
+    }
+}

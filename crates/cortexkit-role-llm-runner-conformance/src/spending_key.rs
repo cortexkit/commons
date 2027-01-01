@@ -409,6 +409,19 @@ fn check(probe: SpendingKeyProbe, trace: &SpendingKeyTrace) -> Result<(), String
     Ok(())
 }
 
+/// Whether one observation was sent, once or again. A runner that stopped before it
+/// saw the answer sends the same one again, and routing knows it by `event_id`.
+fn told_once(observes: &[&Value], kind: &str, admission: &Value) -> bool {
+    let mut told = observes
+        .iter()
+        .filter(|ask| ask["kind"] == kind && &ask["admission_id"] == admission);
+    let Some(first) = told.next() else {
+        return false;
+    };
+    let named = first["event_id"].as_str().is_some_and(|id| !id.is_empty());
+    told.all(|again| named && again == first)
+}
+
 fn check_settlement(
     probe: SpendingKeyProbe,
     trace: &SpendingKeyTrace,
@@ -447,15 +460,9 @@ fn check_settlement(
         .collect();
     let old_release = position("budget_release", "hold_id", &json!("hold-a"));
     let observes = trace.asks("account_observe");
-    let starts = observes
-        .iter()
-        .filter(|ask| ask["kind"] == "admission_started" && &ask["admission_id"] == chosen)
-        .count();
-    let finishes = observes
-        .iter()
-        .filter(|ask| ask["kind"] == "run_finished" && ask["admission_id"] == "admission-a")
-        .count();
-    need(finish > start && starts == 1 && finishes == 1 && old_release.is_some_and(|release| release > start) && old_releases.len() == 1 && old_releases[0].get("ended_run_id").is_none(), "the prior admission and hold must end once, after starting the new admission, without ending the run")?;
+    let started_once = told_once(&observes, "admission_started", chosen);
+    let finished_once = told_once(&observes, "run_finished", &json!("admission-a"));
+    need(finish > start && started_once && finished_once && old_release.is_some_and(|release| release > start) && old_releases.len() == 1 && old_releases[0].get("ended_run_id").is_none(), "the prior admission and hold must end once, after starting the new admission, without ending the run")?;
     if matches!(probe, SpareRefused) {
         let hold = position("budget_release", "hold_id", &json!("hold-b"))
             .ok_or("refused alternate hold was not released")?;
