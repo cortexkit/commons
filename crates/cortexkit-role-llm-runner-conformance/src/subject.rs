@@ -143,8 +143,12 @@ pub enum Capability {
     /// [`LlmRunnerSubject::refresh_plan`] and
     /// [`LlmRunnerSubject::model_requests`].
     SessionChange,
+    /// Fetch fresh provider catalogs on request during `session.refresh`.
+    ToolVersions,
     /// Opt-in plan notes; needs the defaulted `plan_notes_fixture` hook.
     PlanNotes,
+    /// Keep a silent provider's last answer for an unchanged optional item.
+    KeptItems,
     /// Inline reads that reference media without describing large text.
     MediaRefs,
     /// Structured tool media references only on explicitly opted-in reads.
@@ -420,6 +424,7 @@ role_groups! {
     RunStatus => RUN_STATUS,
     RunCancel => RUN_CANCEL,
     CardWithdrawal => CARD_WITHDRAWAL,
+    KeptItems => KEPT_ITEMS,
     AnswerCheck => ANSWER_CHECK,
     Retract => RETRACT,
     DispatchAttribution => DISPATCH_ATTRIBUTION,
@@ -430,6 +435,7 @@ role_groups! {
     Plans => PLANS,
     Interrupt => INTERRUPT,
     SessionChange => SESSION_CHANGE,
+    ToolVersions => TOOL_VERSIONS,
     PlanNotes => PLAN_NOTES,
     MediaRefs => MEDIA_REFS,
     ToolMediaRefs => TOOL_MEDIA_REFS,
@@ -911,6 +917,9 @@ pub struct ModelRequestObservation {
     pub temperature: Option<f64>,
     /// The names of the tools the request offered, in request order.
     pub tools: Vec<String>,
+    /// Full definitions actually received at model ingress, keyed by offered
+    /// tool name. Required by `kept_items`; `None` means not observed.
+    pub tool_definitions: Option<Map<String, Value>>,
     /// The schema the request asked the provider to shape the final text
     /// with, if any.
     pub final_text_schema: Option<Value>,
@@ -919,11 +928,11 @@ pub struct ModelRequestObservation {
     pub submit_result_schema: Option<Value>,
     /// Every text the request carried (each text part, each tool result's
     /// text, each label), in request order, exactly as the model received
-    /// it, a rendered tag prefix included. Recorded when the adapter
-    /// declares [`Capability::RenderedModelInput`]; empty otherwise.
+    /// it, a rendered tag prefix included. Recorded for
+    /// [`Capability::RenderedModelInput`] and [`Capability::KeptItems`].
     pub rendered: Vec<String>,
     /// System/developer-authority texts actually received by the scripted
-    /// provider. Required for `Notices`, not inferred from delivery modes.
+    /// provider. Required for `notices` and `kept_items`, not inferred from delivery modes.
     /// `None` means not observed, distinct from an observed empty list.
     pub system_text: Option<Vec<String>>,
     /// System texts bearing the provider's next-user-message clearing marker,
@@ -2059,6 +2068,22 @@ pub trait LlmRunnerSubject: Harness {
             "system-text default observations are not implemented",
         ))
     }
+
+    /// Configure only the scripted provider and daemon catalog for `session`,
+    /// not the runner's state. Install the provider if needed and return a
+    /// fixture with one optional `tool_items` entry for that provider and a
+    /// named preset. No other item may offer [`crate::SCRIPTED_TOOL`]. The
+    /// ordinary scripted `tool.call` must still work when only catalog fetches
+    /// are refused or timed out. Keep the fixture and its fetch counter across
+    /// outcome changes and runner restarts. Return `None` if the adapter cannot
+    /// arrange the requested outcome; its name will be reported as a coverage gap.
+    async fn kept_items_fixture(
+        &self,
+        _session: &str,
+        _outcome: crate::KeptItemsCatalog,
+    ) -> Result<Option<crate::KeptItemsFixture>, HarnessError> {
+        Ok(None)
+    }
     /// Apply a real compaction cut to the key's existing log, without replacing
     /// the log. False means the adapter cannot provide this observation.
     async fn cut_incarnation_log(&self, _session: &str) -> Result<bool, HarnessError> {
@@ -3151,10 +3176,11 @@ pub trait LlmRunnerSubject: Harness {
     }
 
     /// Snapshot durable runner state directly from storage, before and after
-    /// upfront admission. The bytes must change for any admission write,
+    /// upfront admission or a `kept_items` refresh. The bytes must change for any write,
     /// including a baseline, send-id reservation or transcript entry; do not
     /// derive them from the request or reply. Required with `tool_upfront`
     /// when [`Self::upfront_plan_fields`] supplies a plan-session fixture.
+    /// Also required by `kept_items_refetch_unavailable`.
     async fn upfront_durable_state(
         &self,
         _handle: &Self::Handle,

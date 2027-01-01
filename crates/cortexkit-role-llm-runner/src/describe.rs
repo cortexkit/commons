@@ -98,6 +98,7 @@ pub mod problem_names {
     pub const MEDIA_REFS_WITHOUT_TRANSCRIPT_READS: &str = "media_refs_without_transcript_reads";
     pub const TOOL_MEDIA_REFS_WITHOUT_MEDIA_REFS: &str = "tool_media_refs_without_media_refs";
     pub const PLAN_NOTES_WITHOUT_SESSION_CHANGE: &str = "plan_notes_without_session_change";
+    pub const KEPT_ITEMS_WITHOUT_SESSION_CHANGE: &str = "kept_items_without_session_change";
     pub const RUN_CANCEL_BY_INTERRUPT_WITHOUT_RUN_CANCEL: &str =
         "run_cancel_by_interrupt_without_run_cancel";
     pub const RUN_CANCEL_BY_INTERRUPT_WITHOUT_DELIVERY_ORDER: &str =
@@ -1229,6 +1230,11 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             problem_names::PLAN_NOTES_WITHOUT_SESSION_CHANGE,
         ),
         (
+            capabilities::KEPT_ITEMS,
+            capabilities::SESSION_CHANGE,
+            problem_names::KEPT_ITEMS_WITHOUT_SESSION_CHANGE,
+        ),
+        (
             capabilities::TOOL_VERSIONS,
             capabilities::SESSION_CHANGE,
             "tool_versions_without_session_change",
@@ -1754,6 +1760,31 @@ mod opt_in_dependency_tests {
             check_describe(&serde_json::to_value(describe.with_capabilities(groups)).unwrap())
                 .is_ok()
         );
+    }
+
+    #[test]
+    fn kept_items_requires_session_change_but_adds_no_ops() {
+        let mut raw = serde_json::json!({
+            "majors": [{"version": crate::PROVIDES, "ops": crate::REQUIRED_OPS,
+                        "stability": "stable"}],
+            "implementation_version": "test",
+            "capabilities": ["kept_items"],
+            "session_capabilities_from": "baseline"
+        });
+        assert_eq!(
+            check_describe(&raw).unwrap_err(),
+            vec![DescribeProblem::Undecodable(
+                "kept_items_without_session_change".into()
+            )]
+        );
+        raw["capabilities"] = serde_json::json!(["kept_items", "session_change"]);
+        let mut ops = crate::REQUIRED_OPS.to_vec();
+        ops.extend_from_slice(capabilities::group_ops(capabilities::SESSION_CHANGE).unwrap());
+        raw["majors"][0]["ops"] = serde_json::json!(ops);
+        assert_eq!(capabilities::group_ops("kept_items"), Some(&[][..]));
+        assert!(check_describe(&raw)
+            .unwrap()
+            .declares(capabilities::KEPT_ITEMS));
     }
 
     #[test]

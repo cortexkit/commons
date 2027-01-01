@@ -149,10 +149,19 @@ pub(crate) async fn accepted<R: RunnerRoute>(
     policy: &str,
     generation: u64,
 ) -> Result<(RefreshReply, Value), String> {
-    let body = expect_ok(
-        "session.refresh",
+    check_accepted(
         refresh(route, plan, policy, generation).await?,
-    )?;
+        policy,
+        generation,
+    )
+}
+
+pub(crate) fn check_accepted(
+    reply: Reply,
+    policy: &str,
+    generation: u64,
+) -> Result<(RefreshReply, Value), String> {
+    let body = expect_ok("session.refresh", reply)?;
     let reply: RefreshReply = decode("session.refresh", body.clone())?;
     let pending = PendingChange {
         generation,

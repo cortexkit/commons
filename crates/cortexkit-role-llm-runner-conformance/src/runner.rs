@@ -219,6 +219,9 @@ where
                         &mint,
                     )
                     .await
+                } else if spec.name == crate::kept_items::RESTART {
+                    crate::kept_items::restart(subject, &mut driver, work_dir, &declared, &mint)
+                        .await
                 } else if spec.name == "pool_reset_survives_restart" {
                     crate::pool_reset::restart(subject, work_dir, &mint).await
                 } else if spec.name == "input_token_cap_restart_between_episodes" {
@@ -725,6 +728,19 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
         missing.extend(spec.requires_any);
     }
     if !missing.is_empty() {
+        if spec.name.starts_with("kept_items_") {
+            return Some(if !declared.contains(&Capability::KeptItems) {
+                CaseOutcome::Inapplicable {
+                    reason: "kept_items is not declared".into(),
+                }
+            } else if missing.contains(&Capability::ToolVersions) {
+                CaseOutcome::Inapplicable {
+                    reason: "tool_versions is not declared".into(),
+                }
+            } else {
+                CaseOutcome::Skipped { missing }
+            });
+        }
         if spec.name.starts_with("follows_folder_") && declared.contains(&Capability::FollowsFolder)
         {
             // An unsupported probe of a declared group is a coverage gap, not

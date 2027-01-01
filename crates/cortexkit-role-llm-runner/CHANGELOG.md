@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.129
+
+- **For runners and coordinators:** new opt-in group `kept_items` (§10.2) keeps an unchanged optional item's last answer when its provider gives no answer on refresh. With an explicit `refetch`, a runner instead refuses `fetch_unavailable` and the coordinator can retry the same plan. `capabilities::KEPT_ITEMS` requires `session_change` and adds no operation.
+
 ## 0.10.128
 
 - **For runners:** with `decision_accounts_only`, a grant counts for the whole run and not only for its two-minute lease (§9.3.3), as the routing contract says. Contract text only.
