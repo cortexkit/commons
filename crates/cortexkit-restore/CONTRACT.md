@@ -290,6 +290,10 @@ call, with the reason on standard error and no answer. Everything else counts as
 - **`todo` counts only with `placed` and `nothing`.** A row uses the `cortexkit.causes/v1` form, with a code from the module's own
   list, a group and typed values, but never `module` or `started`. In those two results a malformed row makes the answer invalid;
   otherwise a reader ignores `todo`. An app that doesn't know the code shows its group's sentence.
+- `todo_sentences` is optional beside `todo`: an object with one sentence for a row's code, such as
+  `{"switch_on": "Three automations are switched off. Switch on those you want."}`. It says what the person has to do, in plain
+  words, in one paragraph of at most 600 characters. `ck restore` prints it, because a terminal has no cause lists of other modules.
+  It names no command and no place in an app. A reader passes over a code without a row, and anything that isn't text.
 
 **[pinned]** `what` says what a row counts or what a progress counter is working on. A reader keeps unknown words as sent and shows
 their number with “other data”.

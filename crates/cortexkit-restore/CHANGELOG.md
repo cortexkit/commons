@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.24
+
+- **For modules:** `todo_sentences` in the answer gives each row of `todo` your own sentence, which `ck restore` prints in a terminal. The library keeps it in `Answer::extra`. Contract text only.
+
 ## 0.1.23
 
 - **For modules:** `"check_first": true` in the manifest has your `--check` asked before anything is done for the other modules, if it can rule out the whole restore (`RestoreMember::check_first`).
