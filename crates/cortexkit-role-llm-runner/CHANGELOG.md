@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.128
+
+- **For runners:** with `decision_accounts_only`, a grant counts for the whole run and not only for its two-minute lease (§9.3.3), as the routing contract says. Contract text only.
+
 ## 0.10.127
 
 - **For runners:** a hold that the runner places itself for another key has the new `admission_id` as its `request_id` (§9.41), because the budget owner matches a bill with its hold by that. Contract text only.
