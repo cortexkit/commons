@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.127
+
+- **For runners:** a hold that the runner places itself for another key has the new `admission_id` as its `request_id` (§9.41), because the budget owner matches a bill with its hold by that. Contract text only.
+
 ## 0.10.126
 
 - **For runners:** after a person's no to the cost of the first step, a send whose words are already in the runner's own history keeps its ordinary receipt, as with a host's history (§9.33). The run then says `nothing_ran: true`.
