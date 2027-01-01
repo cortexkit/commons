@@ -25,7 +25,10 @@ fn model(key: &str, step: u64) -> Value {
 }
 
 fn observe(id: &str, kind: &str) -> Value {
-    request("account_observe", json!({"admission_id":id,"kind":kind}))
+    request(
+        "account_observe",
+        json!({"admission_id":id,"kind":kind,"event_id":format!("{id}-{kind}")}),
+    )
 }
 
 fn card(key: &str) -> Value {
@@ -86,6 +89,15 @@ pub(super) fn trace(probe: SpendingKeyProbe, defect: Option<&str>) -> SpendingKe
             events.push(observe(admission, "admission_started"));
             if matches!(probe, Restart) && !broken("spending_key_restart") {
                 events.push(json!({"kind":"restart"}));
+                // It can't know that routing heard of the start, so it says it again.
+                let mut again = observe(admission, "admission_started");
+                if broken("spending_key_restart_new_event") {
+                    again["params"]["event_id"] = json!("another-event");
+                }
+                if broken("spending_key_restart_other_content") {
+                    again["params"]["at_ms"] = json!(2);
+                }
+                events.push(again);
             }
             events.push(observe("admission-a", "run_finished"));
             events.push(request("budget_release", json!({"hold_id":"hold-a"})));

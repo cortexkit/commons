@@ -4,6 +4,7 @@
 
 - Goes with `cortexkit-role-llm-runner` 0.10.128.
 - `follows_folder`: a runner whose chat answers nobody while its start is held passes the barrier cases. The newer route is opened inside the one-second window and no longer before it. The checks are the same.
+- `spending_key_restart`: an observation that is sent again after a restart, with the same `event_id` and the same members, counts as one. Two events, or other content under one id, still fail.
 
 ## 0.19.139
 
