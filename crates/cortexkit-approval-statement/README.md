@@ -4,6 +4,7 @@ What a person's device signs to approve something on a CortexKit computer, and t
 
 - `settings`: the answer to a card for changed settings.
 - `presence`: the answer to "Verify it's you" on a paired device.
+- `update`: one approval for the update plans of one or more paired computers.
 - `ApprovalKey`: the two kinds of keys that can sign, P-256 and RSA-2048 (Windows Hello).
 
 The caller says what it asked for and which key counts. The library reads no clock, no file and no network, and it never takes a key from an answer.

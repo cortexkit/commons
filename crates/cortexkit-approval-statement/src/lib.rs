@@ -4,8 +4,10 @@
 //! - [`settings`]: the answer to a card for changed settings (`ck-config-consent/v3`,
 //!   `ck-config-consent-local/v1`).
 //! - [`presence`]: the answer to "Verify it's you" (`cortexkit-operator-presence-*`).
+//! - [`update`]: one approval to update one or more computers (`ck-update-consent/v1`).
 //!
-//! Every statement is RFC 8785 canonical JSON, an object whose members are all strings.
+//! Every statement is RFC 8785 canonical JSON. Member values are strings except for
+//! the update statement's array of computers, whose rows have string values.
 //! The device signs those bytes with its [`ApprovalKey`]. Nothing here reads a clock, a
 //! file or the network: the caller says what it asked for and which key counts, and never
 //! takes either from the answer. `CONTRACT.md` has the rules.
@@ -13,6 +15,7 @@
 mod key;
 pub mod presence;
 pub mod settings;
+pub mod update;
 
 pub use key::{ApprovalKey, KeyKind};
 

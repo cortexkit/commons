@@ -4,7 +4,7 @@ A statement is what a person's device signs when the person approves something. 
 
 ## Form
 
-A statement is an RFC 8785 (JCS) canonical JSON object. Every member is a string, and there are exactly the members listed here. Bytes in any other form are refused, also if they mean the same: other spaces or escapes, another order, a member that stands there twice.
+A statement is an RFC 8785 (JCS) canonical JSON object. There are exactly the members listed here. All values are strings except for the `computers` array and its row objects in an update statement. Bytes in any other form are refused, also if they mean the same: other spaces or escapes, another member order, a member that stands there twice.
 
 A number is written in decimal digits without a leading zero, within 64 bits without a sign.
 
@@ -32,6 +32,29 @@ A number is written in decimal digits without a leading zero, within 64 bits wit
 | `summary_sha256` | In the first two: `sha256:` and the SHA-256 of the exact text, 64 lowercase hex digits |
 | `review_digest`, `scope` | In the third: the digest of the page, 64 lowercase hex digits, and `any` or `device` |
 
+### Updating computers
+
+| Member | Value |
+| --- | --- |
+| `v` | `ck-update-consent/v1` |
+| `device_fingerprint` | The paired device that signs |
+| `issued_at_ms` | When the device signed, in Unix milliseconds |
+| `computers` | An array of 1 to 32 rows, in ascending lexicographic order by `computer`, with no computer repeated |
+
+Each row has exactly these members:
+
+| Member | Value |
+| --- | --- |
+| `computer` | The receiving computer's static public key, 64 lowercase hex digits |
+| `pairing_id` | The signing device's pairing with this computer |
+| `plan_digest` | This computer's update plan digest, 64 lowercase hex digits with no prefix |
+
+As with settings, `device_fingerprint` and `pairing_id` are strings with no additional syntax or length restrictions in the statement. There is no decision member: declining produces no statement or signature. For example, these are the exact bytes for one row (without the line break):
+
+```json
+{"computers":[{"computer":"0101010101010101010101010101010101010101010101010101010101010101","pairing_id":"pair:1","plan_digest":"abababababababababababababababababababababababababababababababab"}],"device_fingerprint":"device:1","issued_at_ms":"1798816500000","v":"ck-update-consent/v1"}
+```
+
 ## Keys and signatures
 
 | Key | Form | Signature over the statement's bytes |
@@ -51,6 +74,19 @@ Statement and signature are plain bytes here. How a message encodes them is a ma
 
 The checks run in the order in which the `Refusal` types list them, and the first that fails is returned.
 
+### Checking an update approval
+
+Each computer gets the whole statement and signature. It supplies its own static key and current plan digest, and the signing device's fingerprint, pairing ID and approval key from its own list of approvers. The library does not decide which devices are allowed to approve or whether an update is available.
+
+| Order | Check | Refusal variant | Refusal code |
+| --- | --- | --- | --- |
+| 1 | The statement must be in its exact form, signed with the supplied approval key, and name the supplied device fingerprint. | `BadApproval` | `bad_approval` |
+| 2 | This computer's row must be present and name the supplied pairing ID. | `WrongRow` | `bad_approval` |
+| 3 | The signing time must be in `[now_ms − 630000, now_ms + 30000]`, inclusive and clamped to the unsigned 64-bit range. This allows ten minutes plus 30 seconds of clock skew on both sides of the permitted interval. | `ApprovalExpired` | `approval_expired` |
+| 4 | The plan digest from this computer's row must match the supplied digest. | `PlanStale` | `plan_stale` |
+
+Fingerprints and pairing IDs compare exactly as strings. A successful check returns this computer's approved plan digest, the signing device fingerprint and the signing time. Only after recognizing the identical, already accepted statement may a caller omit `now_ms` and supply the saved plan digest instead of the current one. This skips only the time check; the library does not remember earlier acceptances.
+
 ## Changes
 
 A new member or another meaning gets a new `v`. A value of `v` that this version doesn't know is refused.
@@ -58,3 +94,7 @@ A new member or another meaning gets a new `v`. A value of `v` that this version
 ## Recordings
 
 `test-vectors/` has answers recorded from Connected Devices: `settings.json` is `config-consent-vectors-v8.0`, `presence.json` is `presence-v1`, `presence-any.json` is `presence-any-v1` and `presence-review.json` is `presence-review-vectors-v1.0` of its repository, unchanged.
+
+`test-vectors/update.json` contains synthetic answers from fixed test keys, with one and several rows for each key kind. To run it in another language, iterate `cases` and decode `answer.statement`, `answer.signature_b64url` and `registered_key.public_key_b64url` as unpadded base64url. Interpret `registered_key.form` as `p256_sec1` or `rsa2048_spki` using the key formats above. Verify the signature over the decoded statement bytes, not a reconstruction, and use `asked` for the receiving computer, pairing, plan digest, device and time (`now_ms: null` skips the time check).
+
+For successful cases, parse and re-encode the statement and compare it byte for byte with `answer.statement` after decoding, then compare the verified fields with `approved`. Here `approved.issued_at_ms` is a JSON number for the fixture; in the statement it is decimal text. For refusals, `refusal` names the first failed check and `approval_check_failed` gives its code. Both are `null` on success; `approved` is `null` on refusal.
