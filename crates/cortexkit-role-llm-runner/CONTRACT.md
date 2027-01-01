@@ -10217,7 +10217,8 @@ own limit", which also says what a key's own limit and a wider one are). It paus
   2. It asks routing with `other_key` (routing §9.1.5). The run's present admission and its hold stay as they are.
   3. After a grant it asks the budget owner for the whole step on the new hold, with `card: "never"`, the new
      `credential_id` and a `request_id` of its own for this target. If the grant brought no hold, the question
-     places one.
+     places one, and its `request_id` is the new `admission_id`: the owner matches a bill with its hold by that. With
+     another id, the hold would count beside the bill until it is released, and a limit would fill too early.
   4. After an `allow` it stores the change of the key and only then sends the step. From then on the new
      admission is the run's, and it reports `admission_started` for it. The old one ends with `run_finished` if it was used, otherwise with
      `route.account_release`, and its hold with `budget.release` without `ended_run_id`. What was spent there stays counted there.
