@@ -258,13 +258,13 @@
         "cerebellum-pim": "ck-cerebellum-pim"
       },
       "sentences": {
-        "Browser and Computer Use reads the calendars you choose for your Fonsos.": [
+        "Your Fonsos read the calendars you choose, and change them only where you allow it.": [
           "NSCalendarsFullAccessUsageDescription"
         ],
-        "Browser and Computer Use reads the reminder lists you choose for your Fonsos.": [
+        "Your Fonsos read the reminder lists you choose, and change them only where you allow it.": [
           "NSRemindersFullAccessUsageDescription"
         ],
-        "Browser and Computer Use reads contacts in the groups or accounts you choose for your Fonsos.": [
+        "Your Fonsos read contacts in the groups or accounts you choose, and change them only where you allow it.": [
           "NSContactsUsageDescription"
         ]
       }
