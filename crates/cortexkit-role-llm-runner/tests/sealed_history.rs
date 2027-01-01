@@ -133,7 +133,7 @@ fn sealed_history_describe_formats_cover_exactly_the_readable_stores() {
 
     let names = |count: usize| (0..count).map(|i| format!("n{i}")).collect::<Vec<_>>();
     for good in [
-        json!(names(64)),
+        json!(names(512)),
         json!(["a"]),
         json!([format!("a{}", "z".repeat(63))]),
         json!(["z9./-"]),
@@ -154,7 +154,7 @@ fn sealed_history_describe_formats_cover_exactly_the_readable_stores() {
         json!({"maple": ok, "cedar": "row/v1"}),
         json!({"maple": ok, "cedar": [7]}),
         json!({"maple": ok, "cedar": []}),
-        json!({"maple": ok, "cedar": names(65)}),
+        json!({"maple": ok, "cedar": names(513)}),
         json!({"maple": ok, "cedar": ["row/v1", "tool/v1", "row/v1"]}),
         json!({"maple": ok, "cedar": [""]}),
         json!({"maple": ok, "cedar": ["Row/v1"]}),
