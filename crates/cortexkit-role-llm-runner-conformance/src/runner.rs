@@ -686,6 +686,12 @@ fn gate(spec: &CaseSpec, declared: &BTreeSet<Capability>) -> Option<CaseOutcome>
             reason: "block_order is not declared".into(),
         });
     }
+    if spec.name.starts_with("subscribe_lanes_") && !declared.contains(&Capability::SubscribeLanes)
+    {
+        return Some(CaseOutcome::Inapplicable {
+            reason: "subscribe_lanes is not declared".into(),
+        });
+    }
     if matches!(
         spec.name,
         "step_events_stopped_step_estimated" | "run_usage_stopped_step_consistent"

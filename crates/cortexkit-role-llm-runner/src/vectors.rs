@@ -197,6 +197,10 @@ pub const BILLING_OWNER_JSON: &str =
 /// [`SHA256SUMS`] lists them.
 pub const FILES: &[(&str, &str)] = &[
     (
+        "session-outline.json",
+        include_str!("../test-vectors/llm-runner-v1/session-outline.json"),
+    ),
+    (
         "pool-reset.json",
         include_str!("../test-vectors/llm-runner-v1/pool-reset.json"),
     ),

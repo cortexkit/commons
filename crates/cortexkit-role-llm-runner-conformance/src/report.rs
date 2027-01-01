@@ -269,6 +269,22 @@ const CLIENT_ID: &[Capability] = &[
     TranscriptReads,
 ];
 const LIVE: &[Capability] = &[Capability::LiveEvents, Streaming, Queue, TranscriptReads];
+const SUBSCRIBE_LANES: &[Capability] = &[Capability::SubscribeLanes, Capability::LiveEvents];
+const LANES_RUN: &[Capability] = &[
+    Capability::SubscribeLanes,
+    Capability::LiveEvents,
+    Streaming,
+    Queue,
+    TranscriptReads,
+];
+const LANES_HELD: &[Capability] = &[
+    Capability::SubscribeLanes,
+    Capability::LiveEvents,
+    Streaming,
+    Queue,
+    TranscriptReads,
+    Capability::HoldToolCalls,
+];
 const RUN_CAUSE: &[Capability] = &[
     Capability::RunCause,
     Capability::LiveEvents,
@@ -1680,6 +1696,20 @@ pub const CASES: &[CaseSpec] = &[
         "stored part_orders is an ascending subsequence of announced blocks with matching display kinds; inapplicable without block_order_observation"),
     case("block_order_reset_and_attach", &[Capability::BlockOrder, Capability::LiveEvents, Capability::ReadDisplayFacts],
         "reset and attach snapshots announce before their deltas; stored orders and kinds survive, and an unstored reset withdraws the earlier words; the unstored-reset or stored-reset leg alone is inapplicable if the adapter declares that the runner never resets that kind of message; the entire case is inapplicable without block_order_observation"),
+    case("subscribe_lanes_live_broadcast", LANES_RUN,
+        "two open subscriptions to the same run see identical durable controls, while only the both-lanes subscription sees words; needs open_subscription"),
+    case("subscribe_lanes_seq", LANES_HELD,
+        "a control-only stream starts at seq 1 and counts every delivered frame without a jump while display is in flight"),
+    case("subscribe_lanes_attach_replay", LANES_HELD,
+        "live attach replays the held step's original controls without a snapshot; cursor attach replays exactly the durable suffix"),
+    case("subscribe_lanes_both_and_default", LANES_HELD,
+        "omitting lanes and explicitly asking for both in either order preserve the mid-step snapshot and its words"),
+    case("subscribe_lanes_invalid", SUBSCRIBE_LANES,
+        "malformed lane selections are refused as invalid_params naming lanes"),
+    case("subscribe_lanes_display_options", LANES_RUN,
+        "declared live_ids and block_order opt-ins have no effect without display, even on message_started and tool_started"),
+    case("subscribe_lanes_switch", LANES_RUN,
+        "opening both lanes from the last applied control cursor preserves the durable suffix and subsequent broadcast; needs open_subscription"),
     case("live_run_events", LIVE,
         "a completed run has one run_started and, after it, one run_finished with reason completed; any run_paused lies between"),
     case("live_attach_replays_the_current_step", LIVE,

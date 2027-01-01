@@ -430,6 +430,8 @@ format stays between the catalog and the runner.
 | `live_ids` | `session.subscribe` with opt-in provisional display ids (requires `live_events`; added in 0.7.46) | §7.1 |
 | `block_order` | `session.subscribe` with opt-in block announcements and `order` on live frames, and `session.read`'s `part_orders` (requires `live_events` and `read_display_facts`; added in 0.10.24) | §7.1, §4.2 |
 | `subscribe_lanes` | `session.subscribe` with `lanes`: a subscription without the live words (requires `live_events`; added in 0.10.130) | §7.1 |
+| `session_outline` | `session.outline`; `session.history` with `ordinals` (requires `history_display` and `read_display_facts`; added in 0.10.131) | §4.10 |
+| `sealed_first` | `session.read` and `session.history` with `sealed_first`, and `sealed_through` on their pages and on `session.head` (requires `sealed_history`; added in 0.10.131) | §9.31.6 |
 | `message_senders` | `session.history`, `session.subscribe`; sender binding on display rows by `message_started`, and raw entries with `read_display_facts` (requires `history_display` and `live_events`; added in 0.7.47) | §4.7, §7.1 |
 | `step_events` | No added op; plain bus hints after native step recording | §14.3 |
 | `routed_accounts` | No added op; sign-in methods whose accounts the runner routes itself | §2, §9.3.3 |
@@ -2670,6 +2672,134 @@ exclusion no longer applies. An id and an ordinal never derive from each other.
   timer; they read again when the window next opens or on `plan_applied`.
   The code stays `transient`, so the code-only retry rule is unchanged;
   `cause` is informative, not another refusal code.
+
+### 4.10 `session_outline`: what a chat holds, without its words
+
+A reader that shows a few messages of a long chat would otherwise read every
+message in between, with every command's output, to find them. `session.outline`
+answers from facts about each message: who wrote it, whether it has words, which
+tools it called. A runner can keep these facts in a small file of its own and
+answer without opening a message.
+
+- [pinned] `session_outline` is an opt-in describe group (added in 0.10.131);
+  it requires `history_display` and `read_display_facts`. It adds the operation
+  `session.outline` and the member `ordinals` on `session.history`. Admission
+  is that of `session.read`, readers of the plan included (§9.19).
+- [pinned] `session_outline.request`: the request is `{from_ordinal?,
+  before_ordinal?, select?, stretches?, limit?}` (`outline::OutlineRequest`),
+  strict. `from_ordinal` looks forward from that number, inclusive;
+  `before_ordinal` looks back from it, exclusive; with neither, the page is the
+  newest. Both together are refused `invalid_params {field: "before_ordinal"}`.
+  A number that the runner never assigned, or that a revert removed, is refused
+  `unknown_ordinal` (§4.6). `limit` counts messages in the answer, 1 to 1,000,
+  200 if absent.
+- [pinned] `session_outline.page`: the answer is `{entries, covered?, older,
+  newer, history_version, incarnation}` (`outline::OutlinePage`), oldest first.
+  `covered: {from, through}` are the first and last number that the page has
+  decided about, listed or not; it's absent only when there is no message in
+  that direction, and then `older` and `newer` are both `false`. `older` and `newer` are booleans: whether the chat has
+  messages before or after `covered`. The next page back is `before_ordinal:
+  covered.from`, the next one forward is `from_ordinal: covered.through + 1`
+  while `newer` is true. Pages that follow each other this way never overlap
+  and never skip a message.
+- [pinned] `session_outline.unlisted`: a message that has a number but that
+  `session.read` leaves out, because it was never meant for the person
+  (`sealed_history.row_facts`), lies in `covered` and nowhere else: it is no
+  entry, no stretch counts it, and as one of the `ordinals` below it is
+  `unknown_ordinal`.
+- [pinned] `session_outline.early_end`: a page may cover fewer messages than
+  `limit` would allow, and may list none, so that a runner never looks through
+  a whole chat for one answer. It always covers at least one message where
+  there is one. A reader that needs more goes on from `covered`, and never
+  takes a short page for the end of the chat.
+- [pinned] `session_outline.message`: a listed message is `{type: "message",
+  ordinal, mid, role, at?, done_at?, sender?, speaks_for?, notice?,
+  runner_entry?, text_bytes, files?, closing_only?, reply_method?, calls?,
+  notices?, run_mark?, final?, send_mark?, client_mark?}`. Every member states a fact about the message's
+  display row (§4.7) without `limits`, or about its raw entry (§4.2) where the
+  rule below says so, and a runner that keeps an index answers
+  exactly as one that reads the rows (`outline::message`):
+  - `role`, `sender`, `speaks_for`, `notice` and `runner_entry` as on the row.
+    As there, an absent `sender` claims nothing.
+  - `at` is `created_at`, or `written_at` where the host recorded no creation
+    time; `done_at` is `completed_at`.
+  - `text_bytes` is the length in UTF-8 of the row's `text` parts that don't
+    carry `host: true`. Reasoning, calls and results don't count. `files` is the
+    number of its `file` parts, absent when there is none, so that a picture
+    without words is found, too.
+  - `closing_only: true` says that this text, apart from white space, is
+    nothing but a closing line (§9.27) with the word of the message's own stamp
+    (§9.32). Without a stamp the member is absent.
+  - `reply_method` as on the row: `"say"` or `"text"`. Absent means, as there,
+    that the plan had none or that it isn't known.
+  - `calls: [{name, count, failed?, unanswered?}]` counts the calls in this
+    message by tool name, in the order of their first appearance. The name is
+    that of the call's `tool_times` item where the runner serves one, and the
+    row's otherwise, so that a tool has one name whichever harness ran it. `failed`
+    counts those whose result is an error, wherever that result is stored;
+    `unanswered` those that ended without an answer (§4.7.1). Zero is left out.
+    A call that still runs is in `count` alone.
+  - `notices: [{sender, send_mark, text_bytes, speaks_for?}]` names, in their
+    order, the modules' messages that rode along on this message's tool results
+    (the row's `notices`, §9.7). An answer to a question or a late result often
+    reaches a running agent that way and never becomes a message of its own.
+    Absent when there is none.
+  - `run_mark` tells which run the message belongs to, and `final: true` that it
+    is the run's last message, both from the raw entry's `run` (§6). Without
+    that fact both are absent. Two messages of one run carry the same mark.
+  - `run_mark`, `send_mark` and `client_mark` are the first 16 hexadecimal digits of the
+    SHA-256 of the run's id, the message's `send_id` and its `client_message_id`
+    (`outline::mark`). A reader recognizes an id that it knows, and the index
+    needn't keep ids.
+- [pinned] `session_outline.select`: `select` is `{any: [pattern]}` with 1 to
+  16 patterns. A message is listed if one of them fits, and every message is
+  when `select` is absent. A pattern fits if all its members do; an empty one
+  is refused `invalid_params {field: "select"}`:
+  - `roles: [role]`, one of them;
+  - `sender`: `"none"`, `"any"`, or an array of module ids;
+  - `notice: bool`, `files: bool`, `text: bool`, where `text: true` asks for
+    words other than a closing line (`text_bytes` above 0 and not
+    `closing_only`);
+  - `reply_methods: ["say" | "text" | "none"]`, where `none` is the absent
+    member;
+  - `calls: [name]`, at least one call with one of these names;
+  - `notices`: `"any"` or an array of module ids, at least one message of such a
+    module that rode along.
+  The runner compares facts and knows no view: which messages a view shows
+  stays with the reader.
+- [pinned] `session_outline.stretches`: with `stretches: true`, the messages
+  between the listed ones aren't left out without a word. Each longest row of
+  covered messages that weren't listed is one entry `{type: "stretch", from:
+  {ordinal, mid}, through: {ordinal, mid}, messages, calls?, other_calls?, at?,
+  done_at?}`. `messages` is their number, `calls` adds theirs up
+  by name, in the order of the names' bytes (the first 64 names in that order;
+  the calls of all others are counted in `other_calls`, so that two stretches
+  can be joined without an error), and `at` is the earliest and `done_at` the latest time in the
+  row. A stretch doesn't count towards
+  `limit`. One that ends at the edge of a page may go on in the next: a reader
+  joins the two by adding them up (`outline::Stretch::join`).
+- [pinned] `session_outline.stability`: at one (`history_version`,
+  `incarnation`) pair, a fact that was served stays, with two exceptions above
+  the sealed end: `done_at`, `final`, `failed` and `unanswered` can come later
+  for a message whose step or calls hadn't ended, and `at` changes once when the
+  runner learns the host's creation time afterwards (§4.7.1). Up to the sealed
+  end (`sealed_first.through`, §9.31.6) nothing changes any more, so a reader may
+  keep those entries for as long as the pair stays.
+- [pinned] `session_outline.ordinals`: `session.history` with `form: "display"`
+  takes `ordinals`, 1 to 200 ascending different numbers, in place of a
+  position or cursor. The page holds exactly these messages in this order.
+  `max_bytes` ends it early as always; then `next_ordinal` names the first one
+  left out, and the first message is always served. `older` and `newer` are
+  absent. A number that isn't there is refused `unknown_ordinal`, and the page
+  isn't served with a gap. With `form: "raw"`, or together with a position, the
+  member is refused `invalid_params {field: "ordinals"}`.
+- [pinned] `session_outline.index`: whether a runner keeps the facts, and where,
+  is its own matter. They are derived: an index may be deleted, made again or
+  missing, and then the runner reads the messages and gives the same answer,
+  only later. A reader is never told which way it was.
+- [informative] The library has the one function that both ways use:
+  `outline::message` makes the entry from a display entry and the ends of its
+  calls, `outline::Select::fits` decides, and `outline::page` folds them.
 
 ## 5. `dispatch_attribution`
 
@@ -9636,6 +9766,15 @@ Message numbers, `§N§` numbers, message ids and call keys keep counting across
 - [pinned] `sealed_history.part_ids`: a closed row names its parts the way Model Runner's own rows do in the same operation, from both runners: by the block's position in its message (`"0"`) in `session.entries`, and by the message's number minus one with that position (`"m7#0"`) in `session.read` and `session.history`. Every member of a row that names a part by its id uses the same form. The stored facts and the move package (§9.29.6) keep the position. So a part that Model Runner wrote keeps its names for good, and one that Third-Party Harnesses wrote changes them once, when its message is first served as a closed row. Numbers, message ids, `§N§` numbers and call keys stay.
 - [pinned] `sealed_history.call_carrier`: every call of a closed row names its `call_carrier`, the runner that originally recorded the call, even when a model provider ran it. A chat with parts of two modules can't be read otherwise.
 - [pinned] `sealed_history.versions`: a page's `incarnation` and `history_version` are the chat's own, never a part's. `history_version` rises before a message is first served in the other form: when it is first served as a closed row, when its harness copy was pruned or emptied, and when it is taken back into use. Sealing alone raises nothing.
+- [pinned] `sealed_first` is an opt-in describe group of its own (added in 0.10.131); it requires `sealed_history`. Without it, a runner reads older messages from its harness for as long as the harness has them, and a page can wait for a program that is busy with other chats. With it, a reader gets everything that is sealed from the seal, in one form, whichever harness runs the chat:
+  - `sealed_first.request`: `session.read` and `session.history` take `sealed_first: true`, also together with `include_sealed`, which it includes. Absent means `false`. A request without it is answered as before, by all rules of this section.
+  - `sealed_first.through`: every page asked for this way carries `sealed_through`, the highest number up to which this runner serves the sealed form, 0 when there is none. That isn't always the newest message that a part holds: while a part is being written, the runner may still serve its last messages in its own form. `session.head` of a declaring runner carries the same `sealed_through`.
+  - `sealed_first.rows`: each message up to `sealed_through` is answered from the seal alone. The runner neither asks its harness nor compares with it. Such a message is a closed row, also when the harness still has its own copy. Only where a runner's own rows of sealed messages come from the seal anyway, because it runs the chat without a harness, they stay its own rows. Each later message is the runner's own row. The rules for closed rows hold unchanged, `sealed_history.part_ids` among them.
+  - `sealed_first.pages`: `row_shape` says what a raw page holds, as without this group, and a raw page ends where that changes, which needn't be at `sealed_through`. A display page doesn't end there: its rows have one form, so it may hold messages from both sides.
+  - `sealed_first.version`: `sealed_through` rises as the chat is summarized, and it can fall, for example when a runner writes a damaged part again from the start. `history_version` rises for neither; it rises when words change, so after an undo. A page that a reader holds stays right by its numbers: the messages, their ids, words, `§N§` numbers, call keys and tool call ids are the same in both forms, and only the names of their blocks (and the schema of a raw row) differ, once. So a reader that holds messages from both reads names a block by its message and its position, and a call by its message and its `tool_call_id`, never by `part` alone.
+  - `sealed_first.kept_pages`: at one (`history_version`, `incarnation`) pair, a message up to `sealed_through` never changes again, and a reader may keep it for as long as that pair stays. What does change a sealed message, such as the repair of a damaged chat, raises `history_version` as ever.
+  - `sealed_first.fallback`: when a part can't be opened and the runner still has its own rows of those messages, it serves these instead of refusing, and that page's `sealed_through` is the number before the part. Only without rows of its own does it refuse `sealed_part_unreadable`.
+  - `sealed_first.messages_in_between`: a runner seals with a delay, so messages can lie below the cut and above `sealed_through`. They are ordinary rows, and nothing is missing. A reader that holds the open part of a chat begins it at `sealed_through + 1`, never at the cut.
 - [pinned] `sealed_history.unreadable`: a sealed message that can't be served refuses the page as `sealed_part_unreadable {through, reason}`, with the border of the part that failed. `reason` is `key_unavailable` or `io`, which may pass (retryable), or `missing`, `damaged`, `unsupported` or `mismatch`, which don't. Messages after that part still open. A page is never served with a gap.
 - [pinned] `sealed_history.unreadable_refs`: a message that is still open can cite a tool output in a part that can't be opened right now (§9.13). Its page is served, and only that display row comes without `output_refs`. For a reply that the runner scans, absent then means "can't be told now"; a scanned reply that cites nothing carries a descriptor with `count: 0`. `session.output_refs` and `session.output_ref_read` for that reply refuse `sealed_part_unreadable {through, reason}`, never `unknown_ref`. The runner stores nothing about it and derives the set again on the next read, so a reader that keeps display pages asks again for such a row.
 - [pinned] `sealed_history.named_reads`: a read by message id, number, `§N§` number, call key, photo or tool output covers all parts. What the runner can't look up is listed in the answer's `unanswered` where the operation has that member, and refused `sealed_part_unreadable` where it doesn't. It is never reported as unknown.
@@ -9907,6 +10046,18 @@ keeps the message and sends it by itself.
   together with its whole request before it asks for the first time. Every repeat, at
   `next_ms`, after a notice, after a lost answer or after its own restart, sends the same
   id with the same request.
+  One question may come before all that (added in 0.10.131): a send that would otherwise
+  start at once may be asked for once without being stored, so that a message to an idle
+  chat costs no more than without the member. A grant starts its run as for any send, and a
+  permanent refusal refuses it with nothing stored. Only when routing definitely refuses
+  for a cause that can wait does the runner store the send, answer it `pending`, give that
+  first id up for good and ask from then on under a new one, with the same
+  `conversation_key`, which keeps the message's place among those that wait for a free
+  account. Such a refusal leaves no account, money or card held under the first id. An open
+  card (`spend_limit_reached`), `spend_check_unavailable`, `spending_unsettled`,
+  `account_selection_unavailable`, a timeout or a lost answer are no such refusal:
+  the send then ends as it would without the member, and never goes on waiting under
+  another id.
   The question is another one if the person picked another model, account or service level
   for the chat and the send left that to the chat, or if other sign-ins than before may
   take the send now. The second counts only while the send waits for an account: an open

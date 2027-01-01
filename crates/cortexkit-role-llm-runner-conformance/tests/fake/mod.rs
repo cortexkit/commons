@@ -105,6 +105,7 @@ mod post_tool_hooks;
 mod spend_check_wait;
 mod spending_key;
 mod spending_unsettled;
+pub mod subscribe_lanes;
 pub use post_tool_hooks::HookFault;
 mod promote;
 mod refusal_causes;
@@ -443,6 +444,7 @@ pub struct Defects {
     pub message_senders_join_only: bool,
     pub live_ids_without_opt_in: bool,
     pub block_order: Option<block_order::Defect>,
+    pub subscribe_lanes: Option<subscribe_lanes::Fault>,
     pub block_order_declares_no_stored_resets: bool,
     pub block_order_omits_stored_reset: bool,
     pub block_order_declares_no_unstored_resets: bool,
@@ -1826,6 +1828,7 @@ pub struct Module {
     /// starts from the legacy fixtures' implicitly existing host sessions.
     host_start_attempts: Mutex<BTreeSet<String>>,
     sender_observer: Mutex<Option<message_senders::Observer>>,
+    subscriptions: Mutex<Vec<subscribe_lanes::Client>>,
     /// Serialize user-command reservation with forwarding so concurrent retries
     /// cannot both pass the durable lookup before the invocation key is recorded.
     user_command_gate: Mutex<()>,
@@ -1978,6 +1981,7 @@ impl Module {
             succession_idle_starts: Mutex::new(BTreeMap::new()),
             delivered_answers: Mutex::new(BTreeSet::new()),
             sender_observer: Mutex::new(None),
+            subscriptions: Mutex::new(Vec::new()),
             user_command_gate: Mutex::new(()),
             replayed: AtomicBool::new(false),
             folder_epochs: Mutex::default(),
@@ -2232,7 +2236,11 @@ impl Module {
             self.hook_fired.store(true, Ordering::SeqCst);
             return Err(Killed);
         }
-        self.apply(&record);
+        if self.world.serves(groups::SUBSCRIBE_LANES) {
+            subscribe_lanes::commit(self, session, &record);
+        } else {
+            self.apply(&record);
+        }
         message_senders::capture(self, session);
         Ok(())
     }
@@ -8377,6 +8385,16 @@ impl RunnerRoute for FakeRoute {
         >,
     ) -> Result<Option<(Reply, Vec<(Value, Reply)>)>, RouteFailure> {
         message_senders::observe(self, operation).await
+    }
+
+    async fn open_subscription(
+        &self,
+        params: Value,
+    ) -> Result<
+        Option<Box<dyn cortexkit_role_llm_runner_conformance::OpenSubscription>>,
+        RouteFailure,
+    > {
+        subscribe_lanes::open(self, params)
     }
 }
 

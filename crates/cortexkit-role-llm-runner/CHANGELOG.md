@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.131
+
+- **For runners and apps:** `session_outline` (§4.10) lists a chat's messages without their words, and can summarize stretches the app's selection leaves out. `session.history` in display form can then fetch the exact `ordinals` the app wants to show. The `outline` module shares message derivation, selection and paging between indexed and on-demand readers.
+- **For runners and apps:** with `sealed_first` (§9.31.6), `session.read` and `session.history` can take older messages from the seal without waiting for the harness. Their `sealed_through` says where that read starts using ordinary rows; `session.head` reports the border too.
+- **For runners:** with `wait_for_account` (§9.35), a send that would otherwise start at once may be asked for once before it is stored. Only a definite refusal for a cause that can wait makes it wait, under a new id and the same `conversation_key`.
+
 ## 0.10.130
 
 - **For runners and apps:** new opt-in group `subscribe_lanes` (§7.1): `session.subscribe {lanes: ["control"]}` sends stored messages, tool calls and runs without the live words, so that a module can keep every chat ready at little cost. `live::SubscribeLanes`, `LiveSubscribeRequest::with_lanes` and `LiveSubscribeRequest::wants_display`.

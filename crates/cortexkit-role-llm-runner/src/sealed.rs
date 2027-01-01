@@ -196,6 +196,27 @@ pub(crate) fn check_include_sealed<S: AsRef<str>>(
     Ok(())
 }
 
+pub(crate) fn deserialize_sealed_first<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<bool, D::Error> {
+    bool::deserialize(deserializer)
+        .map_err(|error| serde::de::Error::custom(format_args!("sealed_first: {error}")))
+}
+
+pub(crate) fn check_sealed_first<S: AsRef<str>>(
+    sealed_first: bool,
+    groups: &[S],
+) -> Result<(), &'static str> {
+    if sealed_first
+        && !groups
+            .iter()
+            .any(|group| group.as_ref() == crate::capabilities::SEALED_FIRST)
+    {
+        return Err(crate::read::fields::SEALED_FIRST);
+    }
+    Ok(())
+}
+
 /// A part-list violation. Indices are zero-based; length applies to the whole list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]

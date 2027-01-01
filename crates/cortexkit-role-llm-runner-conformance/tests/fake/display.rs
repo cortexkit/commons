@@ -857,20 +857,25 @@ impl Module {
     /// event it maps onto, then the attach replay of the step in flight,
     /// every frame numbered by `seq`.
     pub(super) fn live_subscribe(&self, session: &str, params: Value) -> SubscribeOutcome {
-        let request: LiveSubscribeRequest = match serde_json::from_value(params) {
+        let request = match subscribe_lanes::parse(self, params) {
             Ok(request) => request,
-            Err(e) => {
-                let field = if e.to_string().contains("limits") {
-                    "limits"
-                } else {
-                    "from"
-                };
-                let Reply::Error(error) = invalid(field) else {
-                    unreachable!()
-                };
-                return SubscribeOutcome::Refused(error);
-            }
+            Err(error) => return SubscribeOutcome::Refused(error),
         };
+        self.render_live(session, &request, true)
+    }
+
+    pub(super) fn render_live(
+        &self,
+        session: &str,
+        request: &LiveSubscribeRequest,
+        attaching: bool,
+    ) -> SubscribeOutcome {
+        use subscribe_lanes::Fault;
+
+        let fault = self.world.defects.subscribe_lanes;
+        let wants_display = request.wants_display();
+        let is_live = request.attach_point() == SubscribeFrom::Live;
+        let snapshot = attaching && (wants_display || (is_live && fault == Some(Fault::Snapshot)));
         let sessions = self.sessions.lock().unwrap();
         let (events, recorded) = sessions
             .get(session)
@@ -879,7 +884,8 @@ impl Module {
         // Model holds precede storage; tool holds use the already-stored
         // assistant step. Derive the latter from unfinished durable calls so
         // releasing a call cannot leave a stale snapshot behind.
-        let in_flight = self.world.in_flight.lock().unwrap().get(session).cloned()
+        let in_flight = (attaching && (snapshot || is_live || fault == Some(Fault::SeqGap)))
+            .then(|| self.world.in_flight.lock().unwrap().get(session).cloned()
             .or_else(|| {
                 let sess = sessions.get(session)?;
                 let (key, call) = sess.calls.iter().find(|(_, call)| call.intent && !call.result)?;
@@ -891,8 +897,8 @@ impl Module {
                     })
                 })?;
                 Some((mid, turn.parts.clone()))
-            });
-        let is_live = request.attach_point() == SubscribeFrom::Live;
+            })).flatten();
+        let during_step = in_flight.is_some();
         let after = match request.attach_point() {
             SubscribeFrom::Start => (0, u64::MAX),
             SubscribeFrom::Live => {
@@ -1011,6 +1017,20 @@ impl Module {
                         event["schema_pin"] = json!(pin);
                     }
                 }
+                if !wants_display {
+                    if request.live_ids
+                        && fault == Some(Fault::LiveId)
+                        && event["type"] == "message_started"
+                    {
+                        event["live_id"] = json!("live:fake-leak");
+                    }
+                    if request.block_order
+                        && fault == Some(Fault::Order)
+                        && event["type"] == "tool_started"
+                    {
+                        event["order"] = json!(0);
+                    }
+                }
                 let mut position = cursor(session, index + 1);
                 position.insert("sub".into(), json!(sub));
                 let mut frame = SubscribeEvent::new(kinds::CONTROL);
@@ -1021,12 +1041,19 @@ impl Module {
             }
         }
         drop(sessions);
+        if !wants_display
+            && is_live
+            && fault == Some(Fault::DropAttachControl)
+            && !frames.is_empty()
+        {
+            frames.remove(0);
+        }
         let controls_len = frames.len();
         let delay_controls = is_live
             && in_flight.is_some()
             && self.world.defects.live_attach_controls_after_snapshot;
         if let Some((mid, parts)) =
-            in_flight.filter(|_| !self.world.defects.live_attach_skips_replay)
+            in_flight.filter(|_| snapshot && !self.world.defects.live_attach_skips_replay)
         {
             let display = |event: LiveEvent| SubscribeEvent::new(kinds::DISPLAY).with_event(&event);
             frames.push(display(LiveEvent::DisplayReset));
@@ -1056,6 +1083,13 @@ impl Module {
             frames
                 .into_iter()
                 .map(|frame| {
+                    if !wants_display
+                        && during_step
+                        && fault == Some(Fault::SeqGap)
+                        && next.0 == live::FIRST_SEQ + 1
+                    {
+                        next.0 += 1;
+                    }
                     let display =
                         frame.kind == kinds::DISPLAY && self.world.defects.live_seq_per_lane;
                     let counter = if display { &mut next.1 } else { &mut next.0 };

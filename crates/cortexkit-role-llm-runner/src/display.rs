@@ -3071,9 +3071,42 @@ pub struct DisplayPage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newer: Option<String>,
     pub history_version: u64,
+    /// First requested list ordinal omitted because of `max_bytes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_ordinal: Option<u64>,
+    /// The chat's sealed border for this read, even if the page has no sealed rows.
+    /// Present with `sealed_first`; zero means no sealed messages can be served.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed_through: Option<u64>,
 }
 
 impl DisplayPage {
+    pub fn new(
+        history_version: u64,
+        incarnation: impl Into<String>,
+        messages: Vec<DisplayEntry>,
+    ) -> Self {
+        Self {
+            pruned_reasoning: Vec::new(),
+            messages,
+            incarnation: incarnation.into(),
+            older: None,
+            newer: None,
+            history_version,
+            next_ordinal: None,
+            sealed_through: None,
+        }
+    }
+
+    pub fn with_next_ordinal(mut self, next_ordinal: u64) -> Self {
+        self.next_ordinal = Some(next_ordinal);
+        self
+    }
+
+    pub fn with_sealed_through(mut self, sealed_through: u64) -> Self {
+        self.sealed_through = Some(sealed_through);
+        self
+    }
     pub fn with_pruned_reasoning(
         mut self,
         parts: Vec<crate::archive_prunes_reasoning::PrunedReasoning>,
@@ -3097,6 +3130,8 @@ impl DisplayPage {
             newer: page.newer.clone(),
             history_version: page.history_version,
             pruned_reasoning: page.pruned_reasoning.clone(),
+            next_ordinal: None,
+            sealed_through: page.sealed_through,
         })
     }
 
@@ -3124,6 +3159,7 @@ impl DisplayPage {
             history_version: self.history_version,
             row_shape: None,
             pruned_reasoning: self.pruned_reasoning.clone(),
+            sealed_through: self.sealed_through,
         };
         skeleton.check()
     }
@@ -4244,6 +4280,8 @@ mod tests {
             older: None,
             newer: None,
             history_version: 1,
+            next_ordinal: None,
+            sealed_through: None,
         };
         assert_eq!(
             page.check(),

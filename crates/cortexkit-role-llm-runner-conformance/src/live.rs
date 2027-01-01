@@ -69,7 +69,10 @@ pub(crate) async fn stream<R: RunnerRoute>(
     stream_params(route, params).await
 }
 
-async fn stream_params<R: RunnerRoute>(route: &R, params: Value) -> Result<Vec<Frame>, String> {
+pub(crate) async fn stream_params<R: RunnerRoute>(
+    route: &R,
+    params: Value,
+) -> Result<Vec<Frame>, String> {
     let events = match route
         .subscribe(params)
         .await
@@ -83,6 +86,10 @@ async fn stream_params<R: RunnerRoute>(route: &R, params: Value) -> Result<Vec<F
             ))
         }
     };
+    decode_frames(events)
+}
+
+pub(crate) fn decode_frames(events: Vec<Value>) -> Result<Vec<Frame>, String> {
     let frames = events
         .into_iter()
         .map(|raw| {
@@ -160,7 +167,7 @@ fn control(frames: &[Frame]) -> Vec<ControlFrame> {
 
 /// Every frame carries `seq`, the first [`FIRST_SEQ`], each one above the
 /// one before, across both lanes.
-fn check_seq(what: &str, frames: &[Frame]) -> Check {
+pub(crate) fn check_seq(what: &str, frames: &[Frame]) -> Check {
     let seqs: Vec<Option<u64>> = frames.iter().map(|f| f.frame.seq()).collect();
     let expected: Vec<Option<u64>> = (0..frames.len() as u64)
         .map(|i| Some(FIRST_SEQ + i))

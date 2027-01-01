@@ -1,5 +1,11 @@
 # llm-runner/v1 vectors for runner 0.8.58
 
+`session-outline.json` follows one invented chat through the Conversation and
+Activity selections. It includes the display and raw facts, refusals for
+outline and exact-ordinal history requests, and a sealed-first border, its
+fallback, and an exact-ordinal display page shortened by the byte cap.
+`tests/session_outline.rs` checks the selections and wire facts.
+
 `session-hold.json` samples the hold and wake replies, a stale revision, a
 pending send waiting for the person, and the companion start refusal,
 sign-in cause and fork retry detail. `tests/session_hold.rs` checks them.

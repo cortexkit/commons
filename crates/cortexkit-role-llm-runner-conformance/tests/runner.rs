@@ -26,6 +26,7 @@ mod spend_check_wait;
 mod spend_declined;
 mod spending_key;
 mod spending_unsettled;
+mod subscribe_lanes;
 mod tool_result_program_data_native;
 mod turn_end_stamp;
 mod turn_end_word;
@@ -2225,6 +2226,12 @@ fn assert_passed(report: &FakeReport, case: &str) {
     {
         return;
     }
+    if case.starts_with("subscribe_lanes_")
+        && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason })
+            if reason == "subscribe_lanes is not declared")
+    {
+        return;
+    }
     if let Some(CaseOutcome::Inapplicable { reason }) = report.outcome(case) {
         if matches!(
             (case, reason.as_str()),
@@ -2858,6 +2865,15 @@ async fn a_subject_declaring_nothing_is_skipped_or_inapplicable_and_never_passes
                 report.outcome(spec.name),
                 Some(&CaseOutcome::Inapplicable {
                     reason: "archive_prunes_reasoning is not declared".into()
+                })
+            );
+            continue;
+        }
+        if spec.name.starts_with("subscribe_lanes_") {
+            assert_eq!(
+                report.outcome(spec.name),
+                Some(&CaseOutcome::Inapplicable {
+                    reason: "subscribe_lanes is not declared".into()
                 })
             );
             continue;

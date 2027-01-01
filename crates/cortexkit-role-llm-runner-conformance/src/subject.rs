@@ -245,6 +245,8 @@ pub enum Capability {
     LiveIds,
     /// Ordered live block announcements and stored part-order facts.
     BlockOrder,
+    /// Opt-in control-only subscriptions without live display frames.
+    SubscribeLanes,
     /// The `client_message_id` group: `client_message_id` on
     /// `session.send`, shown on the user message's display row.
     ClientMessageId,
@@ -478,6 +480,7 @@ role_groups! {
     LiveEvents => LIVE_EVENTS,
     LiveIds => LIVE_IDS,
     BlockOrder => BLOCK_ORDER,
+    SubscribeLanes => SUBSCRIBE_LANES,
     ClientMessageId => CLIENT_MESSAGE_ID,
     OnSpendLimit => ON_SPEND_LIMIT,
     OtherKeyAtLimit => OTHER_KEY_AT_LIMIT,
