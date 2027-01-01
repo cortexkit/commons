@@ -17,6 +17,10 @@ const INVALID: &str = "wait_for_account_invalid_refused";
 const RETRACT: &str = "wait_for_account_retract";
 const EXPIRES: &str = "wait_for_account_expires_at_ms";
 const HOLD: &str = "wait_for_account_session_hold";
+const FIRST_QUESTION: &str = "wait_for_account_first_question";
+const FIRST_RESTART: &str = "wait_for_account_first_restart";
+const FIRST_NONWAIT: &str = "wait_for_account_first_nonwait";
+const FIRST_CASES: [&str; 3] = [FIRST_QUESTION, FIRST_RESTART, FIRST_NONWAIT];
 
 const ALL_CASES: [&str; 12] = [
     PENDING_AWAIT,
@@ -95,8 +99,12 @@ fn wait_for_account_capability_and_registration() {
     assert!(Capability::GROUPS.contains(&Capability::WaitForAccount));
 
     let names = cases_of(&["wait_for_account_"]);
-    assert_eq!(names.len(), ALL_CASES.len(), "{names:?}");
-    for name in ALL_CASES {
+    assert_eq!(
+        names.len(),
+        ALL_CASES.len() + FIRST_CASES.len(),
+        "{names:?}"
+    );
+    for name in ALL_CASES.into_iter().chain(FIRST_CASES) {
         assert!(names.contains(&name), "{name} is registered");
         let spec = CASES.iter().find(|spec| spec.name == name).unwrap();
         assert!(
@@ -109,7 +117,7 @@ fn wait_for_account_capability_and_registration() {
 #[tokio::test]
 async fn wait_for_account_cases_are_inapplicable_without_group() {
     let report = exercise(&subject(false, None)).await;
-    for name in ALL_CASES {
+    for name in ALL_CASES.into_iter().chain(FIRST_CASES) {
         assert!(
             is_inapplicable(&report, name),
             "{name} without wait_for_account: {:?}",
@@ -126,6 +134,55 @@ async fn wait_for_account_cases_are_inapplicable_without_group() {
             is_inapplicable(&default_report, name),
             "{name} on default fake: {:?}",
             default_report.outcome(name)
+        );
+    }
+}
+
+fn recording_subject(defect: Option<(&'static str, &'static str)>) -> FakeSubject {
+    let mut reference = subject(true, defect);
+    reference.capabilities.insert(Capability::RoutedAccounts);
+    reference.fork_peer_errors = true;
+    reference
+}
+
+#[tokio::test]
+async fn wait_for_account_first_cases_accept_both_admission_orders() {
+    for name in FIRST_CASES {
+        let report = run_only(&recording_subject(None), name).await;
+        assert!(
+            matches!(
+                report.outcome(name),
+                Some(CaseOutcome::Passed | CaseOutcome::PassedWithInapplicableRule { .. })
+            ),
+            "{}",
+            report.render()
+        );
+    }
+    for name in [FIRST_QUESTION, FIRST_RESTART] {
+        let report = run_only(&recording_subject(Some((name, "store_first"))), name).await;
+        assert!(
+            matches!(
+                report.outcome(name),
+                Some(CaseOutcome::PassedWithInapplicableRule { .. })
+            ),
+            "{}",
+            report.render()
+        );
+    }
+}
+
+#[tokio::test]
+async fn wait_for_account_first_cases_reject_retired_and_rekeyed_ids() {
+    for (name, fault) in [
+        (FIRST_QUESTION, "retired_id"),
+        (FIRST_RESTART, "retired_after_restart"),
+        (FIRST_NONWAIT, "rekeys_unanswered"),
+    ] {
+        let report = run_only(&recording_subject(Some((name, fault))), name).await;
+        assert!(
+            failed(&report, name).contains("rotated or went back to a retired admission_id"),
+            "{}",
+            report.render()
         );
     }
 }

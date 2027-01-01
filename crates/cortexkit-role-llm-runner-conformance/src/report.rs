@@ -44,6 +44,8 @@ const READS: &[Capability] = &[TranscriptReads, Queue];
 const SELECTED: &[Capability] = &[Queue, Capability::SelectedTurn];
 const BILLING: &[Capability] = &[Capability::BillingOwner, Queue, TranscriptReads, RunOps];
 const WFA: &[Capability] = &[Capability::WaitForAccount, Queue, TranscriptReads, RunOps];
+const OUTLINE: &[Capability] = &[Capability::SessionOutline, Queue, TranscriptReads];
+const SEALED_FIRST: &[Capability] = &[Capability::SealedFirst, Queue, TranscriptReads];
 const WFA_RETRACT: &[Capability] = &[
     Capability::WaitForAccount,
     Retract,
@@ -848,6 +850,16 @@ pub const CASES: &[CaseSpec] = &[
          "with sealed_history, the describe member carries formats with a valid list for exactly the stores in reads"),
     case("sealed_history_head_and_freeze_formats_agree", &[Queue, TranscriptReads],
          "with sealed_history and harness_move, session.head.sealed_formats and sealed.formats of the idle freeze name the same formats for every store of the chat's parts and the runner's own; needs prepare_sealed_move"),
+    case("session_outline_message", OUTLINE, "facts agree with display history and opted-in raw reads"),
+    case("session_outline_page", OUTLINE, "covered ranges and edge flags walk the whole chat exactly once in either direction"),
+    case("session_outline_select_stretches", OUTLINE, "each selector and joined stretch matches facts derived from history"),
+    case("session_outline_request", OUTLINE, "invalid seeks, limits and patterns name their field; missing and reverted anchors are unknown"),
+    case("session_outline_ordinals", OUTLINE, "raw reads return exactly the requested ordinals with display facts or a byte-limited prefix; shape changes end exact reads across a seal; invalid and unknown requests return no page"),
+    case("session_outline_stability", OUTLINE, "hold and finish a run: previously served facts and the history pair stay stable; completion and final can arrive later or first be served together"),
+    case(crate::session_outline::RESTART, OUTLINE, "the same outline answers survive an orderly runner restart"),
+    case("sealed_first_through", SEALED_FIRST, "the opt-in read, history and head agree on a zero boundary without a seal; ordinary pages omit it"),
+    case("sealed_first_rows_pages", SEALED_FIRST, "sealed and own rows use the right raw page form, and display history keeps its content across the seal"),
+    case("sealed_first_fallback", SEALED_FIRST, "an unreadable seal falls back to retained own rows and otherwise refuses the read"),
     case("run_awaits_surfaces_decode", &[Queue, TranscriptReads, RunOps, Capability::RunStatus],
         "declaring run_awaits runners serve decodable waits on status, head, result and subscribe units"),
     case("run_awaits_same_run_agrees", &[Queue, TranscriptReads, RunOps, Capability::RunStatus],
@@ -1857,6 +1869,12 @@ pub const CASES: &[CaseSpec] = &[
         "a wait_for_account send on a delivery_order idle_start list with expires_at_ms ends expired at its deadline while the account is still limited, drops from waiting_send, and is never delivered when the account later becomes free; N/A without delivery_order/idle_start, RetentionClock or a delivery clock"),
     case("wait_for_account_session_hold", WFA_HOLD,
         "on a chat with session.hold on, a wait_for_account send is accepted pending and stays pending without a model request even after the account becomes free, and goes out once after the hold is lifted; N/A without session_hold or account-wait fixture"),
+    case("wait_for_account_first_question", WFA,
+        "a definite first refusal keeps a pending send and one conversation key; admission ids either stay the same or promote once without returning to the first"),
+    case("wait_for_account_first_restart", WFA,
+        "a pending send uses the same durable account question after an orderly restart, never the first pre-store id again"),
+    case("wait_for_account_first_nonwait", WFA,
+        "an open spending card, spending or selection outage, unsettled spending, and a lost routing answer cannot trigger waiting under a new admission id"),
 ];
 
 /// Where this suite skips or narrows a check because the role leaves the

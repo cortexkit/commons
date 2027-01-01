@@ -108,6 +108,25 @@ pub(super) fn freeze(module: &Module, stamp: &RouteStamp, session: &str, params:
         .messages
         .last()
         .map(|last| FreezeThrough::new(&last.mid, last.ordinal));
+    if module.world.serves(groups::SEALED_FIRST) {
+        if let Some(first) = sess.messages.first() {
+            let last = sess
+                .messages
+                .iter()
+                .take_while(|row| row.run_id == first.run_id)
+                .last()
+                .unwrap_or(first);
+            let part = SealedPart::new(
+                PartRef::new(OWN, "part-of-chat", "generation-1"),
+                "checkpoint",
+                first.ordinal,
+                0,
+                SealedThrough::new(last.ordinal, &last.mid, 0),
+            );
+            sealed.parts = vec![part];
+            sealed_first::install(module, session, last.ordinal);
+        }
+    }
     answer.sealed = Some(sealed);
     respond(answer)
 }

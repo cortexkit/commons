@@ -100,7 +100,7 @@ where
     Ok(Ending::Passed)
 }
 
-async fn freeze<S>(
+pub(crate) async fn freeze<S>(
     case: &Case<'_, S>,
     route: &S::Route,
     request: &FreezeRequest,

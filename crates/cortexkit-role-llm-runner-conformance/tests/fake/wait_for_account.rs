@@ -13,6 +13,7 @@ use cortexkit_role_llm_runner::{
     wait_for_account::{WaitingSend, WAIT_FOR_ACCOUNT_FIELD},
 };
 use cortexkit_role_llm_runner_conformance::AccountWaitCause;
+use cortexkit_role_llm_runner_conformance::RecordingRoutingPeer;
 
 /// One armed account-admission state on a session, kept in the shared
 /// `World` so it survives a fake module restart like routing/vault state.
@@ -340,6 +341,35 @@ pub(super) fn admit_new_ordered(
     if !active(world, session) {
         return Ok(None);
     }
+    if let Some(peer) = first_question_peer(world, session) {
+        if fault(world, session) == Some("store_first") {
+            return Ok(None);
+        }
+        let answer = ask(&peer, session, &request.send_id, "early");
+        if answer.is_err() && fault(world, session) == Some("rekeys_unanswered") {
+            let _ = ask(&peer, session, &request.send_id, "durable");
+        }
+        let error = match answer {
+            Ok(answer) if answer["error"]["code"] == "account_pool_exhausted" => {
+                world.wait_account.lock().unwrap().armed.insert(
+                    session.into(),
+                    Armed {
+                        cause: AccountWaitCause::AccountLimit {
+                            next_ms: answer["error"]["detail"]["reset_at_ms"].as_u64(),
+                        },
+                        code: errors::ACCOUNT_LIMIT_EXHAUSTED.into(),
+                    },
+                );
+                return Ok(None);
+            }
+            Ok(answer) => answer["error"]["code"]
+                .as_str()
+                .unwrap_or("account_selection_refused")
+                .to_owned(),
+            Err(_) => "account_selection_refused".into(),
+        };
+        return Ok(Some(refuse(&error, None)));
+    }
     let fault = fault(world, session);
     let with_member = request.wait_for_account();
     let key = format!("{caller} {}", request.send_id);
@@ -502,6 +532,34 @@ pub(super) fn idle_start_gate(module: &Module, session: &str, queued: &Queued) -
     }
     let fault = fault(world, session);
     let member = wants_member(queued);
+    if let Some(peer) = first_question_peer(world, session) {
+        let asked = peer
+            .calls()
+            .iter()
+            .filter(|call| call.method == "route.account_for")
+            .count();
+        let stage = match (fault, asked) {
+            (Some("retired_id"), 2..) => "early",
+            (Some("retired_after_restart"), _) if module.replayed.load(Ordering::SeqCst) => "early",
+            _ => "durable",
+        };
+        return match ask(&peer, session, &queued.send_id, stage) {
+            Ok(reply) if reply.get("error").is_none() => Gate::Proceed,
+            Ok(reply) if reply["error"]["code"] == "account_pool_exhausted" => {
+                world.wait_account.lock().unwrap().armed.insert(
+                    session.into(),
+                    Armed {
+                        cause: AccountWaitCause::AccountLimit {
+                            next_ms: reply["error"]["detail"]["reset_at_ms"].as_u64(),
+                        },
+                        code: errors::ACCOUNT_LIMIT_EXHAUSTED.into(),
+                    },
+                );
+                Gate::Hold
+            }
+            _ => Gate::Hold,
+        };
+    }
 
     if fault == Some("later_plain_starts_ahead") {
         return if member { Gate::Skip } else { Gate::Proceed };
@@ -556,6 +614,48 @@ pub(super) fn idle_start_gate(module: &Module, session: &str, queued: &Queued) -
         reason: REASON_ROUTING_REFUSED,
         error: run_error_value(armed.cause, &armed.code),
     }
+}
+
+pub(super) fn first_question_peer(world: &World, session: &str) -> Option<RecordingRoutingPeer> {
+    session
+        .starts_with("cf-wait_for_account_first_")
+        .then(|| world.routing_peers.lock().unwrap().get(session).cloned())
+        .flatten()
+}
+
+pub(super) fn retry_first_questions(module: &Module, seen: &mut BTreeSet<String>) {
+    let names: Vec<_> = module
+        .world
+        .routing_peers
+        .lock()
+        .unwrap()
+        .keys()
+        .filter(|name| name.starts_with("cf-wait_for_account_first_"))
+        .cloned()
+        .collect();
+    for session in names {
+        if module.sessions.lock().unwrap().contains_key(&session) && seen.insert(session.clone()) {
+            let _ = module.deliver_idle(&session);
+        }
+    }
+}
+
+fn ask(
+    peer: &RecordingRoutingPeer,
+    session: &str,
+    send: &str,
+    stage: &str,
+) -> Result<Value, HarnessError> {
+    peer.request(
+        "fake-runner",
+        "route.account_for",
+        json!({
+            "provider": FAKE_PROVIDER,
+            "model": FAKE_MODEL,
+            "conversation_key":session,
+            "admission_id":format!("{send}-{stage}")
+        }),
+    )
 }
 
 /// End a queued submission as `not_delivered` with `reason` after recording

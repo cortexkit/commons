@@ -67,6 +67,7 @@ struct State {
     pins: BTreeMap<(String, String), Value>,
     account_override: Option<(String, String)>,
     account_refusal: Option<String>,
+    drop_account_answers: bool,
     pool_reset_refusal: Option<Value>,
     pool_reset_hold: Option<Value>,
     withdrawal_card_limit: Option<Value>,
@@ -143,8 +144,20 @@ impl RecordingRoutingPeer {
         self.state.lock().unwrap().account_refusal = code;
     }
 
+    /// Marks an intentionally unanswered request, not a routing ERROR body.
+    /// Adapters forwarding this error should close the request without a reply.
+    pub const DROPPED_ACCOUNT_ANSWER: &str = "scripted routing answer dropped";
+
+    pub(crate) fn drop_account_answers(&self) {
+        self.state.lock().unwrap().drop_account_answers = true;
+    }
+
     pub(crate) fn set_pool_reset_refusal(&self, detail: Value) {
         self.state.lock().unwrap().pool_reset_refusal = Some(detail);
+    }
+
+    pub(crate) fn clear_pool_reset_refusal(&self) {
+        self.state.lock().unwrap().pool_reset_refusal = None;
     }
 
     pub(crate) fn set_pool_reset_hold(&self, hold: Value) {
@@ -275,6 +288,9 @@ impl RecordingRoutingPeer {
             } else {
                 Err(HarnessError::new("admission_conflict"))
             };
+        }
+        if state.drop_account_answers {
+            return Err(HarnessError::new(Self::DROPPED_ACCOUNT_ANSWER));
         }
         if let Some(code) = &state.account_refusal {
             return Ok(json!({"error":{"code":code,"message":"scripted routing refusal"}}));

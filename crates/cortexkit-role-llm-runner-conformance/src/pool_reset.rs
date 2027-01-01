@@ -59,7 +59,7 @@ async fn request<R: RunnerRoute>(route: &R, method: &str, params: Value) -> Resu
     expect_ok(method, call(route, method, params).await?)
 }
 
-async fn peer_for<S: LlmRunnerSubject>(
+pub(crate) async fn peer_for<S: LlmRunnerSubject>(
     subject: &S,
     session: &str,
     method: &str,
@@ -192,16 +192,19 @@ where
             peer.calls()
                 .into_iter()
                 .filter(|call| call.method == "route.account_for")
-                .count()
+                .map(|call| call.body["admission_id"].clone())
+                .collect::<Vec<_>>()
         };
-        if admissions() != 1 {
-            return Err("runner retried the timed account wait before the routing recheck".into());
-        }
         tokio::time::sleep(Duration::from_millis(
             display_time.saturating_sub(now_ms()) + 150,
         ))
         .await;
-        if admissions() != 1 {
+        let ids = admissions();
+        // A send may use one question before storing, then take a fresh
+        // durable admission. Repeating either question here is still early.
+        if !matches!(ids.as_slice(), [_])
+            && !matches!(ids.as_slice(), [first, second] if first != second)
+        {
             return Err("runner retried at the display time, before the routing recheck".into());
         }
     }

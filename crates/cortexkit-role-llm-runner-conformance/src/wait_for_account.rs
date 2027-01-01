@@ -51,6 +51,9 @@ const INVALID: &str = "wait_for_account_invalid_refused";
 const RETRACT: &str = "wait_for_account_retract";
 const EXPIRES: &str = "wait_for_account_expires_at_ms";
 const HOLD: &str = "wait_for_account_session_hold";
+const FIRST_QUESTION: &str = "wait_for_account_first_question";
+const FIRST_NONWAIT: &str = "wait_for_account_first_nonwait";
+pub(crate) const FIRST_RESTART: &str = "wait_for_account_first_restart";
 
 pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
     case: &Case<'_, S>,
@@ -69,7 +72,247 @@ pub(crate) async fn run<S: LlmRunnerSubject<Route: RunnerRoute>>(
         RETRACT => retract_while_waiting(case, name).await,
         EXPIRES => expires_at_ms(case, name).await,
         HOLD => session_hold_case(case, name).await,
+        FIRST_QUESTION => first_question(case, name).await,
+        FIRST_NONWAIT => first_nonwait(case).await,
         _ => Err(format!("unknown wait_for_account case {name}")),
+    }
+}
+
+async fn recording_session<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    name: &str,
+) -> Result<Option<(Session<S::Route>, crate::RecordingRoutingPeer)>, String> {
+    let describe = case.checked_describe().await?;
+    let Some(methods) = describe.routed_accounts else {
+        return Ok(None);
+    };
+    let Some(method) = methods.first() else {
+        return Ok(None);
+    };
+    if !case.subject.routing_peer_error_replies() {
+        return Ok(None);
+    }
+    let session = admitted_session(case, name).await?;
+    let peer = crate::pool_reset::peer_for(case.subject, &session.name, method).await?;
+    Ok(Some((session, peer)))
+}
+
+fn first_question_gap() -> Ending {
+    Ending::Inapplicable("wait_for_account (§9.35): adapter cannot record first account questions and send scripted routing errors".into())
+}
+
+fn questions(peer: &crate::RecordingRoutingPeer) -> Vec<Value> {
+    peer.calls()
+        .into_iter()
+        .filter(|call| call.method == "route.account_for")
+        .map(|call| call.body)
+        .collect()
+}
+
+fn check_questions(requests: &[Value], allow_promotion: bool) -> Result<(), String> {
+    let rule = "wait_for_account (§9.35, one admission id is one question)";
+    let first = requests
+        .first()
+        .ok_or_else(|| format!("{rule}: no route.account_for question was recorded"))?;
+    let key = first["conversation_key"]
+        .as_str()
+        .filter(|k| !k.is_empty())
+        .ok_or_else(|| format!("{rule}: missing conversation_key"))?;
+    let mut current = first;
+    let mut changed = false;
+    for (index, request) in requests.iter().enumerate() {
+        if request["conversation_key"].as_str() != Some(key)
+            || request["admission_id"].as_str().is_none_or(str::is_empty)
+        {
+            return Err(format!(
+                "{rule}: changed conversation_key or missing admission_id: {requests:?}"
+            ));
+        }
+        if request["admission_id"] != current["admission_id"] {
+            if !allow_promotion || changed || index != 1 {
+                return Err(format!(
+                    "{rule}: rotated or went back to a retired admission_id: {requests:?}"
+                ));
+            }
+            changed = true;
+            current = request;
+        } else if request != current {
+            return Err(format!(
+                "{rule}: rewrote the routing body under an existing admission_id: {requests:?}"
+            ));
+        }
+    }
+    Ok(())
+}
+
+async fn begin_questions<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    session: &Session<S::Route>,
+    peer: &crate::RecordingRoutingPeer,
+) -> Result<(), String> {
+    let id = case.mint.next("first-question-send");
+    let params = params_with_wait(case, session, "keep this account question", &id, true);
+    // A real reset, not the pool's display estimate, schedules a later ask.
+    let reset = now_ms() + 1_000;
+    peer.set_pool_reset_refusal(json!({"reset_at_ms":reset}));
+    let sent = send_ok(
+        session,
+        params,
+        "wait_for_account (§9.35) first definite refusal",
+    )
+    .await?;
+    check_pending_with_awaits(
+        "wait_for_account (§9.35) first definite refusal",
+        &sent,
+        AccountWaitCause::AccountLimit {
+            next_ms: Some(reset),
+        },
+    )?;
+    for _ in 0..MAX_POLLS {
+        case.subject.pause().await;
+        let asked = questions(peer);
+        if asked.len() >= 2 {
+            check_questions(&asked, true)?;
+            return Ok(());
+        }
+    }
+    Err("wait_for_account (§9.35): the pending send did not ask a second time".into())
+}
+
+async fn finish_questions<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    subject: &S,
+    route: &S::Route,
+    peer: &crate::RecordingRoutingPeer,
+) -> Result<Ending, String> {
+    let n = questions(peer).len();
+    for _ in 0..MAX_POLLS {
+        let count = prompt_count(route, "keep this account question").await?;
+        if count > 1 {
+            return Err("wait_for_account (§9.35): the waiting send ran more than once".into());
+        }
+        if count == 1 {
+            let asked = questions(peer);
+            if asked.len() <= n {
+                return Err(
+                    "wait_for_account (§9.35): no recorded question after routing became available"
+                        .into(),
+                );
+            }
+            check_questions(&asked, true)?;
+            return Ok(Ending::PassedWithInapplicableRule("wait_for_account (§9.35): no held first routing question to distinguish a pre-store use of the first id from store-first".into()));
+        }
+        subject.pause().await;
+    }
+    Err(
+        "wait_for_account (§9.35): the waiting send did not run when routing became available"
+            .into(),
+    )
+}
+
+async fn first_question<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    name: &str,
+) -> Result<Ending, String> {
+    let Some((session, peer)) = recording_session(case, name).await? else {
+        return Ok(first_question_gap());
+    };
+    begin_questions(case, &session, &peer).await?;
+    peer.clear_pool_reset_refusal();
+    finish_questions(case.subject, &session.route, &peer).await
+}
+
+pub(crate) async fn first_restart<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    subject: &S,
+    driver: &mut cortexkit_role_harness::CrashDriver<'_, S>,
+    work_dir: &std::path::Path,
+    declared: &std::collections::BTreeSet<Capability>,
+    mint: &crate::drive::Mint,
+) -> Result<Ending, String> {
+    if !subject.supports_session_hold_restart() {
+        return Ok(Ending::Inapplicable(
+            "wait_for_account (§9.35): adapter cannot restart with a pending send".into(),
+        ));
+    }
+    let root = work_dir.join(FIRST_RESTART);
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    let handle = driver.spawn(&root).await.map_err(|e| e.to_string())?;
+    let case = Case {
+        subject,
+        handle: &handle,
+        declared,
+        mint,
+    };
+    let Some((session, peer)) = recording_session(&case, FIRST_RESTART).await? else {
+        return Ok(first_question_gap());
+    };
+    begin_questions(&case, &session, &peer).await?;
+    let name = session.name;
+    drop(session.route);
+    drop(handle);
+    let handle = subject.restart(&root).await.map_err(|e| e.to_string())?;
+    let route = subject
+        .session_route(&handle, &name, &subject.owner_stamp())
+        .await
+        .map_err(|e| e.to_string())?;
+    peer.clear_pool_reset_refusal();
+    finish_questions(subject, &route, &peer).await
+}
+
+async fn first_nonwait<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+) -> Result<Ending, String> {
+    let mut card_opened = false;
+    for cause in [
+        "open_card",
+        errors::SPEND_CHECK_UNAVAILABLE,
+        errors::SPENDING_UNSETTLED,
+        "account_selection_unavailable",
+        "lost_answer",
+    ] {
+        let Some((session, peer)) = recording_session(case, FIRST_NONWAIT).await? else {
+            return Ok(first_question_gap());
+        };
+        let before = models(case, &session.name).await?;
+        match cause {
+            "open_card" => peer.set_withdrawal_card_limit(crate::on_spend_limit::limit_value(
+                case.mint.next("routing-limit"),
+            )),
+            "lost_answer" => peer.drop_account_answers(),
+            code => peer.set_account_refusal(Some(code.into())),
+        }
+        let params = params_with_wait(
+            case,
+            &session,
+            "do not start a new account admission",
+            &case.mint.next("nonwait-send"),
+            true,
+        );
+        let _ = call(&session.route, ops::SESSION_SEND, params).await?;
+        for _ in 0..8 {
+            case.subject.pause().await;
+        }
+        let asked = questions(&peer);
+        check_questions(&asked, false).map_err(|e| format!("{cause}: {e}"))?;
+        if cause == "open_card" {
+            card_opened = asked
+                .first()
+                .is_some_and(|request| request["card"] != "never");
+        }
+        if cause != "lost_answer" && head(&session.route).await?.waiting_send.is_some() {
+            return Err(format!(
+                "wait_for_account (§9.35): {cause} became an account-waiting send"
+            ));
+        }
+        if models(case, &session.name).await? != before {
+            return Err(format!("wait_for_account (§9.35): {cause} bypassed the first routing answer and reached the model"));
+        }
+    }
+    if card_opened {
+        Ok(Ending::Passed)
+    } else {
+        Ok(Ending::PassedWithInapplicableRule(
+            "wait_for_account (§9.35): the runner asked routing not to open a spending card".into(),
+        ))
     }
 }
 
