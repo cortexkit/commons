@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.17
+
+- A store that has met damage while it ran leaves its files as they are when it closes. Until now it still wrote the log
+  into the damaged database, which could take away what a repair needs. It notices damage in every call that ends with
+  `StoreError::Damaged`; for damage that only the program sees, such as in `PRAGMA integrity_check`, there is
+  `SqliteStore::keep_log_at_close`.
+
 ## 0.5.16
 
 - New feature `repair`: `repair::repair_sqlite` builds a new database from what can still be read of a damaged one,

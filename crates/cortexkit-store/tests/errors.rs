@@ -188,6 +188,77 @@ fn truncated_or_overwritten_tail_gives_damaged_from_reads() {
     }
 }
 
+/// A repair needs the log of a damaged database as it was, so closing the store
+/// must not write it into the database.
+#[test]
+fn a_store_that_met_damage_leaves_its_log_alone_when_it_closes() {
+    const WALK: &str = "SELECT sum(length(payload)) FROM items";
+    type Call = fn(&SqliteStore) -> Result<Option<i64>, StoreError>;
+    let calls: [(&str, Option<Call>); 6] = [
+        (
+            "with_read",
+            Some(|store| store.with_read(|conn| conn.query_row(WALK, [], |row| row.get(0)))),
+        ),
+        (
+            "with_conn",
+            Some(|store| store.with_conn(|conn| conn.query_row(WALK, [], |row| row.get(0)))),
+        ),
+        (
+            "with_conn_mut",
+            Some(|store| store.with_conn_mut(|conn| conn.query_row(WALK, [], |row| row.get(0)))),
+        ),
+        (
+            "with_conn_fenced",
+            Some(|store| store.with_conn_fenced(|conn| conn.query_row(WALK, [], |row| row.get(0)))),
+        ),
+        (
+            "migrate",
+            Some(|store| {
+                let statements = "DELETE FROM items WHERE id > 50;";
+                store
+                    .migrate(
+                        "repair",
+                        &[Migration {
+                            version: 1,
+                            statements,
+                        }],
+                    )
+                    .map(|_| None)
+            }),
+        ),
+        ("nothing", None),
+    ];
+    for (name, call) in calls {
+        for told in [false, true] {
+            let db = TestDb::new();
+            let (mut bytes, page_size) = populated_store(&db);
+            let split = (bytes.len() / 2) / page_size * page_size;
+            bytes[split..].fill(0xff);
+            fs::write(db.path(), &bytes).unwrap();
+
+            let store = open_sqlite(&db.descriptor).expect("the damage isn't met at open");
+            store
+                .with_conn(|conn| conn.execute("CREATE TABLE later (id INTEGER)", []))
+                .expect("write to the log");
+            if let Some(call) = call {
+                assert_damaged(&call(&store).expect_err(name));
+            } else if told {
+                store.keep_log_at_close();
+            }
+            let log = db.root.join("store.db-wal");
+            let before = (fs::read(db.path()).unwrap(), fs::read(&log).unwrap());
+            drop(store);
+            if call.is_none() && !told {
+                assert!(!log.exists(), "without damage the log is written back");
+                continue;
+            }
+            let after = (fs::read(db.path()).unwrap(), fs::read(&log).unwrap());
+            assert!(before.0 == after.0, "{name}: the database changed");
+            assert!(before.1 == after.1, "{name}: the log changed");
+        }
+    }
+}
+
 #[test]
 fn storage_full_during_migration_gives_storage_full_with_migration_text() {
     let db = TestDb::new();

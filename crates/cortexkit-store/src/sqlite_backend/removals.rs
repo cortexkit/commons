@@ -331,6 +331,19 @@ impl SqliteStore {
         I: IntoIterator,
         I::Item: Into<String>,
     {
+        self.note_damage(self.remove_recorded(kind, ids, erase))
+    }
+
+    fn remove_recorded<I>(
+        &self,
+        kind: &str,
+        ids: I,
+        erase: impl FnOnce(&Transaction<'_>, &RemovalRecord) -> rusqlite::Result<()>,
+    ) -> Result<RemovalRecord, StoreError>
+    where
+        I: IntoIterator,
+        I::Item: Into<String>,
+    {
         let journal = self
             .removals
             .as_ref()
