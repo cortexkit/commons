@@ -10730,8 +10730,8 @@ until the prompt is built anew.
     that it started before it kept the texts of the items one by one) refuses the
     refresh in the same way as for `refetch`, instead of dropping the item.
 - [pinned] **What the owner does with it.** On a retryable `fetch_unavailable` it
-  sends the same plan again later. It never sends a plan without the provider
-  because of that refusal. For an item that stands in `absent_items`, it asks again with
+  sends the plan again later: the same one, or a newer one that still names the
+  provider. It never leaves the provider out because of that refusal. For an item that stands in `absent_items`, it asks again with
   `refetch` and a new `generation` once the provider is healthy; otherwise a
   chat that began in the bad minute never gets its tools.
 - [pinned] The answer is `{accepted_generation, pending: {generation,
