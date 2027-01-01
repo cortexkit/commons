@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.142
+
+- Built with `cortexkit-role-llm-runner` 0.10.130. The cases for `subscribe_lanes` follow.
+
 ## 0.19.141
 
 - Goes with `cortexkit-role-llm-runner` 0.10.129.

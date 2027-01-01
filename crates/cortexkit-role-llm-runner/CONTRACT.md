@@ -4332,7 +4332,11 @@ new members.
   2. With `["control"]`, every frame is a `control` event with its `cursor`:
      the same records, in the same order, with the same members as on a
      subscription to both lanes. No `display` event is sent: no delta,
-     `block_started`, `display_gap`, `display_reset` or `run_status`.
+     `block_started`, `display_reset` or `run_status`. One exception ends the
+     stream: when a runner can't go on with it, for example because the chat
+     was undone or got a new history line, it may send `display_gap` as the
+     last frame, as on both lanes. The subscriber attaches again. Lost words
+     are never a reason for it, and no control event waits for words.
   3. Attach replay keeps its durable half. A cursor or `"start"` attach
      replays as always, and a `"live"` attach during a step replays that
      step's control events. The display snapshot isn't sent, and the runner
