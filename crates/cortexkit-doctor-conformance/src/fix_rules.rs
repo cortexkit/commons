@@ -15,7 +15,7 @@ pub(super) fn run(
     adapter: &mut impl Adapter,
     check_valid: bool,
     full_valid: bool,
-) -> [RuleResult; 5] {
+) -> [RuleResult; 8] {
     let skip = if !adapter.non_prompting() {
         Some("non_prompting_not_declared")
     } else if !check_valid {
@@ -24,6 +24,7 @@ pub(super) fn run(
         None
     };
     let mut comparisons = Vec::new();
+    let mut observations = Observations::default();
     let [stale_digest, module_running, no_presence_prompt, full_recheck] = [
         (Scenario::StaleDigest, "fix.stale_digest"),
         (Scenario::ModuleRunning, "fix.module_running"),
@@ -43,7 +44,7 @@ pub(super) fn run(
             match skip {
                 Some(reason) => Outcome::Skipped { reason },
                 None => scenario
-                    .run(adapter, &mut comparisons)
+                    .run(adapter, &mut comparisons, &mut observations)
                     .unwrap_or_else(|reason| Outcome::Failed { reason }),
             }
         },
@@ -64,7 +65,36 @@ pub(super) fn run(
             name: "fix.no_change_on_refusal",
             outcome: no_change,
         },
+        RuleResult {
+            name: "fix.unasked_sentence",
+            outcome: optional_rule(observations.sentence, "unasked_sentence"),
+        },
+        RuleResult {
+            name: "fix.unasked_progress",
+            outcome: optional_rule(observations.stderr, "unasked_progress"),
+        },
+        RuleResult {
+            name: "fix.progress_stderr_only",
+            outcome: optional_rule(observations.stdout, "progress_on_stdout"),
+        },
     ]
+}
+
+#[derive(Default)]
+struct Observations {
+    sentence: bool,
+    stdout: bool,
+    stderr: bool,
+}
+
+fn optional_rule(found: bool, reason: &'static str) -> Outcome {
+    if found {
+        Outcome::Failed { reason }
+    } else {
+        Outcome::Skipped {
+            reason: "not_observed_on_refusal",
+        }
+    }
 }
 
 impl Scenario {
@@ -72,6 +102,7 @@ impl Scenario {
         self,
         adapter: &mut impl Adapter,
         comparisons: &mut Vec<Result<(), &'static str>>,
+        observations: &mut Observations,
     ) -> Result<Outcome, &'static str> {
         let running = matches!(self, Self::ModuleRunning);
         let (id, liveness, mode) = match self {
@@ -129,13 +160,13 @@ impl Scenario {
             }
         };
         let before = scratch.snapshot()?;
-        let result = runner::fix(
+        let result = runner::fix_without_reads_probe(
             adapter.program(),
             &id,
             &digest,
             plan.timeout_ms(),
             mode,
-            &options.with_conformance_fix_marker(),
+            &options,
         );
         comparisons.push(scratch.snapshot().and_then(|after| {
             if before == after {
@@ -145,7 +176,11 @@ impl Scenario {
             }
         }));
 
-        let output = result.map_err(run_failure)?;
+        let probe = result.map_err(run_failure)?;
+        observations.sentence |= probe.sentence_on_stdout;
+        observations.stdout |= probe.progress_on_stdout;
+        observations.stderr |= probe.progress_on_stderr;
+        let output = probe.output.map_err(|error| error.as_str())?;
         if output.result() == FixResult::Refused && output.code() == Some(expected) {
             Ok(Outcome::Passed)
         } else {

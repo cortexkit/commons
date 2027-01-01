@@ -13,6 +13,8 @@ use cortexkit_doctor::{
     MAX_OUTPUT_BYTES,
 };
 
+#[path = "support/runner_fix_progress.rs"]
+mod fix_progress;
 #[cfg(unix)]
 #[path = "support/runner_terminal.rs"]
 mod terminal;
@@ -477,6 +479,7 @@ fn runner_helper_environment() {
         );
         let mut expected_fix = expected.clone();
         expected_fix.extend(fixture_prompt_env(&root));
+        expected_fix.insert(READS.into(), "fix-sentence/v1,fix-progress/v1".into());
         assert_eq!(env(), expected_fix);
 
         #[cfg(feature = "conformance")]
@@ -494,6 +497,7 @@ fn runner_helper_environment() {
             let mut expected = expected;
             expected.insert(MARKER.into(), "1".into());
             expected.insert(SWITCH.into(), "no_presence".into());
+            expected.insert(READS.into(), "fix-sentence/v1,fix-progress/v1".into());
             assert_eq!(env(), expected);
         }
         return;

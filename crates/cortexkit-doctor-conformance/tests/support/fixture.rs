@@ -166,6 +166,20 @@ mod fixture {
                     "no-presence-prompt"
                 };
                 match (mode, scenario) {
+                    ("unasked-fix-sentence", "stale") => {
+                        println!(
+                            r#"{{"schema":"ck.doctor-fix/v1","result":"refused","code":"plan_changed","sentence":"Nothing was changed."}}"#
+                        );
+                        return ExitCode::SUCCESS;
+                    }
+                    ("unasked-fix-progress" | "fix-progress-on-stdout", "stale") => {
+                        let step = r#"{"schema":"ck.doctor-fix-progress/v1","sentence":"Checking the plan."}"#;
+                        if mode == "unasked-fix-progress" {
+                            eprintln!("{step}");
+                        } else {
+                            println!("{step}");
+                        }
+                    }
                     ("ignores-stale", "stale") => args[3] = current_digest.into(),
                     ("applies-without-presence-prompt", "no-presence-prompt") => {
                         println!(r#"{{"schema":"ck.doctor-fix/v1","result":"fixed"}}"#);

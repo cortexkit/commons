@@ -67,6 +67,12 @@ active at the first snapshot and stays active through the second. If no fix
 runs, the comparison rule skips. Without the non-prompting declaration all
 fix rules skip and the kit never invokes `doctor fix`.
 
+Those refusal runs don't announce `fix-sentence/v1` or `fix-progress/v1`.
+`fix.unasked_sentence` and `fix.unasked_progress` fail if the program sends
+either anyway; `fix.progress_stderr_only` fails if a progress line reaches
+stdout. The rules skip when nothing is observed. Test a real repair's sentence
+and progress in the part's own tests: the kit does not approve any repair.
+
 The kit uses scratch homes and isolates process trees; it is not a filesystem
 sandbox. Only run programs you trust. A before/after comparison does not detect
 changes that were fully undone before the child exited.

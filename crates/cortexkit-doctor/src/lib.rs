@@ -33,8 +33,9 @@
 //!   the person's language. Read them with [`Finding::causes`]. The module
 //!   helper writes them only for callers that ask with `causes/v1`.
 //! - A [`FixOutput`] is constructed with `fixed()`, `refused(code)` or
-//!   `failed(code)`, and optionally `with_evidence(Vec<Evidence>)`. Its getters
-//!   are `result()` (a [`FixResult`]), `code()` and `evidence()`.
+//!   `failed(code)`, and optionally `with_evidence(Vec<Evidence>)` and
+//!   `with_sentence(text)`. Its getters are `result()` (a [`FixResult`]),
+//!   `code()`, `evidence()` and `sentence()`.
 //! - [`is_digest`] checks digest syntax. [`plan_digest`] takes `(&FindingId,
 //!   &[String], needs_stop, FixClass, timeout_ms)` and computes the bound digest.
 //!
@@ -69,6 +70,8 @@ mod manifest;
 #[cfg(any(unix, windows))]
 pub mod module;
 mod output;
+#[cfg(any(unix, windows))]
+mod progress;
 mod report;
 mod run_error;
 #[cfg(any(unix, windows))]
@@ -113,6 +116,10 @@ const FINDING_EXTRAS: &str = "finding-extras/v1";
 /// Entry for a finding's `causes` member in `CORTEXKIT_DOCTOR_READS`.
 #[cfg(any(unix, windows))]
 const CAUSES: &str = "causes/v1";
+#[cfg(any(unix, windows))]
+const FIX_SENTENCE: &str = "fix-sentence/v1";
+#[cfg(any(unix, windows))]
+const FIX_PROGRESS: &str = "fix-progress/v1";
 
 #[cfg(any(unix, windows))]
 const QUICK_CHECK_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);

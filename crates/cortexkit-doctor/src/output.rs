@@ -499,6 +499,10 @@ fn valid_summary(s: &str) -> bool {
     !s.is_empty() && s.chars().take(201).count() <= 200 && !s.chars().any(char::is_control)
 }
 
+pub(crate) fn valid_sentence(text: &str, max_chars: usize) -> bool {
+    valid_text(text, max_chars, false)
+}
+
 fn validate_plan(steps: &[String], timeout_ms: u64) -> Result<(), DecodeError> {
     require(
         (1..=16).contains(&steps.len())
@@ -740,6 +744,9 @@ enum FixSchema {
 }
 
 /// A complete `doctor fix` document.
+///
+/// `Serialize` writes the sentence if it is set. Use the `module` helper to
+/// leave it out unless the caller announces that it can read it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[non_exhaustive]
 pub struct FixOutput {
@@ -749,6 +756,8 @@ pub struct FixOutput {
     code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     evidence: Option<Vec<Evidence>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sentence: Option<String>,
 }
 
 impl FixOutput {
@@ -758,6 +767,7 @@ impl FixOutput {
             result: FixResult::Fixed,
             code: None,
             evidence: None,
+            sentence: None,
         }
     }
 
@@ -776,6 +786,7 @@ impl FixOutput {
             result,
             code: Some(code),
             evidence: None,
+            sentence: None,
         })
     }
 
@@ -783,6 +794,25 @@ impl FixOutput {
         validate_evidence(&evidence)?;
         self.evidence = Some(evidence);
         Ok(self)
+    }
+
+    /// Add 1 to 600 Unicode scalar values of single-line text for the person.
+    /// Rejects invisible formatting, line breaks, controls, and secret patterns.
+    pub fn with_sentence(mut self, sentence: impl Into<String>) -> Result<Self, DecodeError> {
+        let sentence = sentence.into();
+        require(valid_sentence(&sentence, 600))?;
+        self.sentence = Some(sentence);
+        Ok(self)
+    }
+
+    /// What the module has to tell the person about this result, if supplied.
+    pub fn sentence(&self) -> Option<&str> {
+        self.sentence.as_deref()
+    }
+
+    #[cfg(any(unix, windows))]
+    pub(crate) fn clear_sentence(&mut self) {
+        self.sentence = None;
     }
 
     pub fn result(&self) -> FixResult {
@@ -808,6 +838,8 @@ impl FixOutput {
             code: Option<String>,
             #[serde(default, deserialize_with = "present")]
             evidence: Option<Vec<Object<WireEvidence>>>,
+            #[serde(default, deserialize_with = "present")]
+            sentence: Option<String>,
         }
 
         let Object(raw): Object<WireFixOutput> = shape(frame(input)?)?;
@@ -818,9 +850,83 @@ impl FixOutput {
             }
             _ => return Err(DecodeError::Shape),
         };
-        match raw.evidence {
-            Some(evidence) => output.with_evidence(decode_evidence(evidence)?),
+        let output = match raw.evidence {
+            Some(evidence) => output.with_evidence(decode_evidence(evidence)?)?,
+            None => output,
+        };
+        match raw.sentence {
+            Some(sentence) => output.with_sentence(sentence),
             None => Ok(output),
         }
+    }
+}
+
+#[cfg(test)]
+mod fix_sentence_tests {
+    use super::*;
+
+    #[test]
+    fn fix_sentence_round_trips_for_every_result_and_checks_text() {
+        let text = format!("{}!", "é".repeat(599));
+        for output in [
+            FixOutput::fixed(),
+            FixOutput::refused("blocked").unwrap(),
+            FixOutput::failed("lost").unwrap(),
+        ] {
+            let output = output.with_sentence(&text).unwrap();
+            assert_eq!(
+                FixOutput::decode(&serde_json::to_vec(&output).unwrap()).unwrap(),
+                output
+            );
+            assert_eq!(output.sentence(), Some(text.as_str()));
+        }
+        for invalid in [
+            "",
+            &"é".repeat(601),
+            "text\rmore",
+            "text\nmore",
+            "text\u{85}more",
+            "text\u{2028}more",
+            "text\u{2029}more",
+            "text\u{202e}more",
+            "text\u{034f}more",
+            "person@example.com",
+            "0123456789abcdef0123456789abcdef",
+        ] {
+            assert_eq!(
+                FixOutput::fixed().with_sentence(invalid),
+                Err(DecodeError::Shape),
+                "{invalid:?}"
+            );
+            let json = serde_json::json!({"schema":"ck.doctor-fix/v1","result":"fixed","sentence":invalid});
+            assert_eq!(
+                FixOutput::decode(json.to_string().as_bytes()),
+                Err(DecodeError::Shape)
+            );
+        }
+    }
+
+    #[test]
+    fn fix_sentence_decoder_is_strict_about_members() {
+        for tail in [
+            r#""sentence":null"#,
+            r#""sentence":42"#,
+            r#""sentence":"Done.","sentence":"Done.""#,
+            r#""wording":"Done.""#,
+        ] {
+            let json = format!(r#"{{"schema":"ck.doctor-fix/v1","result":"fixed",{tail}}}"#);
+            assert_eq!(FixOutput::decode(json.as_bytes()), Err(DecodeError::Shape));
+        }
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn fix_sentence_helper_preserves_the_result_if_invalid_text_reaches_it() {
+        let mut output = FixOutput::fixed();
+        output.sentence = Some("A line\nthat cannot be sent.".into());
+        let wire =
+            crate::module::fix_document(output, Some(std::ffi::OsStr::new(crate::FIX_SENTENCE)))
+                .unwrap();
+        assert_eq!(FixOutput::decode(&wire).unwrap(), FixOutput::fixed());
     }
 }
