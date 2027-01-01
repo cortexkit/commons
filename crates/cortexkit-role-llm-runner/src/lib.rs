@@ -271,6 +271,10 @@ pub const SYSTEM_TEXT_DEFAULT_PROVIDER_CAPABILITY: &str = "system-text-default/v
 /// harness's own words keeps sending those to every other consumer.
 pub const SESSION_NEUTRAL_ROLES_CAPABILITY: &str = "session-neutral-roles/v1";
 
+/// A runner names this in its manifest's `capabilities.provides` when no `session.read` asks the
+/// program that runs the chat, so a read neither waits for a running turn nor slows one (§4.1).
+pub const SESSION_READ_DIRECT_CAPABILITY: &str = "session-read-direct/v1";
+
 /// Capability names: the module-level groups `role.describe` declares, and
 /// the session-level capabilities a session's admission reply or baseline
 /// declares.
