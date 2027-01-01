@@ -12344,8 +12344,10 @@ the caller leaves the run alone. A capacity pause is never a terminal failure.
 An already-past `next_ms` is omitted under §6.1's ordinary timing rule.
 
 A send queued behind a running run and refused at its own admission reports
-`session.send_status.state: "finished"`; its `run_id` names the run it would
-have started. That run's `run.status` and `run.result` report state `error`,
+`session.send_status.state: "not_delivered"` with the reason that §9 gives for
+the cause, `start_refused` if the cause has no reason of its own; its `run_id`
+names the run it would have started. A runner from before 0.10.82 can report
+`finished` instead. That run's `run.status` and `run.result` report state `error`,
 with the ordinary run `error` carrying the mapped `provider_code`,
 `retry_after_secs?`, `resets_at_ms?` and optionally `routing_code` and `cause`,
 but no `decision_id` or `routing_detail`.

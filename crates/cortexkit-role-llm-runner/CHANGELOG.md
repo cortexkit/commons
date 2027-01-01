@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.133
+
+- §12.1 says what §9 has said since 0.10.82: a queued send that is refused at its own admission ends `not_delivered`, not `finished`.
+
 ## 0.10.132
 
 - **For runners and apps:** a listed message of `session.outline` has `joined`, the number of sends that the host stored in it (§4.10). Its `sender` names only the first one, so a person's words could go unnoticed behind a module's message.
