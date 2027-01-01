@@ -37,6 +37,10 @@
 //! A store that has adopted the journal refuses a plain [`open_sqlite`].
 
 pub mod causes;
+#[cfg(feature = "sqlite")]
+mod damage;
+#[cfg(feature = "repair")]
+pub mod repair;
 
 /// The published store cause list, in canonical JSON.
 pub const CAUSES_JSON: &str = include_str!("../causes-cortexkit-store.json");
@@ -172,6 +176,14 @@ pub enum StoreError {
     /// removal, or a `removals/` directory sits beside it), so it must be opened
     /// with the module's replay handler. Nothing was served.
     RemovalsHandlerRequired,
+    /// The database's write-ahead log holds committed transactions that SQLite
+    /// no longer reads, because an entry before them is damaged, and the caller
+    /// asked to stay off in that case ([`SqliteOpener::refuse_lost_commits`]).
+    /// SQLite has not opened the database, and neither it nor the log was
+    /// changed. Once the program has acknowledged the loss
+    /// ([`acknowledge_lost_commits`]), the store opens.
+    #[cfg(feature = "sqlite")]
+    LostCommits(LostCommits),
 }
 
 impl StoreError {
@@ -181,6 +193,8 @@ impl StoreError {
 
         let definition = match self {
             Self::Damaged(_) => DATABASE_DAMAGED,
+            #[cfg(feature = "sqlite")]
+            Self::LostCommits(_) => DATABASE_DAMAGED,
             Self::Lease(LeaseError::Held { .. }) | Self::Fenced { .. } => DATABASE_IN_USE,
             Self::OwnershipMismatch { .. } | Self::RemovalsOwnerMismatch { .. } => DATABASE_FOREIGN,
             Self::StorageFull(_) => DISK_FULL,
@@ -307,6 +321,13 @@ impl std::fmt::Display for StoreError {
                 "this store uses a removals journal: open it with open_sqlite_with_removals \
                  (or StoreLease::open_scratch_with_removals) and the module's replay handler"
             ),
+            #[cfg(feature = "sqlite")]
+            StoreError::LostCommits(lost) => write!(
+                f,
+                "the newest commits of this database can no longer be read ({}), and the store \
+                 was asked not to open without them",
+                lost.detail
+            ),
         }
     }
 }
@@ -326,6 +347,12 @@ fn lease_key(descriptor: &StorageDescriptor) -> LeaseKey {
 #[cfg(feature = "sqlite")]
 mod sqlite_backend {
     use super::*;
+    use crate::damage::{
+        exchange::{self, Unsettled},
+        folder, is_in_repair_folder, is_log_without_database,
+        kept::{self, KeptCopy, LostCommits},
+        log_without_database, restore, Places,
+    };
     use std::{
         collections::BTreeMap,
         ffi::c_int,
@@ -343,7 +370,7 @@ mod sqlite_backend {
     /// Concurrent first opens can race in SQLite's mutex setup and call a null
     /// function pointer on arm64. See the [upstream bug report](https://sqlite.org/bugs/info/2026-10-20T07:33:27Z).
     /// The lock makes other store callers wait for initialization and caches failures too.
-    fn initialize_sqlite() -> Result<(), StoreError> {
+    pub(crate) fn initialize_sqlite() -> Result<(), StoreError> {
         static RESULT: OnceLock<c_int> = OnceLock::new();
         initialize_sqlite_once(&RESULT, || {
             // SAFETY: sqlite3_initialize takes no arguments and can safely be called
@@ -436,7 +463,7 @@ mod sqlite_backend {
 
     // `map_sqlite_error` builds `StoreError` from the two predicates above, so the
     // `StoreError` methods and `sqlite_error_is_*` share one classification.
-    fn map_sqlite_error(error: rusqlite::Error) -> StoreError {
+    pub(crate) fn map_sqlite_error(error: rusqlite::Error) -> StoreError {
         if sqlite_error_is_storage_full(&error) {
             StoreError::StorageFull(error.to_string())
         } else if sqlite_error_is_damaged(&error) {
@@ -609,7 +636,7 @@ mod sqlite_backend {
     }
 
     /// A URI can name a disk file, so only SQLite's memory forms skip file leases.
-    fn is_memory(path: &str) -> bool {
+    pub(crate) fn is_memory(path: &str) -> bool {
         if path.is_empty() || path == ":memory:" {
             return true;
         }
@@ -643,7 +670,7 @@ mod sqlite_backend {
 
     /// The file on disk that `path` names: the file name inside a SQLite URI, or
     /// `path` itself.
-    fn database_file(path: &str) -> PathBuf {
+    pub(crate) fn database_file(path: &str) -> PathBuf {
         let Some(filename) = uri_filename(path) else {
             return PathBuf::from(path);
         };
@@ -976,6 +1003,14 @@ mod sqlite_backend {
         // Where [`SqliteStore::remove`] appends, set only by
         // `open_sqlite_with_removals`. Locked after `conn`, never before.
         removals: Option<Mutex<removals::JournalWriter>>,
+        lost_commits: Option<LostCommits>,
+        // Where the report of a finished repair is. Only a program with the
+        // feature can read it.
+        #[cfg_attr(not(feature = "repair"), allow(dead_code))]
+        pub(crate) repaired: Option<Places>,
+        // Closing leaves the files as they are instead of writing the log into
+        // the main file.
+        keeps_log: bool,
         // The held lease releases on drop; kept last so it remains held through
         // the writer's checkpoint and close. Shared because a scratch store opened
         // through `StoreLease::open_scratch` keeps the maintenance lease held until
@@ -1035,6 +1070,9 @@ mod sqlite_backend {
             // and by then the module's rollback hook may be freed already: calling it
             // ends the process. So end the transaction before the close.
             roll_back_open(conn);
+            if self.keeps_log {
+                return;
+            }
             // This is best-effort: a busy or failed checkpoint must never panic
             // during destruction. Closing the writer still gives SQLite its normal
             // opportunity to checkpoint and remove the sidecar files.
@@ -1055,6 +1093,32 @@ mod sqlite_backend {
         /// [`open_sqlite`].
         pub fn epoch(&self) -> u64 {
             self.epoch
+        }
+
+        /// The newest commits of this database that can no longer be read, if the
+        /// open was asked to look for them ([`SqliteOpener::look_for_lost_commits`]).
+        /// `None` when there are none, when nothing shows them, and after every
+        /// other open.
+        ///
+        /// Something the store had confirmed as written may be missing. SQLite
+        /// itself says nothing about it. Every such open reports the loss until
+        /// the program calls [`acknowledge_lost_commits`](crate::acknowledge_lost_commits).
+        pub fn lost_commits(&self) -> Option<&LostCommits> {
+            self.lost_commits.as_ref()
+        }
+
+        /// Closes a store whose open failed. After damage, the files stay as they
+        /// are, see [`keep_log`].
+        fn fail_open(mut self, error: StoreError) -> StoreError {
+            if error.is_damaged() {
+                self.keep_log();
+            }
+            error
+        }
+
+        fn keep_log(&mut self) {
+            self.keeps_log = true;
+            keep_log(self.conn.get_mut().unwrap_or_else(|p| p.into_inner()));
         }
 
         /// Construct a store over an already-open connection at a chosen epoch,
@@ -1080,6 +1144,9 @@ mod sqlite_backend {
                 conn: Mutex::new(conn),
                 epoch,
                 removals: None,
+                lost_commits: None,
+                repaired: None,
+                keeps_log: false,
                 _lease: Arc::new(NoLease(cortexkit_lease::LeaseKey::new(
                     "test", "sqlite", "test",
                 ))),
@@ -1339,6 +1406,13 @@ mod sqlite_backend {
     /// lowered. If the lease cannot be raised, the open is refused with
     /// [`StoreError::Lease`]. A database that has never taken a fenced write is
     /// not written to by this check.
+    ///
+    /// When the database file is missing or empty while its `-wal` still holds
+    /// data, the open is refused as damaged ([`StoreError::is_damaged`]). SQLite
+    /// would delete the log, which can hold all that is left, and begin an empty
+    /// database. Restore a backup, or move the log away to begin anew. When the
+    /// file system doesn't say whether these files exist, the open ends as
+    /// [`StoreError::Io`], and nothing was touched.
     pub fn open_sqlite(descriptor: &StorageDescriptor) -> Result<SqliteStore, StoreError> {
         initialize_sqlite()?;
         open_sqlite_with(descriptor, SqliteOpenOptions::default())
@@ -1417,7 +1491,191 @@ mod sqlite_backend {
         check_options(&options)?;
 
         let (path, lease) = take_store_lease(descriptor)?;
-        open_live_under_lease(path, descriptor, options, Arc::from(lease))
+        open_live_under_lease(
+            path,
+            descriptor,
+            options,
+            Arc::from(lease),
+            OnLostCommits::DontLook,
+        )
+    }
+
+    /// Opens a store with more choices than [`open_sqlite_with`].
+    ///
+    /// ```no_run
+    /// # use cortexkit_store::{SqliteOpener, StorageDescriptor, StoreError};
+    /// # fn open(descriptor: &StorageDescriptor) -> Result<(), StoreError> {
+    /// let store = SqliteOpener::new(descriptor).refuse_lost_commits().open()?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[derive(Clone, Copy)]
+    #[must_use]
+    pub struct SqliteOpener<'a> {
+        descriptor: &'a StorageDescriptor,
+        options: SqliteOpenOptions,
+        on_lost_commits: OnLostCommits,
+        removals: Option<&'a dyn RemovalsHandler>,
+    }
+
+    impl<'a> SqliteOpener<'a> {
+        /// Opens as [`open_sqlite`] does, until told otherwise.
+        pub fn new(descriptor: &'a StorageDescriptor) -> Self {
+            Self {
+                descriptor,
+                options: SqliteOpenOptions::default(),
+                on_lost_commits: OnLostCommits::DontLook,
+                removals: None,
+            }
+        }
+
+        /// The read pool's size and the busy timeout.
+        pub fn options(mut self, options: SqliteOpenOptions) -> Self {
+            self.options = options;
+            self
+        }
+
+        /// Open a store that keeps a removals journal, as
+        /// [`open_sqlite_with_removals`] does.
+        pub fn removals(mut self, handler: &'a dyn RemovalsHandler) -> Self {
+            self.removals = Some(handler);
+            self
+        }
+
+        /// Look for commits that can no longer be read, before SQLite opens the
+        /// database, and say so in [`SqliteStore::lost_commits`].
+        ///
+        /// SQLite says nothing about commits that lie behind damage in the
+        /// write-ahead log; it opens the database without them, and its next
+        /// checkpoint removes the last trace. This keeps a copy of the log and a
+        /// record of the loss, and every open with this choice reports the loss
+        /// until the program calls
+        /// [`acknowledge_lost_commits`](crate::acknowledge_lost_commits). The
+        /// README says what the look costs.
+        ///
+        /// A program that uses the feature `repair` should always ask for this: a
+        /// repair can only refuse because of lost commits that something still
+        /// shows.
+        pub fn look_for_lost_commits(mut self) -> Self {
+            if self.on_lost_commits == OnLostCommits::DontLook {
+                self.on_lost_commits = OnLostCommits::Report;
+            }
+            self
+        }
+
+        /// Look for commits that can no longer be read, as
+        /// [`look_for_lost_commits`](Self::look_for_lost_commits) does, and don't
+        /// open the store when there are any.
+        ///
+        /// For a program that would do harm without its newest promises. The open
+        /// ends with [`StoreError::LostCommits`] before SQLite touches anything. A
+        /// plain power cut can look the same on a drive that reports a flush it
+        /// didn't make, so such a program needs a way for the person to go on:
+        /// [`acknowledge_lost_commits`](crate::acknowledge_lost_commits), after
+        /// which the store opens.
+        pub fn refuse_lost_commits(mut self) -> Self {
+            self.on_lost_commits = OnLostCommits::Refuse;
+            self
+        }
+
+        /// Take the lease and open the store.
+        pub fn open(self) -> Result<SqliteStore, StoreError> {
+            if let Some(handler) = self.removals {
+                return removals::open_with_removals(
+                    self.descriptor,
+                    self.options,
+                    handler,
+                    self.on_lost_commits,
+                );
+            }
+            initialize_sqlite()?;
+            sqlite_path(self.descriptor)?;
+            check_options(&self.options)?;
+            let (path, lease) = take_store_lease(self.descriptor)?;
+            open_live_under_lease(
+                path,
+                self.descriptor,
+                self.options,
+                Arc::from(lease),
+                self.on_lost_commits,
+            )
+        }
+    }
+
+    /// Whether an open looks for commits in the write-ahead log that SQLite no
+    /// longer reads, and what it does when it finds some.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum OnLostCommits {
+        DontLook,
+        Report,
+        Refuse,
+    }
+
+    /// The file on disk that a descriptor's database is, or `None` for a database
+    /// in memory.
+    pub(crate) fn store_file(
+        descriptor: &StorageDescriptor,
+    ) -> Result<Option<PathBuf>, StoreError> {
+        let path = sqlite_path(descriptor)?;
+        if is_memory(&path) {
+            return Ok(None);
+        }
+        Ok(Some(database_file(&path)))
+    }
+
+    /// Finish or drop a repair of this database that a crash cut. The caller
+    /// holds the lease and is about to open the database for writing. Refused
+    /// while a program with another name repairs the file (its lease is another
+    /// one), and while another connection keeps a cut repair from being finished.
+    ///
+    /// Returns the finished repair whose report the program hasn't acknowledged, if
+    /// there is one. It can be about another database than the one that is in its
+    /// place now.
+    fn settle_unfinished_repair(
+        places: &Places,
+        owner: &StorageDescriptor,
+        wait: Duration,
+    ) -> Result<Option<exchange::Finished>, StoreError> {
+        exchange::settle(places, &folder::Owner::of(owner), wait)
+            .map_err(|error| unsettled(owner, error))
+    }
+
+    fn unsettled(owner: &StorageDescriptor, error: Unsettled) -> StoreError {
+        match error {
+            Unsettled::InUse => StoreError::Lease(LeaseError::Held {
+                key: lease_key(owner),
+            }),
+            Unsettled::Damaged(detail) => StoreError::Damaged(detail),
+            Unsettled::Failed(error) => StoreError::Io(error),
+        }
+    }
+
+    /// Look for lost commits in the `-wal`, if the caller has asked for it.
+    fn find_lost_commits(
+        places: &Places,
+        rule: OnLostCommits,
+    ) -> Result<Option<LostCommits>, StoreError> {
+        if rule == OnLostCommits::DontLook {
+            return Ok(None);
+        }
+        match (kept::look(places), rule) {
+            (Some(lost), OnLostCommits::Refuse) if lost.certain => {
+                Err(StoreError::LostCommits(lost))
+            }
+            (lost, _) => Ok(lost),
+        }
+    }
+
+    /// Make closing `conn` leave the `-wal` as it is. Without this, SQLite writes
+    /// what it can read of the log into the main file and removes the log when the
+    /// last connection closes. After an open that found damage, a repair needs
+    /// both files as they were: commits that SQLite doesn't read may lie in the
+    /// log, and nothing else shows them.
+    fn keep_log(conn: &Connection) {
+        let _ = conn.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+            true,
+        );
     }
 
     fn open_live_under_lease(
@@ -1425,6 +1683,7 @@ mod sqlite_backend {
         descriptor: &StorageDescriptor,
         options: SqliteOpenOptions,
         lease: Arc<dyn LeaseHandle>,
+        on_lost_commits: OnLostCommits,
     ) -> Result<SqliteStore, StoreError> {
         // A store that has adopted the removals journal must replay it before
         // serving, which needs the module's handler. The directory check runs
@@ -1438,6 +1697,7 @@ mod sqlite_backend {
             lease,
             AppliedRemovals::Refuse,
             u64::MAX,
+            on_lost_commits,
         )
     }
 
@@ -1533,6 +1793,13 @@ mod sqlite_backend {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                 Err(error) => return Err(unavailable(format!("WAL metadata: {error}"))),
             }
+        }
+        let is_pending = exchange::is_pending(&path)
+            .map_err(|error| unavailable(format!("the folder of a repair: {error}")))?;
+        if is_pending {
+            return Err(unavailable(
+                "a repair of this database was cut; its next open for writing finishes it".into(),
+            ));
         }
         // Metadata cannot distinguish a closed WAL database from rollback mode.
         // Require both sidecars before SQLite can create any on a read-only open.
@@ -1671,7 +1938,7 @@ mod sqlite_backend {
     /// descriptor. [`open_sqlite_with`] and [`acquire_store_lease`] both go
     /// through it, so a maintenance tool and the module itself always contend on
     /// the same lease for the same database.
-    fn take_store_lease(
+    pub(crate) fn take_store_lease(
         descriptor: &StorageDescriptor,
     ) -> Result<(String, Box<dyn LeaseHandle>), StoreError> {
         let path = sqlite_path(descriptor)?;
@@ -1713,36 +1980,108 @@ mod sqlite_backend {
         lease: Arc<dyn LeaseHandle>,
         applied_removals: AppliedRemovals,
         largest_epoch: u64,
+        on_lost_commits: OnLostCommits,
     ) -> Result<SqliteStore, StoreError> {
         initialize_sqlite()?;
+        let mut lost_commits = None;
+        let mut finished = None;
+        if !is_memory(&path) {
+            let places = Places::of(&database_file(&path)).map_err(StoreError::Io)?;
+            let settled = settle_unfinished_repair(&places, owner, options.busy_timeout)?;
+            if is_log_without_database(&places).map_err(StoreError::Io)? {
+                return Err(StoreError::Damaged(log_without_database(&places)));
+            }
+            lost_commits = find_lost_commits(&places, on_lost_commits)?;
+            finished = settled.map(|finished| (finished, places));
+        }
         let mut conn = Connection::open(&path).map_err(map_sqlite_error)?;
+        let epoch = prepare_writer(
+            &mut conn,
+            &path,
+            owner,
+            options,
+            lease.as_ref(),
+            applied_removals,
+            largest_epoch,
+        )
+        .inspect_err(|error| {
+            if error.is_damaged() {
+                keep_log(&conn);
+            }
+        })?;
+
+        let mut repaired = None;
+        if let Some((finished, places)) = finished {
+            if finished.is_about(&conn) {
+                repaired = Some(places);
+            } else {
+                exchange::retire(&places);
+            }
+        }
+
+        // Another connection can't see a private memory database. A named one with
+        // a shared cache can be reached by its name, so its readers stay pooled.
+        let reads_use_writer =
+            (is_memory(&path) && !is_shared_memory(&path)) || path.starts_with("file::memory:?");
+        let mut store = SqliteStore {
+            readers: if reads_use_writer {
+                None
+            } else {
+                Some(ReadPool::new(path, options))
+            },
+            conn: Mutex::new(conn),
+            epoch,
+            removals: None,
+            lost_commits,
+            repaired,
+            keeps_log: false,
+            _lease: lease,
+        };
+        // The log is all that shows the loss.
+        if matches!(&store.lost_commits, Some(lost) if lost.name.is_none()) {
+            store.keep_log();
+        }
+        Ok(store)
+    }
+
+    /// Everything [`open_under_lease`] does with its open connection. Returns the
+    /// epoch that the store writes with.
+    fn prepare_writer(
+        conn: &mut Connection,
+        path: &str,
+        owner: &StorageDescriptor,
+        options: SqliteOpenOptions,
+        lease: &dyn LeaseHandle,
+        applied_removals: AppliedRemovals,
+        largest_epoch: u64,
+    ) -> Result<u64, StoreError> {
         // Before `claim_owner` makes this connection's first write, so Apple full
         // sync is active for that write too. The library's own opens go through
         // `prepare_sqlite_connection` so its settings cannot drift from theirs.
-        prepare_sqlite_connection(&conn)?;
+        prepare_sqlite_connection(conn)?;
         // Replace the helper's default timeout with this store's configured one
         // before any statement can wait on a lock.
         conn.busy_timeout(options.busy_timeout)
             .map_err(map_sqlite_error)?;
-        if !is_memory_or_uri(&path) {
-            claim_owner(&mut conn, owner)?;
+        if !is_memory_or_uri(path) {
+            claim_owner(conn, owner)?;
         }
         if let AppliedRemovals::Refuse = applied_removals {
             // Catches a database restored without its `removals/` directory,
             // which the directory check cannot see. A URI has no recorded owner,
             // but the database it names can hold applied removals all the same.
-            let applied = removals::read_applied_seq(&conn).map_err(map_sqlite_error)?;
+            let applied = removals::read_applied_seq(conn).map_err(map_sqlite_error)?;
             if applied > 0 {
                 return Err(StoreError::RemovalsHandlerRequired);
             }
         }
         // Beside the owner check and before WAL is enabled, so an open refused
         // here leaves a rollback-journal database in its own journal mode.
-        let epoch = raise_lease_past_fence(&conn, &path, lease.as_ref(), largest_epoch)?;
+        let epoch = raise_lease_past_fence(conn, path, lease, largest_epoch)?;
 
         // WAL permits concurrent readers; `prepare_sqlite_connection` already
         // enabled foreign keys on this connection.
-        enable_wal(&conn, options.busy_timeout).map_err(map_sqlite_error)?;
+        enable_wal(conn, options.busy_timeout).map_err(map_sqlite_error)?;
 
         // Owner-only, decided here rather than left to the caller's umask.
         //
@@ -1767,28 +2106,13 @@ mod sqlite_backend {
         // hands out an exclusive single-writer lease, so an out-of-band reader
         // is already outside the contract. That need is a read replica or an
         // export operation, not a looser file mode.
-        if !is_memory_or_uri(&path) {
+        if !is_memory_or_uri(path) {
             for suffix in ["", "-wal", "-shm"] {
                 protect_file(Path::new(&format!("{path}{suffix}")))
                     .map_err(|e| StoreError::Backend(e.to_string()))?;
             }
         }
-
-        // Another connection can't see a private memory database. A named one with
-        // a shared cache can be reached by its name, so its readers stay pooled.
-        let reads_use_writer =
-            (is_memory(&path) && !is_shared_memory(&path)) || path.starts_with("file::memory:?");
-        Ok(SqliteStore {
-            readers: if reads_use_writer {
-                None
-            } else {
-                Some(ReadPool::new(path, options))
-            },
-            conn: Mutex::new(conn),
-            epoch,
-            removals: None,
-            _lease: lease,
-        })
+        Ok(epoch)
     }
 
     /// The epoch a store opened over `conn` writes with: the lease's epoch,
@@ -1993,7 +2317,93 @@ mod sqlite_backend {
         pub fn open_live(self, options: SqliteOpenOptions) -> Result<SqliteStore, StoreError> {
             initialize_sqlite()?;
             check_options(&options)?;
-            open_live_under_lease(self.live_path, &self.descriptor, options, self.lease)
+            open_live_under_lease(
+                self.live_path,
+                &self.descriptor,
+                options,
+                self.lease,
+                OnLostCommits::DontLook,
+            )
+        }
+
+        /// Put a copy of the database file `backup` in the place of the store's
+        /// database, and keep the old one.
+        ///
+        /// Restoring by hand goes wrong easily: when only `store.db` is replaced,
+        /// SQLite plays the old database's write-ahead log into the backup. This
+        /// moves the old file together with its `-wal`, `-shm` and `-journal` into
+        /// `damaged-store/` beside it, where
+        /// [`kept_damaged_copies`](crate::kept_damaged_copies) lists them. Returns
+        /// that entry, or `None` when there was no database and no log. `backup`
+        /// stays as it is, and the disk needs space for a second one.
+        ///
+        /// Every other connection to the database must be closed. Ends as
+        /// [`StoreError::Lease`] when SQLite says that one has it open, also in
+        /// another program. That can't be told of a database that is damaged so that
+        /// SQLite can't open it.
+        ///
+        /// `backup` must be a whole database in one file. Refused with
+        /// [`StoreError::Backend`] when it isn't a database, or when a `-wal` or a
+        /// `-journal` beside it still holds something. What is in it isn't checked:
+        /// its owner, its version and whether it is damaged are for
+        /// [`open_live`](Self::open_live) to say, or before that for
+        /// [`open_scratch`](Self::open_scratch) on a copy. The same goes for a
+        /// removals journal, see
+        /// [`open_scratch_with_removals`](Self::open_scratch_with_removals).
+        ///
+        /// After any other error, the old files are as they were, or the error says
+        /// where they are. When the process or the power ends in the middle, the old
+        /// database is still whole, or the next open ends as
+        /// [`StoreError::Damaged`] and the backup can be restored again. A repair of
+        /// the old database that was cut, or whose report nobody has acknowledged,
+        /// ends with this.
+        pub fn restore_database(
+            &self,
+            backup: impl AsRef<Path>,
+        ) -> Result<Option<KeptCopy>, StoreError> {
+            initialize_sqlite()?;
+            let backup = backup.as_ref();
+            if is_memory(&self.live_path) {
+                return Err(StoreError::Backend(
+                    "a backup can't take the place of a database in memory".into(),
+                ));
+            }
+            let live = database_file(&self.live_path);
+            let same = |live: &str, backup: &str| names_same_file(backup, live);
+            if matches!((live.to_str(), backup.to_str()), (Some(live), Some(backup)) if same(live, backup))
+            {
+                return Err(StoreError::Backend(format!(
+                    "{} is the live store's database",
+                    backup.display()
+                )));
+            }
+            restore::restore(&self.descriptor, &live, backup)
+        }
+
+        /// Give up a repair of this store that was cut and can't be finished.
+        ///
+        /// An open for writing finishes such a repair. When it can't, for example
+        /// because the disk fails each time, it ends with an error that names this
+        /// function, and so does every later one. This removes the repair's folder
+        /// (`store.db.cortexkit-repair/`) with the new database in it. The database
+        /// and its log stay exactly as they are, mostly the damaged ones, and so
+        /// does the kept copy, if it was complete.
+        ///
+        /// Returns whether there was such a repair. One that has finished and only
+        /// waits for its acknowledgement isn't given up, nor is one of another
+        /// owner.
+        ///
+        /// Ends as [`StoreError::Damaged`], and changes nothing, where the next open
+        /// would do harm: the database file is gone, so that an empty one would be
+        /// begun, or the damaged database's log may lie beside the repaired one.
+        /// [`restore_database`](Self::restore_database) is the way on then.
+        pub fn give_up_cut_repair(&self) -> Result<bool, StoreError> {
+            if is_memory(&self.live_path) {
+                return Ok(false);
+            }
+            let places = Places::of(&database_file(&self.live_path)).map_err(StoreError::Io)?;
+            exchange::give_up(&places, &folder::Owner::of(&self.descriptor))
+                .map_err(|error| unsettled(&self.descriptor, error))
         }
 
         /// Open a SQLite database at `path`, a different file from the live store,
@@ -2032,6 +2442,10 @@ mod sqlite_backend {
         /// place, so that its connection closes; dropping a store attempts to
         /// checkpoint its WAL into the main file and SQLite removes the `-wal` and
         /// `-shm` when the last connection closes cleanly.
+        ///
+        /// Refused the same way when `path` is in the folder of a repair
+        /// (`store.db.cortexkit-repair/`), and with [`StoreError::Lease`] while a
+        /// repair of that database runs.
         ///
         /// Refused with [`StoreError::RemovalsHandlerRequired`] when the live store
         /// has a `removals/` directory or the copy has applied a removal: such a
@@ -2079,6 +2493,11 @@ mod sqlite_backend {
                      database or a SQLite URI"
                 )));
             }
+            if is_in_repair_folder(Path::new(&path)) {
+                return Err(StoreError::Backend(format!(
+                    "scratch database {path:?} is in a folder that belongs to a repair"
+                )));
+            }
             if names_same_file(&path, &self.live_path) {
                 return Err(StoreError::Backend(format!(
                     "scratch database {path:?} is the live store's database {:?}",
@@ -2103,6 +2522,7 @@ mod sqlite_backend {
                 Arc::clone(&self.lease),
                 applied_removals,
                 LARGEST_SCRATCH_EPOCH,
+                OnLostCommits::DontLook,
             )
         }
     }
@@ -2162,7 +2582,7 @@ mod sqlite_backend {
 
     /// The recorded `(module_id, storage_namespace)` owner, or `None` when the
     /// database has never been claimed.
-    fn read_owner(conn: &Connection) -> rusqlite::Result<Option<(String, String)>> {
+    pub(crate) fn read_owner(conn: &Connection) -> rusqlite::Result<Option<(String, String)>> {
         let exists: bool = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM sqlite_schema
              WHERE type = 'table' AND name = 'cortexkit_owner')",
@@ -2746,6 +3166,7 @@ mod sqlite_backend {
                 fixed(),
                 AppliedRemovals::Refuse,
                 u64::MAX,
+                OnLostCommits::DontLook,
             ) {
                 Err(StoreError::Lease(LeaseError::Io(error))) => {
                     assert_eq!(error.kind(), std::io::ErrorKind::Unsupported);
@@ -2764,6 +3185,7 @@ mod sqlite_backend {
                 fixed(),
                 AppliedRemovals::Refuse,
                 u64::MAX,
+                OnLostCommits::DontLook,
             )
             .unwrap();
             assert_eq!(store.epoch(), 1);
@@ -2772,12 +3194,17 @@ mod sqlite_backend {
 }
 
 #[cfg(feature = "sqlite")]
+pub use damage::kept::{
+    acknowledge_lost_commits, delete_damaged_copy, delete_expired_damaged_copies,
+    kept_damaged_copies, KeptCopy, KeptKind, LostCommits,
+};
+#[cfg(feature = "sqlite")]
 pub use sqlite_backend::{
     acquire_store_lease, open_sqlite, open_sqlite_with, open_sqlite_with_removals,
     prepare_sqlite_connection, read_schema_versions, sqlite_error_cause, sqlite_error_is_damaged,
     sqlite_error_is_storage_full, DriveCacheFlush, HarmlessStep, MarkedChain, MarkedOutcome,
-    Removal, RemovalJournal, RemovalRecord, RemovalsHandler, SqliteOpenOptions, SqliteStore,
-    StoreLease,
+    Removal, RemovalJournal, RemovalRecord, RemovalsHandler, SqliteOpenOptions, SqliteOpener,
+    SqliteStore, StoreLease,
 };
 
 #[cfg(all(test, feature = "sqlite"))]

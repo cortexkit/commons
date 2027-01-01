@@ -206,6 +206,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo test --locked -p cortexkit-tls --all-features
 
+      # `repair` and `test-support` are, too.
+      - name: Test the repair of a damaged store
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p cortexkit-store --all-features
+
       # Feature-gated vector tests do not run under the plain workspace tests.
       - name: Test shipped vector features
         if: ${{ !cancelled() }}
