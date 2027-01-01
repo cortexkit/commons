@@ -179,11 +179,24 @@ is unchanged and does not emit template ids.
   change invalidates it. The digest binds the described operation, not its
   evidence. The fix flow binds the confirmed finding.
 - [pinned] `<program> doctor fix <id> --digest <digest> [--full]` emits one `FixOutput`
-  document: `{"schema":"ck.doctor-fix/v1","result", "code"?, "evidence"?}`.
+  document: `{"schema":"ck.doctor-fix/v1","result", "code"?, "evidence"?, "sentence"?}`.
   `FixResult` is `fixed`, `refused`, or `failed`. A code matches
   `[a-z0-9_.-]{1,64}` subject to the secret check. It is absent for `fixed`
   and required for `refused` and `failed`. Evidence follows the finding rules;
   the module helper omits the member when the list is empty.
+- [pinned] A `FixOutput` for any result may carry a `sentence`: 1 to 600
+  Unicode scalar values of plain text for the person, explaining what the fix
+  did or didn't do. One or more sentences are guidance, not a punctuation rule.
+  Like a finding's extra text, it refuses Cc, Cf, Zl, Zp, default ignorable
+  characters and [secret patterns](#7-redaction-and-value-projection). Unlike
+  `detail`, it allows no LF. `FixOutput::decode` refuses an invalid sentence
+  with `shape`, like any other invalid member.
+- [pinned] Older readers reject the whole fix document if it has a `sentence`.
+  A module writes it only if the caller's `CORTEXKIT_DOCTOR_READS` includes the
+  exact entry `fix-sentence/v1`. The helper leaves it out otherwise, and also
+  leaves it out if it cannot write it within the text or document bounds.
+  Refusals made by the helper itself have no sentence. Older modules ignore the
+  entry and answer as before.
 - [pinned] The module helper writes `check` and `fix` documents with one final
   LF, and writes the embedded `Manifest` bytes unchanged for
   `<program> doctor manifest`. It exits 0 for a document, including `refused`
@@ -198,7 +211,7 @@ is unchanged and does not emit template ids.
   The line ends with
   `run "<program> doctor <subcommand> --help" for usage` for a known subcommand
   and `run "<program> doctor --help" for usage` otherwise. The `ck doctor`
-  runner never passes a help flag and discards stderr, so it sees no change.
+  runner never passes a help flag and ignores stderr except for fix progress.
 - [pinned] For a document request the module helper decodes the embedded
   `Manifest`, takes its `ModuleId`, and checks that its bytes equal
   `Manifest::to_canonical_bytes`.
@@ -283,6 +296,9 @@ the callback result with `FixOutcome::fixed(Vec<Evidence>)` or
 `Result<FixOutcome, DecodeError>`, or with
 `FixOutcome::refused(FixRefusal) -> FixOutcome`. `FixRefusal` is
 `ModuleRunning`, `FilesInUse`, or `PlanChanged`.
+Use `FixOutcome::with_sentence` to add text to any callback outcome. It returns
+`DecodeError::Shape` for invalid text; keep the outcome without a sentence if a
+sentence cannot be constructed. Read the text with `FixOutput::sentence()`.
 
 - [pinned] The check callback receives `Mode::Quick` by default or `Mode::Full`
   with `--full`, for both `check` and each recheck in `fix`. Use `--full` to
@@ -372,6 +388,20 @@ the callback result with `FixOutcome::fixed(Vec<Evidence>)` or
   or another method that leaves stores consistent. The report records
   `timed_out` when the runner kills a fix at its deadline; it cannot tell
   whether the fix took effect.
+- [pinned] While the fix callback runs, the module may send progress only if
+  the caller announced the exact entry `fix-progress/v1` in
+  `CORTEXKIT_DOCTOR_READS`. Each update is one LF-terminated JSON object on
+  stderr, never stdout, with `schema: "ck.doctor-fix-progress/v1"`, `sentence`,
+  and optionally both `done` and `of`. No other members are allowed. The
+  sentence follows the fix-result text rules with a limit of 200 scalar
+  values. Counts are unsigned 64-bit JSON integer tokens with `0 <= done <= of`
+  and `of >= 1`. Older modules send no updates; older runners don't ask for them.
+- [pinned] Call `module::progress(sentence, Option<(u64, u64)>)` from the fix
+  callback or a thread it uses. It ignores invalid updates and does nothing
+  without the announcement. Updates are best effort: a full or closed pipe
+  does not delay a repair beyond a short, bounded handoff or fail it. A new
+  sentence does not wait for the count interval; for the same sentence,
+  updates to the counts are at least 200 ms apart and the newest counts win.
 
 ## 4. Running a doctor program
 
@@ -413,6 +443,14 @@ use a new handle for an independent check. `check`, `manifest`, and `fix` do
 not take a cancel handle. `check_cancellable` otherwise uses the same
 arguments, limits, and output interpretation as `check`.
 
+`fix_with_progress` takes the same arguments as `fix`, followed by an
+`impl FnMut(FixProgress) + Send + 'static`. Read `FixProgress::sentence()` and
+`counts()`. The callback runs on its own thread. A bounded queue drops older
+steps when full, even if the sentence changed; progress is the newest state,
+not a record of everything the module did. Once `fix_with_progress` returns,
+no new callback starts, but one in progress may still finish. A panicking
+callback ends delivery, not the fix.
+
 - [pinned] The runner clears the environment and sets absolute
   `XDG_DATA_HOME`, `XDG_CONFIG_HOME`, and `XDG_STATE_HOME`. Supplied homes take
   precedence. The defaults for data and config are
@@ -424,8 +462,9 @@ arguments, limits, and output interpretation as `check`.
   For `check` in either mode the runner also sets
   `CORTEXKIT_DOCTOR_READS=finding-extras/v1,causes/v1` (see §1), and on Windows it passes
   `SystemRoot` and `USERPROFILE` on when they are set. It passes no other
-  variables to `check` or `manifest`. A fix returns no findings, so it doesn't
-  get that variable. For `fix` the runner also preserves these prompt
+  variables to `check` or `manifest`. For `fix` in either mode, even with no
+  progress listener, it sets `CORTEXKIT_DOCTOR_READS=fix-sentence/v1,fix-progress/v1`
+  instead. For `fix` the runner also preserves these prompt
   variables when set: on Linux `DBUS_SESSION_BUS_ADDRESS`, `XDG_RUNTIME_DIR`,
   `DISPLAY`, and `WAYLAND_DISPLAY`; on macOS none. macOS itself can add
   `__CF_USER_TEXT_ENCODING` at process startup; the runner does not pass it.
@@ -433,7 +472,13 @@ arguments, limits, and output interpretation as `check`.
   `LOCALAPPDATA`, and `TEMP`. A missing variable can stop the Verify it's you
   prompt from showing, which refuses the fix `no_presence_prompt`; it cannot
   confirm a fix.
-- [pinned] The runner connects stdin and stderr to the null device.
+- [pinned] The runner connects stdin to the null device, and stderr too for
+  `check` and `manifest`. For `fix` it drains stderr throughout the run even
+  without a listener. It ignores non-progress lines, malformed progress and
+  lines over 2 KiB excluding LF, skipping the rest of a long line without
+  retaining it. It does not wait for stderr EOF after stdout and the direct
+  child have finished. Neither stderr nor the callback changes the fix
+  result, deadlines or process-tree cleanup.
   `check` and `manifest` have no controlling terminal or console. On Unix
   they start with `setsid`.
   For a Unix `fix`, the child gets its own process group and becomes foreground
@@ -753,7 +798,9 @@ as `signal` and a normal exit code as `exit_code`.
   `FixOutput`, or the runner failure name. The code is the fix-result code
   or an `invalid_output` stage. Only a crash includes `exit_code` or
   `signal`; absent evidence is an empty array. Projected evidence stays in
-  `{name, kind, value}` entries. No runner failure carries output text.
+  `{name, kind, value}` entries. The fix sentence and progress are for the
+  person running the fix, not part of the report. No runner failure carries
+  output text.
 - [pinned] `logs` are sorted oldest first by line timestamp, with ties in
   input tail order and then line order. Measure `max_body_bytes` on the
   final redacted encoding. Evict the oldest lines first until the report
@@ -841,6 +888,13 @@ or emits the original value to resolve a collision.
   if `check.full` failed.
   `fix.no_change_on_refusal` compares snapshots for every fix run no matter
   its result, and is `skipped` when no fix runs.
+- [pinned] Kit refusal runs do not announce `fix-sentence/v1` or
+  `fix-progress/v1`. `fix.unasked_sentence` and `fix.unasked_progress` fail
+  if they observe an unasked sentence or a progress line on stderr;
+  `fix.progress_stderr_only` fails if a progress line reaches stdout. Each
+  rule is `skipped` when its feature is not observed. Test sentences and
+  updates from real repairs in the module's own tests; the kit never approves
+  a repair.
 - [pinned] `manifest.valid` fails for any manifest run failure except
   `invalid_output` with reason `templates_digest`. `manifest.digest`
   fails on that reason and is skipped if `manifest.valid` failed. Absent

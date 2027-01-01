@@ -2,6 +2,7 @@
 
 mod command;
 mod confirmation;
+mod progress;
 mod stdout;
 
 use std::ffi::OsStr;
@@ -11,15 +12,17 @@ use std::process::ExitCode;
 
 use serde::Serialize;
 
+use crate::output::valid_sentence;
 use crate::{
     CheckOutput, DecodeError, Evidence, Finding, FindingId, FixOutput, Manifest, Mode, ModuleId,
-    CAUSES, FINDING_EXTRAS, MAX_OUTPUT_BYTES, READS_VARIABLE,
+    CAUSES, FINDING_EXTRAS, FIX_PROGRESS, FIX_SENTENCE, MAX_OUTPUT_BYTES, READS_VARIABLE,
 };
 use command::{Command, Help};
 
 pub use confirmation::{Hooks, Timing};
 #[cfg(feature = "presence")]
 pub use confirmation::{Presence, PublishWithdraw};
+pub use progress::progress;
 #[cfg(feature = "presence")]
 pub use subc_presence::{LocalAuthenticationFailure, Outcome, Withdraw};
 
@@ -67,6 +70,13 @@ impl FixOutcome {
 
     pub fn failed(code: impl Into<String>, evidence: Vec<Evidence>) -> Result<Self, DecodeError> {
         Self::with_evidence(FixOutput::failed(code)?, evidence)
+    }
+
+    /// Tell the person what the repair did (or why it did not run).
+    /// The helper sends it only to callers that announce `fix-sentence/v1`.
+    /// Invalid text returns [`DecodeError::Shape`]; see [`FixOutput::with_sentence`].
+    pub fn with_sentence(self, sentence: impl Into<String>) -> Result<Self, DecodeError> {
+        self.0.with_sentence(sentence).map(Self)
     }
 
     fn with_evidence(output: FixOutput, evidence: Vec<Evidence>) -> Result<Self, DecodeError> {
@@ -145,13 +155,13 @@ pub fn run_with(
     let done = match command {
         Command::Manifest => written(stdout.write_all(manifest.as_bytes())),
         Command::Check(mode) => {
-            // This is the only place that looks at the variable. Everything
-            // below takes its value as an argument, so tests can supply one.
             let reads = std::env::var_os(READS_VARIABLE);
             checked(|| check(mode), reads.as_deref())
                 .is_ok_and(|(_, bytes)| written(stdout.write_all(&bytes)))
         }
         Command::Fix(id, digest, mode) => {
+            let reads = std::env::var_os(READS_VARIABLE);
+            let reads = reads.as_deref();
             let request = FixRequest {
                 id: &id,
                 digest,
@@ -160,9 +170,17 @@ pub fn run_with(
                 mode,
             };
             let output = request
-                .apply(&mut check, &mut preflight, fix, &hooks)
+                .apply(
+                    &mut check,
+                    &mut preflight,
+                    |finding| {
+                        let _progress = progress::Scope::enter(reads_member(reads, FIX_PROGRESS));
+                        fix(finding)
+                    },
+                    &hooks,
+                )
                 .unwrap_or_else(Stop::output);
-            json_line(&output).is_some_and(|bytes| written(stdout.write_all(&bytes)))
+            fix_document(output, reads).is_some_and(|bytes| written(stdout.write_all(&bytes)))
         }
     };
     if done {
@@ -170,6 +188,20 @@ pub fn run_with(
     } else {
         ExitCode::FAILURE
     }
+}
+
+pub(crate) fn fix_document(mut output: FixOutput, reads: Option<&OsStr>) -> Option<Vec<u8>> {
+    if let Some(text) = output.sentence() {
+        if reads_member(reads, FIX_SENTENCE) && valid_sentence(text, 600) {
+            if let Some(line) = json_line(&output) {
+                return Some(line);
+            }
+        }
+        // Optional wording must not prevent the result itself from reaching
+        // the reader, even if adding it would put stdout over the byte limit.
+        output.clear_sentence();
+    }
+    json_line(&output)
 }
 
 /// Whether a document left this program. A failure is explained on stderr, for the person who
@@ -198,15 +230,19 @@ fn json_line(value: &impl Serialize) -> Option<Vec<u8>> {
 /// has one, and with it every finding of the module. It never sets the variable,
 /// so without the exact entry it gets the document it has always got.
 fn check_document(output: &CheckOutput, reads: Option<&OsStr>) -> Option<Vec<u8>> {
-    let reads = reads.and_then(OsStr::to_str).unwrap_or_default();
-    let reads_member = |member| reads.split(',').any(|entry| entry == member);
-    let reads_extras = reads_member(FINDING_EXTRAS);
-    let reads_causes = reads_member(CAUSES);
+    let reads_extras = reads_member(reads, FINDING_EXTRAS);
+    let reads_causes = reads_member(reads, CAUSES);
     if reads_extras && reads_causes {
         json_line(output)
     } else {
         json_line(&output.with_readable_members(reads_extras, reads_causes))
     }
+}
+
+fn reads_member(reads: Option<&OsStr>, member: &str) -> bool {
+    reads
+        .and_then(OsStr::to_str)
+        .is_some_and(|list| list.split(',').any(|entry| entry == member))
 }
 
 #[derive(Debug)]

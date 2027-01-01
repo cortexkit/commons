@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.10
+
+- Add `FixOutcome::with_sentence` to tell the person what their repair did,
+  and call `module::progress` to show work as it happens. Older callers get
+  the same answer as before; the helper sends each addition only when asked.
+  Callers can read the final sentence with `FixOutput::sentence()` or observe
+  updates with `runner::fix_with_progress`. Parts that don't use these additions
+  do not need to change.
+
 ## 0.7.9
 
 - When a document can't be written, for example to a full disk, the module's doctor says so on stderr. The exit

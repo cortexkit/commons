@@ -6,6 +6,7 @@
 
 #[cfg_attr(windows, path = "process/windows.rs")]
 mod process;
+mod progress;
 
 use std::borrow::Cow;
 use std::ffi::OsString;
@@ -17,11 +18,20 @@ use std::time::Duration;
 
 use cortexkit_store_types::{resolve_config_home, resolve_data_home};
 
+pub use crate::progress::FixProgress;
 use crate::{
     CheckOutput, DecodeError, FindingId, FixOutput, Manifest, Mode, CAUSES, CONFIRMATION_LIMIT,
-    FINDING_EXTRAS, FULL_CHECK_LIMIT, QUICK_CHECK_LIMIT, READS_VARIABLE,
+    FINDING_EXTRAS, FIX_PROGRESS, FIX_SENTENCE, FULL_CHECK_LIMIT, QUICK_CHECK_LIMIT,
+    READS_VARIABLE,
 };
 pub use crate::{Crash, RunError};
+use progress::{Delivery, Update};
+
+#[derive(Default)]
+struct ReadOptions<'a> {
+    cancel: Option<&'a Cancel>,
+    update: Option<&'a mut Update<'a>>,
+}
 
 // Time to enter the helper and, after the fix, write its result and exit.
 const FIX_IO_ALLOWANCE: Duration = Duration::from_secs(10);
@@ -264,7 +274,14 @@ fn run_without_reads<T>(
         Mode::Full => (&["check", "--full", "--json"], options.limits.full_check),
     };
     let mut command = isolated_command(program, args, options)?;
-    let stdout = process::run(&mut command, false, "check", timeout, options.limits, None)?;
+    let stdout = process::run(
+        &mut command,
+        false,
+        "check",
+        timeout,
+        options.limits,
+        ReadOptions::default(),
+    )?;
     decode(&stdout).map_err(RunError::InvalidOutput)
 }
 
@@ -298,7 +315,7 @@ pub fn run_help_with_args_probe(
         "--help",
         options.limits.manifest,
         options.limits,
-        None,
+        ReadOptions::default(),
     )
     .map(|stdout| !stdout.is_empty())
 }
@@ -314,18 +331,147 @@ pub fn fix(
     mode: Mode,
     options: &Options,
 ) -> Result<FixOutput, RunError> {
-    let args = ["fix", id.as_str(), "--digest", digest, "--full"];
-    let args = match mode {
-        Mode::Quick => &args[..4],
-        Mode::Full => &args[..],
-    };
-    invoke(
-        program.as_ref(),
-        args,
+    FixCall {
+        program: program.as_ref(),
+        id,
+        digest,
+        timeout_ms,
+        mode,
         options,
-        options.limits.fix_timeout(timeout_ms, mode),
-        FixOutput::decode,
-    )
+    }
+    .run(true, None)
+    .and_then(|stdout| FixOutput::decode(&stdout).map_err(RunError::InvalidOutput))
+}
+
+/// Like [`fix`], with best-effort progress updates on a separate thread.
+///
+/// A small queue drops older updates in favor of newer ones. The child never
+/// waits for the callback. No new call begins after this function returns,
+/// but one already in progress may still finish. A panic ends delivery, not
+/// the fix. Progress is advisory and does not predict the final result.
+pub fn fix_with_progress(
+    program: impl AsRef<Path>,
+    id: &FindingId,
+    digest: &str,
+    timeout_ms: u64,
+    mode: Mode,
+    options: &Options,
+    on_progress: impl FnMut(FixProgress) + Send + 'static,
+) -> Result<FixOutput, RunError> {
+    let delivery = Delivery::new(on_progress);
+    let mut update = |step| delivery.push(step);
+    let stdout = FixCall {
+        program: program.as_ref(),
+        id,
+        digest,
+        timeout_ms,
+        mode,
+        options,
+    }
+    .run(true, Some(&mut update))?;
+    FixOutput::decode(&stdout).map_err(RunError::InvalidOutput)
+}
+
+struct FixCall<'a> {
+    program: &'a Path,
+    id: &'a FindingId,
+    digest: &'a str,
+    timeout_ms: u64,
+    mode: Mode,
+    options: &'a Options,
+}
+
+impl FixCall<'_> {
+    fn run<'a>(
+        self,
+        announce: bool,
+        update: Option<&'a mut Update<'a>>,
+    ) -> Result<Vec<u8>, RunError> {
+        let Self {
+            program,
+            id,
+            digest,
+            timeout_ms,
+            mode,
+            options,
+        } = self;
+        let args = ["fix", id.as_str(), "--digest", digest, "--full"];
+        let args = match mode {
+            Mode::Quick => &args[..4],
+            Mode::Full => &args[..],
+        };
+        let mut command = isolated_command(program, args, options)?;
+        if announce {
+            command.env(READS_VARIABLE, [FIX_SENTENCE, FIX_PROGRESS].join(","));
+        }
+        command.stderr(Stdio::piped());
+        let terminal_handoff = options.configure_fix(&mut command);
+        process::run(
+            &mut command,
+            terminal_handoff,
+            "fix",
+            options.limits.fix_timeout(timeout_ms, mode),
+            options.limits,
+            ReadOptions {
+                cancel: None,
+                update,
+            },
+        )
+    }
+}
+
+/// Conformance only: observations from an unannounced, non-prompting fix.
+#[cfg(feature = "conformance")]
+#[doc(hidden)]
+#[non_exhaustive]
+pub struct FixProbe {
+    pub output: Result<FixOutput, DecodeError>,
+    pub sentence_on_stdout: bool,
+    pub progress_on_stdout: bool,
+    pub progress_on_stderr: bool,
+}
+
+/// Conformance only: omit both announcements and inspect both pipes.
+#[cfg(feature = "conformance")]
+#[doc(hidden)]
+pub fn fix_without_reads_probe(
+    program: impl AsRef<Path>,
+    id: &FindingId,
+    digest: &str,
+    timeout_ms: u64,
+    mode: Mode,
+    options: &Options,
+) -> Result<FixProbe, RunError> {
+    let options = options.clone().with_conformance_fix_marker();
+    let mut progress_on_stderr = false;
+    let mut observe = |_| progress_on_stderr = true;
+    let stdout = FixCall {
+        program: program.as_ref(),
+        id,
+        digest,
+        timeout_ms,
+        mode,
+        options: &options,
+    }
+    .run(false, Some(&mut observe))?;
+    let sentence_on_stdout = serde_json::Deserializer::from_slice(&stdout)
+        .into_iter::<serde_json::Value>()
+        .any(|document| {
+            document.is_ok_and(|value| {
+                value.get("schema").and_then(serde_json::Value::as_str) == Some("ck.doctor-fix/v1")
+                    && value.get("sentence").is_some()
+            })
+        });
+    let mut progress_on_stdout = false;
+    let mut lines = crate::progress::Lines::default();
+    lines.take(&stdout, |_| progress_on_stdout = true);
+    lines.take(b"\n", |_| progress_on_stdout = true);
+    Ok(FixProbe {
+        output: FixOutput::decode(&stdout),
+        sentence_on_stdout,
+        progress_on_stdout,
+        progress_on_stderr,
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -386,14 +532,16 @@ fn invoke_with_cancel<T>(
         // variable ignores it.
         command.env(READS_VARIABLE, [FINDING_EXTRAS, CAUSES].join(","));
     }
-    let terminal_handoff = args[0] == "fix" && options.configure_fix(&mut command);
     let stdout = process::run(
         &mut command,
-        terminal_handoff,
+        false,
         args[0],
         timeout,
         options.limits,
-        cancel,
+        ReadOptions {
+            cancel,
+            update: None,
+        },
     )?;
     decode(&stdout).map_err(RunError::InvalidOutput)
 }

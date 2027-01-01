@@ -11,6 +11,11 @@ const RULES: [&str; 4] = [
     "fix.no_change_on_refusal",
 ];
 const FULL_RECHECK: &str = "fix.full_recheck";
+const OPTIONAL_RULES: [&str; 3] = [
+    "fix.unasked_sentence",
+    "fix.unasked_progress",
+    "fix.progress_stderr_only",
+];
 
 fn full_id() -> FindingId {
     FindingId::new("history.deep").unwrap()
@@ -40,9 +45,16 @@ fn correct_fixture_passes_every_rule_with_fresh_homes_and_either_signal() {
         fixture.full_fixable = Some(full_id());
         fixture.liveness = Some(liveness);
         let runs = run(&mut fixture);
-        assert_eq!(runs.len(), 12);
+        assert_eq!(runs.len(), 15);
         for rule in runs {
-            assert_eq!(rule.outcome, Outcome::Passed, "{}", rule.name);
+            let expected = if OPTIONAL_RULES.contains(&rule.name) {
+                Outcome::Skipped {
+                    reason: "not_observed_on_refusal",
+                }
+            } else {
+                Outcome::Passed
+            };
+            assert_eq!(rule.outcome, expected, "{}", rule.name);
         }
         let seen = invocations(&fixture);
         assert_eq!(seen.lines().count(), 4);
@@ -56,6 +68,43 @@ fn correct_fixture_passes_every_rule_with_fresh_homes_and_either_signal() {
             .collect();
         for homes in seen.lines() {
             assert!(seeded.contains(homes));
+        }
+    }
+}
+
+#[test]
+fn fix_progress_and_sentence_rules_reject_unasked_or_misdirected_output() {
+    for (mode, rule, reason) in [
+        (
+            "unasked-fix-sentence",
+            OPTIONAL_RULES[0],
+            "unasked_sentence",
+        ),
+        (
+            "unasked-fix-progress",
+            OPTIONAL_RULES[1],
+            "unasked_progress",
+        ),
+        (
+            "fix-progress-on-stdout",
+            OPTIONAL_RULES[2],
+            "progress_on_stdout",
+        ),
+    ] {
+        let results = run(&mut with_fixes(mode));
+        assert_eq!(
+            outcome(&results, rule),
+            Outcome::Failed { reason },
+            "{rule}"
+        );
+        for other in OPTIONAL_RULES.into_iter().filter(|other| *other != rule) {
+            assert_eq!(
+                outcome(&results, other),
+                Outcome::Skipped {
+                    reason: "not_observed_on_refusal"
+                },
+                "{other}"
+            );
         }
     }
 }

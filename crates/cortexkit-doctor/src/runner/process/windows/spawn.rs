@@ -35,21 +35,39 @@ pub(super) struct Child {
     shares_console: bool,
 }
 
+pub(super) struct Pipes {
+    pub stdout: PipeReader,
+    pub stderr: Option<PipeReader>,
+}
+
 impl Child {
-    pub(super) fn spawn(command: &Command, try_console: bool) -> io::Result<(Self, PipeReader)> {
+    pub(super) fn spawn(
+        command: &Command,
+        try_console: bool,
+        pipe_stderr: bool,
+    ) -> io::Result<(Self, Pipes)> {
         let job = new_job()?;
         let (read, write) = io::pipe()?;
         let null_device = OpenOptions::new().read(true).write(true).open(r"\\.\NUL")?;
         let stdout = inheritable(&write)?;
         let null_device = inheritable(&null_device)?;
-        let handles = [stdout.as_raw_handle(), null_device.as_raw_handle()];
+        let (stderr_reader, stderr_writer) = if pipe_stderr {
+            let (read, write) = io::pipe()?;
+            (Some(read), Some(inheritable(&write)?))
+        } else {
+            (None, None)
+        };
+        let mut handles = vec![stdout.as_raw_handle(), null_device.as_raw_handle()];
+        if let Some(writer) = &stderr_writer {
+            handles.push(writer.as_raw_handle());
+        }
         let attributes = Attributes::new(&handles)?;
         let mut startup = STARTUPINFOEXW::default();
         startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
         startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
         startup.StartupInfo.hStdInput = handles[1];
         startup.StartupInfo.hStdOutput = handles[0];
-        startup.StartupInfo.hStdError = handles[1];
+        startup.StartupInfo.hStdError = handles.get(2).copied().unwrap_or(handles[1]);
         startup.lpAttributeList = attributes.as_ptr();
 
         let program = command.get_program();
@@ -123,7 +141,13 @@ impl Child {
             child.terminate()?;
             return Err(error);
         }
-        Ok((child, read))
+        Ok((
+            child,
+            Pipes {
+                stdout: read,
+                stderr: stderr_reader,
+            },
+        ))
     }
 
     pub(super) fn exit_code(&self) -> io::Result<Option<u32>> {

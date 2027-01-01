@@ -3,11 +3,12 @@ use std::io::{self, Read};
 use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
-use std::process::{ChildStdout, Command};
+use std::process::{ChildStderr, ChildStdout, Command};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{Cancel, Crash, Limits, RunError};
+use super::progress::DecodeSteps;
+use super::{Cancel, Crash, Limits, ReadOptions, RunError};
 use crate::{DecodeError, MAX_OUTPUT_BYTES};
 
 pub(super) fn run(
@@ -16,7 +17,7 @@ pub(super) fn run(
     subcommand: &str,
     timeout: Duration,
     limits: Limits,
-    cancel: Option<&Cancel>,
+    options: ReadOptions<'_>,
 ) -> Result<Vec<u8>, RunError> {
     let foreground = try_foreground.then(Foreground::open).flatten();
     let tty = foreground.as_ref().map(|guard| guard.tty.as_raw_fd());
@@ -24,7 +25,7 @@ pub(super) fn run(
     // inherited descriptor open until exec. The guard restores the parent's
     // foreground group even if the hook succeeded but exec failed.
     unsafe { command.pre_exec(move || start_group(tty)) };
-    if cancel.is_some_and(Cancel::is_cancelled) {
+    if options.cancel.is_some_and(Cancel::is_cancelled) {
         return Err(RunError::Cancelled);
     }
     let start = Instant::now();
@@ -35,12 +36,12 @@ pub(super) fn run(
         .map_err(|error| RunError::LaunchFailed(error.kind()))?;
     let pgid = child.id() as libc::pid_t;
     let end = collect(
-        child.stdout.take(),
+        (child.stdout.take(), child.stderr.take()),
         pgid,
         start,
         timeout,
         limits.exit_grace,
-        cancel,
+        options,
     )?;
 
     // Keep the child waitable until after the last group signal. If waitid
@@ -102,22 +103,23 @@ enum ReadEnd {
 }
 
 fn collect(
-    mut stdout: Option<ChildStdout>,
+    (mut stdout, mut stderr): (Option<ChildStdout>, Option<ChildStderr>),
     pid: libc::pid_t,
     start: Instant,
     timeout: Duration,
     exit_grace: Duration,
-    cancel: Option<&Cancel>,
+    options: ReadOptions<'_>,
 ) -> Result<ReadEnd, RunError> {
     let mut exit = None;
     let mut bytes = Vec::new();
     let mut read_failed = false;
     let mut buffer = [0; 16 * 1024];
+    let mut steps = DecodeSteps::new(options.update);
     loop {
         if exit.is_none() {
             // Sample cancellation before testing exit: a request made after
             // the child exited must not replace its result.
-            let cancelled = cancel.is_some_and(Cancel::is_cancelled);
+            let cancelled = options.cancel.is_some_and(Cancel::is_cancelled);
             if exited(pid).map_err(|error| RunError::LaunchFailed(error.kind()))? {
                 exit = Some(Instant::now());
             } else if cancelled {
@@ -127,6 +129,9 @@ fn collect(
         let wait = if let Some(exit) = exit {
             let left = exit_grace.saturating_sub(exit.elapsed());
             if stdout.is_none() || left.is_zero() {
+                if !left.is_zero() {
+                    drain_queued(stderr, &mut buffer, &mut steps);
+                }
                 return Ok(ReadEnd::Exited { bytes, read_failed });
             }
             left
@@ -140,19 +145,23 @@ fn collect(
             left.min(Duration::from_millis(10))
         };
 
-        let mut fd = libc::pollfd {
-            fd: stdout.as_ref().map_or(-1, AsRawFd::as_raw_fd),
+        let mut fds = [
+            stdout.as_ref().map_or(-1, AsRawFd::as_raw_fd),
+            stderr.as_ref().map_or(-1, AsRawFd::as_raw_fd),
+        ]
+        .map(|fd| libc::pollfd {
+            fd,
             events: libc::POLLIN,
             revents: 0,
-        };
+        });
         let ms = wait.as_nanos().div_ceil(1_000_000).min(i32::MAX as u128) as i32;
-        // SAFETY: fd is one initialized pollfd; stdout owns its fd while open.
-        match unsafe { libc::poll(&mut fd, 1, ms) } {
+        // SAFETY: both entries are initialized; each live fd is owned by its pipe.
+        match unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, ms) } {
             0 => continue,
             -1 if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted => continue,
             -1 => {
-                stdout = None;
-                read_failed = true;
+                read_failed |= stdout.take().is_some();
+                stderr = None;
                 continue;
             }
             _ => {}
@@ -165,20 +174,42 @@ fn collect(
             continue;
         }
 
-        let Some(pipe) = stdout.as_mut() else {
-            continue;
-        };
-        let cap = buffer.len().min(MAX_OUTPUT_BYTES + 1 - bytes.len());
-        match pipe.read(&mut buffer[..cap]) {
-            Ok(0) => stdout = None,
-            Ok(n) if bytes.len() + n > MAX_OUTPUT_BYTES => return Ok(ReadEnd::TooLarge),
-            Ok(n) => bytes.extend_from_slice(&buffer[..n]),
-            Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
-            Err(_) => {
-                stdout = None;
-                read_failed = true;
+        if fds[0].revents != 0 {
+            if let Some(pipe) = stdout.as_mut() {
+                let cap = buffer.len().min(MAX_OUTPUT_BYTES + 1 - bytes.len());
+                match pipe.read(&mut buffer[..cap]) {
+                    Ok(0) => stdout = None,
+                    Ok(n) if bytes.len() + n > MAX_OUTPUT_BYTES => return Ok(ReadEnd::TooLarge),
+                    Ok(n) => bytes.extend_from_slice(&buffer[..n]),
+                    Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                    Err(_) => {
+                        stdout = None;
+                        read_failed = true;
+                    }
+                }
             }
         }
+        if fds[1].revents != 0 {
+            if let Some(pipe) = stderr.as_mut() {
+                match pipe.read(&mut buffer) {
+                    Ok(0) => stderr = None,
+                    Ok(n) => steps.take(&buffer[..n]),
+                    Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                    Err(_) => stderr = None,
+                }
+            }
+        }
+    }
+}
+
+fn drain_queued(stderr: Option<ChildStderr>, buffer: &mut [u8], steps: &mut DecodeSteps<'_>) {
+    let Some(mut pipe) = stderr else { return };
+    let mut queued: libc::c_int = 0;
+    // SAFETY: the pipe stays open and FIONREAD writes an int. Only this
+    // reader can consume those bytes. Never wait for a descendant to close
+    // stderr once stdout and the direct child have both finished.
+    if unsafe { libc::ioctl(pipe.as_raw_fd(), libc::FIONREAD, &mut queued) } == 0 {
+        steps.drain(&mut pipe, queued.max(0) as usize, buffer);
     }
 }
 

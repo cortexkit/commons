@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.10
+
+- The kit now checks refusal runs for unasked fix sentences and progress, and
+  for progress on stdout. Parts that don't send either get skipped rules, not
+  failures. Test the sentence and updates from real repairs in the part's own
+  tests; the kit still never approves a fix. Uses `cortexkit-doctor` 0.7.10.
+
 ## 0.7.9
 
 - Uses `cortexkit-doctor` 0.7.9.

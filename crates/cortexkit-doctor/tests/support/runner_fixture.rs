@@ -25,6 +25,7 @@ mod fixture {
     use std::sync::Arc;
     use std::thread;
     use std::time::Duration;
+    use std::time::Instant;
 
     use cortexkit_causes::Cause;
     use cortexkit_doctor::module::{self, FixOutcome, Hooks, Outcome};
@@ -51,7 +52,7 @@ mod fixture {
         assert_eq!(command, "doctor");
         let args: Vec<_> = args.collect();
         let home = PathBuf::from(std::env::var_os("XDG_DATA_HOME").unwrap());
-        report_start(&home);
+        report_start(&home, args[0] == "fix");
         match mode {
             "abort" => abort(),
             "exit2" => return ExitCode::from(2),
@@ -89,13 +90,32 @@ mod fixture {
                 return with_grandchild(mode, &home, &executable);
             }
             "fix-hang" => sleep(),
+            "fix-stderr-held" | "fix-stderr-timeout" => {
+                assert_eq!(args[0], "fix");
+                return with_grandchild(mode, &home, &executable);
+            }
+            "fix-chatty" if args[0] == "fix" => {
+                let mut stderr = io::stderr().lock();
+                for _ in 0..128 {
+                    stderr.write_all(&[b'x'; 16 * 1024]).unwrap();
+                }
+                stderr.write_all(b"\n").unwrap();
+            }
             #[cfg(windows)]
             "fix-break" => return with_grandchild(mode, &home, &executable),
             "quick-only" if args == ["check", "--full", "--json"] => return ExitCode::from(2),
-            "probe" | "no-presence" | "slow" | "quick-only" | "full-only" | "finding-extras" => {}
+            "probe"
+            | "no-presence"
+            | "slow"
+            | "quick-only"
+            | "full-only"
+            | "finding-extras"
+            | "fix-updates"
+            | "fix-chatty"
+            | "fix-stderr-pressure" => {}
             _ => panic!("unknown fixture mode"),
         }
-        run_module(mode, &args)
+        run_module(mode, &args, &home)
     }
 
     #[cfg(unix)]
@@ -158,7 +178,7 @@ mod fixture {
         .unwrap()
     }
 
-    fn run_module(mode: &str, args: &[OsString]) -> ExitCode {
+    fn run_module(mode: &str, args: &[OsString], home: &Path) -> ExitCode {
         let manifest = Manifest::new(
             ModuleId::new("fixture-module").unwrap(),
             "https://github.com/example/diagnostics",
@@ -200,7 +220,42 @@ mod fixture {
                     let budget = finding.fix().plan().unwrap().timeout_ms();
                     thread::sleep(Duration::from_millis(budget - 1_000));
                 }
-                FixOutcome::fixed(vec![]).unwrap()
+                let fixed = FixOutcome::fixed(vec![]).unwrap();
+                match mode {
+                    "fix-updates" => {
+                        println!("not part of the fix document");
+                        module::progress("Not a valid sentence\n", None);
+                        module::progress("Not a valid count.", Some((4, 3)));
+                        thread::spawn(|| module::progress("Reading what is left…", Some((3, 5))))
+                            .join()
+                            .unwrap();
+                        if home.join("wait-for-progress").exists() {
+                            let start = Instant::now();
+                            while !home.join("progress-seen").exists() {
+                                assert!(start.elapsed() < Duration::from_secs(8));
+                                thread::sleep(Duration::from_millis(5));
+                            }
+                        }
+                        module::progress("Repair is complete.", None);
+                        fixed
+                            .with_sentence("Repaired. Two chats are missing earlier messages.")
+                            .unwrap()
+                    }
+                    "fix-stderr-pressure" => {
+                        // Keep a writer blocked on an unread stderr while the
+                        // repair tries to report progress and return.
+                        let (started, waiting) = std::sync::mpsc::channel();
+                        thread::spawn(move || {
+                            let mut stderr = io::stderr().lock();
+                            started.send(()).unwrap();
+                            let _ = stderr.write_all(&vec![b'x'; 1024 * 1024]);
+                        });
+                        waiting.recv().unwrap();
+                        module::progress("Repair is complete.", None);
+                        fixed
+                    }
+                    _ => fixed,
+                }
             },
             &String::from_utf8(manifest.to_canonical_bytes().unwrap()).unwrap(),
             Hooks {
@@ -219,16 +274,18 @@ mod fixture {
         )
     }
 
-    fn report_start(home: &Path) {
+    fn report_start(home: &Path, fix: bool) {
         let environment: BTreeMap<_, _> = std::env::vars().collect();
         fs::write(home.join("env"), serde_json::to_vec(&environment).unwrap()).unwrap();
-        report_stdio(home);
+        report_stdio(home, fix);
         assert_eq!(io::stdin().read(&mut [0]).unwrap(), 0);
-        eprintln!("test-only stderr");
+        if !fix {
+            eprintln!("test-only stderr");
+        }
     }
 
     #[cfg(unix)]
-    fn report_stdio(home: &Path) {
+    fn report_stdio(home: &Path, fix: bool) {
         // SAFETY: none of the getter arguments or results are pointers.
         let (pid, pgid, sid) = unsafe { (libc::getpid(), libc::getpgrp(), libc::getsid(0)) };
         let tty = File::open("/dev/tty").is_ok();
@@ -255,14 +312,20 @@ mod fixture {
                 assert_eq!(libc::fstat(fd, stat.as_mut_ptr()), 0);
                 stat.assume_init()
             };
-            assert_eq!(i128::from(stat.st_rdev), i128::from(null.rdev()));
-            assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFCHR);
+            if fix && fd == libc::STDERR_FILENO {
+                assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFIFO);
+            } else {
+                assert_eq!(i128::from(stat.st_rdev), i128::from(null.rdev()));
+                assert_eq!(stat.st_mode & libc::S_IFMT, libc::S_IFCHR);
+            }
         }
     }
 
     #[cfg(windows)]
-    fn report_stdio(home: &Path) {
-        use windows_sys::Win32::Storage::FileSystem::{GetFileType, FILE_TYPE_CHAR};
+    fn report_stdio(home: &Path, fix: bool) {
+        use windows_sys::Win32::Storage::FileSystem::{
+            GetFileType, FILE_TYPE_CHAR, FILE_TYPE_PIPE,
+        };
         use windows_sys::Win32::System::Console::{
             GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE,
         };
@@ -270,8 +333,13 @@ mod fixture {
         let console = File::open(r"\\.\CONIN$").is_ok();
         fs::write(home.join("start"), format!("{} {console}", process::id())).unwrap();
         for which in [STD_INPUT_HANDLE, STD_ERROR_HANDLE] {
+            let expected = if fix && which == STD_ERROR_HANDLE {
+                FILE_TYPE_PIPE
+            } else {
+                FILE_TYPE_CHAR
+            };
             // SAFETY: the fixture has not replaced or closed its standard handles.
-            assert_eq!(unsafe { GetFileType(GetStdHandle(which)) }, FILE_TYPE_CHAR);
+            assert_eq!(unsafe { GetFileType(GetStdHandle(which)) }, expected);
         }
     }
 
@@ -297,6 +365,10 @@ mod fixture {
             drop(parent_life);
             // SAFETY: installing SIG_IGN changes this grandchild only.
             unsafe { libc::signal(libc::SIGTERM, libc::SIG_IGN) };
+            if matches!(mode, "fix-stderr-held" | "fix-stderr-timeout") {
+                // SAFETY: this descendant should keep only the stderr pipe open.
+                unsafe { libc::close(libc::STDOUT_FILENO) };
+            }
             if mode == "grace-large" {
                 thread::sleep(Duration::from_millis(300));
                 io::stdout()
@@ -313,6 +385,8 @@ mod fixture {
         }
         fs::write(home.join("grandchild"), child.to_string()).unwrap();
         match mode {
+            "fix-stderr-held" => fixed_document(),
+            "fix-stderr-timeout" => sleep(),
             "hold" | "late-hold" => {
                 write_check();
                 if mode == "late-hold" {
@@ -345,7 +419,6 @@ mod fixture {
     fn with_grandchild(mode: &str, home: &Path, executable: &Path) -> ExitCode {
         use std::os::windows::process::CommandExt;
         use std::sync::atomic::{AtomicBool, Ordering};
-        use std::time::Instant;
         use windows_sys::Win32::System::Console::{SetConsoleCtrlHandler, CTRL_BREAK_EVENT};
         use windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP;
 
@@ -363,7 +436,23 @@ mod fixture {
             assert_ne!(unsafe { SetConsoleCtrlHandler(Some(on_control), 1) }, 0);
         }
         // A separate console group still belongs to the runner's job.
-        let mut child = process::Command::new(executable)
+        let mut command = process::Command::new(executable);
+        if matches!(mode, "fix-stderr-held" | "fix-stderr-timeout") {
+            use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+            use windows_sys::Win32::System::Console::{GetStdHandle, STD_OUTPUT_HANDLE};
+
+            // SAFETY: this fixture owns its stdout handle. Redirecting the
+            // grandchild's stdout does not prevent inheritance of an already
+            // inheritable handle that the grandchild would otherwise keep open.
+            assert_ne!(
+                unsafe {
+                    SetHandleInformation(GetStdHandle(STD_OUTPUT_HANDLE), HANDLE_FLAG_INHERIT, 0)
+                },
+                0
+            );
+            command.stdout(process::Stdio::null());
+        }
+        let mut child = command
             .arg("descendant")
             .creation_flags(CREATE_NEW_PROCESS_GROUP)
             .spawn()
@@ -371,6 +460,8 @@ mod fixture {
         record_job_membership(home, &child);
         fs::write(home.join("grandchild"), child.id().to_string()).unwrap();
         match mode {
+            "fix-stderr-held" => fixed_document(),
+            "fix-stderr-timeout" => sleep(),
             "hold" | "late-hold" => {
                 write_check();
                 if mode == "late-hold" {
@@ -394,6 +485,11 @@ mod fixture {
             }
             _ => unreachable!(),
         }
+    }
+
+    fn fixed_document() -> ExitCode {
+        println!(r#"{{"schema":"ck.doctor-fix/v1","result":"fixed"}}"#);
+        ExitCode::SUCCESS
     }
 
     #[cfg(windows)]
