@@ -499,8 +499,21 @@ fn valid_summary(s: &str) -> bool {
     !s.is_empty() && s.chars().take(201).count() <= 200 && !s.chars().any(char::is_control)
 }
 
+/// CortexKit's own help address, standing alone. It's public, and a person needs it
+/// when a repair has to say that it can't go on. As a part of a longer address it
+/// doesn't match.
+static HELP_ADDRESS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(^|[^A-Za-z0-9._%+@-])help@cortexkit\.io($|[^A-Za-z0-9._%+@-]|\.($|[^A-Za-z0-9]))")
+        .expect("valid address pattern")
+});
+
 pub(crate) fn valid_sentence(text: &str, max_chars: usize) -> bool {
-    valid_text(text, max_chars, false)
+    text.chars().take(max_chars + 1).count() <= max_chars
+        && valid_text(
+            &HELP_ADDRESS.replace_all(text, "${1}help${2}"),
+            max_chars,
+            false,
+        )
 }
 
 fn validate_plan(steps: &[String], timeout_ms: u64) -> Result<(), DecodeError> {
@@ -891,6 +904,11 @@ mod fix_sentence_tests {
             "text\u{202e}more",
             "text\u{034f}more",
             "person@example.com",
+            "xhelp@cortexkit.io",
+            "help@cortexkit.io.example.com",
+            "help@cortexkit.io@example.com",
+            "help@cortexkit.iox",
+            "Write to help@cortexkit.io or person@example.com.",
             "0123456789abcdef0123456789abcdef",
         ] {
             assert_eq!(
@@ -904,6 +922,25 @@ mod fix_sentence_tests {
                 Err(DecodeError::Shape)
             );
         }
+    }
+
+    #[test]
+    fn fix_sentence_can_name_the_help_address() {
+        for text in [
+            "help@cortexkit.io",
+            "This can't be repaired safely. Write to help@cortexkit.io.",
+            "Write to help@cortexkit.io, and keep the copy (help@cortexkit.io).",
+        ] {
+            let output = FixOutput::failed("cannot-repair")
+                .unwrap()
+                .with_sentence(text)
+                .unwrap();
+            assert_eq!(output.sentence(), Some(text));
+            let read = FixOutput::decode(&serde_json::to_vec(&output).unwrap()).unwrap();
+            assert_eq!(read.sentence(), Some(text));
+        }
+        let long = format!("{} help@cortexkit.io", "x".repeat(583));
+        assert!(FixOutput::fixed().with_sentence(&long).is_err());
     }
 
     #[test]
