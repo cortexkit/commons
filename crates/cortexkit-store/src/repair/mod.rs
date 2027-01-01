@@ -453,9 +453,14 @@ pub enum RepairPhase {
 pub struct RepairStep {
     /// What it is doing.
     pub phase: RepairPhase,
-    /// How far it is with this phase.
+    /// Bytes done, except for table counts in the per-table `Checking` pass
+    /// and completed work items in `Settling`.
     pub done_bytes: u64,
-    /// The size of this phase; 0 when it isn't known or doesn't matter.
+    /// Total in the same units as `done_bytes`; 0 when unknown or unnecessary.
+    /// The tree survey in `Checking` counts claimed page bytes against the
+    /// database size. `Settling` counts table judgments, virtual tables,
+    /// promise checks before and after the part's decisions, and milestones
+    /// around those decisions and finalizing the database.
     pub total_bytes: u64,
 }
 
@@ -477,9 +482,10 @@ pub struct RepairStep {
 /// store open. It must have closed every other connection to the database, too:
 /// while there is one, also a reader or one of another program, the repair ends
 /// as [`refusal::FILES_IN_USE`]. `progress` is called at the beginning of each
-/// phase and several times a second while files are copied and rows are read. A
-/// check by SQLite and the making of one index are single statements, which say
-/// nothing until they end.
+/// phase and at most a few times a second during file copying, the tree survey,
+/// and row copying. During `Settling` it also reports immediately before and
+/// after the part's decision. A check by SQLite or the making of one index is a
+/// single statement, which says nothing until it ends.
 ///
 /// An `Err` is a failure of the disk or of the call itself, for example a
 /// descriptor of a database in memory. The damaged database is as it was then,

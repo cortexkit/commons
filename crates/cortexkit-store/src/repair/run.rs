@@ -138,13 +138,27 @@ impl<'a> Progress<'a> {
     }
 
     pub(super) fn add(&mut self, bytes: u64) {
-        let step = &mut self.step;
-        step.done_bytes = step.done_bytes.saturating_add(bytes);
-        if step.total_bytes > 0 {
-            step.done_bytes = step.done_bytes.min(step.total_bytes);
-        }
+        self.add_count(bytes);
         if self.told.elapsed() >= Self::OFTEN {
             self.tell();
+        }
+    }
+
+    pub(super) fn advance(&mut self, amount: u64) {
+        self.add_count(amount);
+        self.tell();
+    }
+
+    pub(super) fn finish(&mut self) {
+        self.step.done_bytes = self.step.total_bytes;
+        self.tell();
+    }
+
+    fn add_count(&mut self, amount: u64) {
+        let step = &mut self.step;
+        step.done_bytes = step.done_bytes.saturating_add(amount);
+        if step.total_bytes > 0 {
+            step.done_bytes = step.done_bytes.min(step.total_bytes);
         }
     }
 
@@ -472,6 +486,8 @@ fn build(
     let checker = Checker::open(copies)?;
     let sound = checker.finds_nothing();
 
+    let page_size = u64::from(pages.header.page_size);
+    progress.start(RepairPhase::Checking, pages.bytes());
     let mut survey = Survey::new(pages);
     let schema_format = survey.pages.header.schema_format;
     let described = schema::read_entries(&mut survey).and_then(|entries| {
@@ -504,20 +520,22 @@ fn build(
 
     let mut trees = Vec::new();
     let tables = schema.tables.iter();
+    let mut counted = || progress.add(page_size);
     for table in tables.chain(&schema.counters).chain(&schema.statistics) {
         for index in &table.indexes {
             trees.push((
                 index.root,
                 &index.shape,
-                survey.walk(index.root, &index.shape),
+                survey.walk_with(index.root, &index.shape, &mut counted),
             ));
         }
         trees.push((
             table.root,
             &table.shape,
-            survey.walk(table.root, &table.shape),
+            survey.walk_with(table.root, &table.shape, &mut counted),
         ));
     }
+    progress.tell();
     survey.condemn_swapped(&trees);
     let mut bad_pages: HashMap<u32, HashSet<u32>> = HashMap::new();
     for (root, _, facts) in trees {
