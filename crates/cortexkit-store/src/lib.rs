@@ -1011,6 +1011,9 @@ mod sqlite_backend {
         // Closing leaves the files as they are instead of writing the log into
         // the main file.
         keeps_log: bool,
+        // The same, once a running store has met damage. Set while calls share
+        // the store, so it can't be the plain flag above.
+        damage_met: std::sync::atomic::AtomicBool,
         // The held lease releases on drop; kept last so it remains held through
         // the writer's checkpoint and close. Shared because a scratch store opened
         // through `StoreLease::open_scratch` keeps the maintenance lease held until
@@ -1073,6 +1076,10 @@ mod sqlite_backend {
             if self.keeps_log {
                 return;
             }
+            if *self.damage_met.get_mut() {
+                keep_log(conn);
+                return;
+            }
             // This is best-effort: a busy or failed checkpoint must never panic
             // during destruction. Closing the writer still gives SQLite its normal
             // opportunity to checkpoint and remove the sidecar files.
@@ -1116,6 +1123,30 @@ mod sqlite_backend {
             error
         }
 
+        /// Leave the files as they are when this store closes, instead of writing
+        /// the log into the database.
+        ///
+        /// The store does that by itself once one of its calls has ended with
+        /// [`StoreError::Damaged`]: a repair needs the log as it was. Call this for
+        /// damage that only the program can see, for example in the answer of
+        /// `PRAGMA integrity_check` or because it turned an SQLite error into one
+        /// of its own. Calls go on working. The next open reads the log as after a
+        /// power failure.
+        pub fn keep_log_at_close(&self) {
+            self.damage_met
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+
+        pub(crate) fn note_damage<T>(
+            &self,
+            result: Result<T, StoreError>,
+        ) -> Result<T, StoreError> {
+            if result.as_ref().is_err_and(StoreError::is_damaged) {
+                self.keep_log_at_close();
+            }
+            result
+        }
+
         fn keep_log(&mut self) {
             self.keeps_log = true;
             keep_log(self.conn.get_mut().unwrap_or_else(|p| p.into_inner()));
@@ -1147,6 +1178,7 @@ mod sqlite_backend {
                 lost_commits: None,
                 repaired: None,
                 keeps_log: false,
+                damage_met: Default::default(),
                 _lease: Arc::new(NoLease(cortexkit_lease::LeaseKey::new(
                     "test", "sqlite", "test",
                 ))),
@@ -1172,7 +1204,7 @@ mod sqlite_backend {
             let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
             let writer = LentWriter::new(&mut guard);
             let result = f(writer.conn);
-            writer.finish(result)
+            self.note_damage(writer.finish(result))
         }
 
         /// Set up the writer connection under the store mutex when mutable access
@@ -1189,7 +1221,7 @@ mod sqlite_backend {
             let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
             let writer = LentWriter::new(&mut guard);
             let result = f(writer.conn);
-            writer.finish(result)
+            self.note_damage(writer.finish(result))
         }
 
         /// Set how the writer flushes the drive's write cache on Apple platforms.
@@ -1255,6 +1287,13 @@ mod sqlite_backend {
             &self,
             f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
         ) -> Result<T, StoreError> {
+            self.note_damage(self.read(f))
+        }
+
+        fn read<T>(
+            &self,
+            f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
+        ) -> Result<T, StoreError> {
             if let Some(pool) = &self.readers {
                 let reader = pool.acquire()?;
                 read_transaction(reader.conn.as_ref().expect("pooled connection"), f)
@@ -1299,6 +1338,13 @@ mod sqlite_backend {
             &self,
             f: impl FnOnce(&rusqlite::Transaction) -> rusqlite::Result<T>,
         ) -> Result<T, StoreError> {
+            self.note_damage(self.write_fenced(f))
+        }
+
+        fn write_fenced<T>(
+            &self,
+            f: impl FnOnce(&rusqlite::Transaction) -> rusqlite::Result<T>,
+        ) -> Result<T, StoreError> {
             let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
             let tx = guard
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -1330,7 +1376,7 @@ mod sqlite_backend {
             migrations: &[Migration],
         ) -> Result<MigrationOutcome, StoreError> {
             let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
-            run_migrations(&mut guard, namespace, migrations, None)
+            self.note_damage(run_migrations(&mut guard, namespace, migrations, None))
         }
 
         /// Like [`Self::migrate`], for a chain that says which of its steps an
@@ -1351,8 +1397,13 @@ mod sqlite_backend {
         ) -> Result<MarkedOutcome, StoreError> {
             chain.validate()?;
             let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
-            let ran = run_migrations(&mut guard, namespace, chain.migrations(), Some(chain))?;
-            let mut outcome = chain.check(&guard, namespace)?;
+            let ran = self.note_damage(run_migrations(
+                &mut guard,
+                namespace,
+                chain.migrations(),
+                Some(chain),
+            ))?;
+            let mut outcome = self.note_damage(chain.check(&guard, namespace))?;
             outcome.migrated.applied = ran.applied;
             Ok(outcome)
         }
@@ -2035,6 +2086,7 @@ mod sqlite_backend {
             lost_commits,
             repaired,
             keeps_log: false,
+            damage_met: Default::default(),
             _lease: lease,
         };
         // The log is all that shows the loss.
