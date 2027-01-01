@@ -245,3 +245,94 @@ fn runner_helper_fix_never_waits_for_a_progress_callback_to_finish() {
         Err(mpsc::RecvTimeoutError::Disconnected)
     );
 }
+
+fn deadline_options(fixture: &Fixture, total: Duration) -> Options {
+    let mut limits = Limits::default();
+    limits.fix_allowance = Duration::ZERO;
+    limits.fix_progress_total = total;
+    limits.term_to_kill = Duration::from_millis(100);
+    fixture
+        .options()
+        .with_limits(limits)
+        .with_force_setsid(true)
+}
+
+fn deadline_fix(
+    fixture: &Fixture,
+    mode: &str,
+    total: Duration,
+    callback: impl FnMut(runner::FixProgress) + Send + 'static,
+) -> Result<FixOutput, RunError> {
+    let options = deadline_options(fixture, total);
+    let program = fixture.program(mode);
+    let finding = finding(&program, &options);
+    let plan = finding.fix().plan().unwrap();
+    runner::fix_with_progress(
+        program,
+        finding.id(),
+        plan.digest(),
+        plan.timeout_ms(),
+        Mode::Quick,
+        &options,
+        callback,
+    )
+}
+
+#[test]
+fn runner_helper_fix_progress_deadline_renews_until_the_repair_finishes() {
+    let fixture = Fixture::new();
+    let result = deadline_fix(&fixture, "fix-advancing", Duration::from_secs(10), |_| {});
+    assert_eq!(result.unwrap().result(), FixResult::Fixed);
+}
+
+#[test]
+fn runner_helper_fix_progress_deadline_does_not_renew_on_repeats() {
+    let fixture = Fixture::new();
+    assert_eq!(
+        deadline_fix(&fixture, "fix-repeating", Duration::from_secs(10), |_| {}),
+        Err(RunError::TimedOut)
+    );
+}
+
+#[test]
+fn runner_helper_fix_progress_deadline_still_has_a_total_limit() {
+    let fixture = Fixture::new();
+    assert_eq!(
+        deadline_fix(
+            &fixture,
+            "fix-advancing",
+            Duration::from_millis(2800),
+            |_| {}
+        ),
+        Err(RunError::TimedOut)
+    );
+}
+
+#[test]
+fn runner_helper_fix_progress_deadline_does_not_apply_to_plain_fix() {
+    let fixture = Fixture::new();
+    let options = deadline_options(&fixture, Duration::from_secs(10));
+    let program = fixture.program("fix-advancing");
+    let finding = finding(&program, &options);
+    assert_eq!(fix(&program, &finding, &options), Err(RunError::TimedOut));
+}
+
+#[test]
+fn runner_helper_fix_progress_deadline_does_not_depend_on_the_callback() {
+    for (mode, expected) in [
+        ("fix-advancing", Ok(FixResult::Fixed)),
+        ("fix-repeating", Err(RunError::TimedOut)),
+    ] {
+        let fixture = Fixture::new();
+        fs::write(fixture.data.join("wait-for-progress"), []).unwrap();
+        let ack = fixture.data.join("progress-seen");
+        let (release, blocked) = mpsc::channel();
+        let result = deadline_fix(&fixture, mode, Duration::from_secs(10), move |_| {
+            fs::write(&ack, []).unwrap();
+            blocked.recv_timeout(Duration::from_secs(12)).unwrap();
+        });
+        assert!(fixture.data.join("progress-seen").exists());
+        release.send(()).unwrap();
+        assert_eq!(result.map(|result| result.result()), expected, "{mode}");
+    }
+}

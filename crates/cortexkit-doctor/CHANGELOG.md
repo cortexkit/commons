@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.12
+
+- Long repairs can stay alive by reporting advancing `module::progress` steps to
+  `runner::fix_with_progress`. Each step renews the plan's process timeout, up to
+  two hours in total. Plain `runner::fix` and older callers keep a fixed deadline.
+
 ## 0.7.11
 
 - A repair's sentence and progress can name help@cortexkit.io, so a part can say where help is when it can't repair something itself. Every other email address is still refused.

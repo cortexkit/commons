@@ -111,6 +111,8 @@ mod fixture {
             | "full-only"
             | "finding-extras"
             | "fix-updates"
+            | "fix-advancing"
+            | "fix-repeating"
             | "fix-chatty"
             | "fix-stderr-pressure" => {}
             _ => panic!("unknown fixture mode"),
@@ -241,6 +243,10 @@ mod fixture {
                             .with_sentence("Repaired. Two chats are missing earlier messages.")
                             .unwrap()
                     }
+                    "fix-advancing" | "fix-repeating" => {
+                        timed_updates(mode == "fix-advancing", home);
+                        fixed
+                    }
                     "fix-stderr-pressure" => {
                         // Keep a writer blocked on an unread stderr while the
                         // repair tries to report progress and return.
@@ -272,6 +278,27 @@ mod fixture {
                 ..Hooks::default()
             },
         )
+    }
+
+    fn timed_updates(advancing: bool, home: &Path) {
+        // Write raw lines so even identical updates reach the runner, without
+        // relying on the module's throttling or on a caller's announcement.
+        for n in 0..45 {
+            let done = if advancing { n } else { 0 };
+            eprintln!(
+                r#"{{"schema":"ck.doctor-fix-progress/v1","sentence":"Copying rows.","done":{done},"of":45}}"#
+            );
+            if n == 0 && home.join("wait-for-progress").exists() {
+                let start = Instant::now();
+                while !home.join("progress-seen").exists() {
+                    assert!(start.elapsed() < Duration::from_secs(8));
+                    thread::sleep(Duration::from_millis(5));
+                }
+            }
+            // End normally if not stopped. A missed deadline must fail the
+            // test with a result instead of leaving a hung fixture behind.
+            thread::sleep(Duration::from_millis(80));
+        }
     }
 
     fn report_start(home: &Path, fix: bool) {

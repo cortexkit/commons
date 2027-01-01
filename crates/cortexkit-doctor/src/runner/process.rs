@@ -114,12 +114,13 @@ fn collect(
     let mut bytes = Vec::new();
     let mut read_failed = false;
     let mut buffer = [0; 16 * 1024];
-    let mut steps = DecodeSteps::new(options.update);
+    let cancel = options.cancel;
+    let mut steps = DecodeSteps::new(start, timeout, options);
     loop {
         if exit.is_none() {
             // Sample cancellation before testing exit: a request made after
             // the child exited must not replace its result.
-            let cancelled = options.cancel.is_some_and(Cancel::is_cancelled);
+            let cancelled = cancel.is_some_and(Cancel::is_cancelled);
             if exited(pid).map_err(|error| RunError::LaunchFailed(error.kind()))? {
                 exit = Some(Instant::now());
             } else if cancelled {
@@ -136,7 +137,7 @@ fn collect(
             }
             left
         } else {
-            let left = timeout.saturating_sub(start.elapsed());
+            let left = steps.remaining();
             if left.is_zero() {
                 return Ok(ReadEnd::TimedOut);
             }
@@ -166,7 +167,7 @@ fn collect(
             }
             _ => {}
         }
-        if exit.is_none() && start.elapsed() >= timeout {
+        if exit.is_none() && steps.remaining().is_zero() {
             // Check for exit before deciding whether the deadline ends reads.
             continue;
         }
