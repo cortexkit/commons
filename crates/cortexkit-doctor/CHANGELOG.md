@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.11
+
+- A repair's sentence and progress can name help@cortexkit.io, so a part can say where help is when it can't repair something itself. Every other email address is still refused.
+
 ## 0.7.10
 
 - Add `FixOutcome::with_sentence` to tell the person what their repair did,

@@ -191,6 +191,11 @@ is unchanged and does not emit template ids.
   characters and [secret patterns](#7-redaction-and-value-projection). Unlike
   `detail`, it allows no LF. `FixOutput::decode` refuses an invalid sentence
   with `shape`, like any other invalid member.
+- [pinned] One email address is allowed in a fix's `sentence` and in a progress
+  sentence (added in 0.7.11): `help@cortexkit.io`, in exactly this spelling and
+  not as part of a longer address. CortexKit 0.25.80, the first release that
+  reads these sentences, allows it. A finding's `detail` still refuses it,
+  because earlier releases refuse the whole document over it; name it in `summary`.
 - [pinned] Older readers reject the whole fix document if it has a `sentence`.
   A module writes it only if the caller's `CORTEXKIT_DOCTOR_READS` includes the
   exact entry `fix-sentence/v1`. The helper leaves it out otherwise, and also

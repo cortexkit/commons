@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.11
+
+- Uses `cortexkit-doctor` 0.7.11.
+
 ## 0.7.10
 
 - The kit now checks refusal runs for unasked fix sentences and progress, and
