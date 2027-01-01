@@ -3,6 +3,7 @@
 ## 0.10.127
 
 - **For runners:** a hold that the runner places itself for another key has the new `admission_id` as its `request_id` (§9.41), because the budget owner matches a bill with its hold by that. Contract text only.
+- **For coordinators and runners:** a store may name up to 512 formats in `sealed_history.formats` and `sealed_formats`, not only 64 (§9.31.1). Readers go first: take this version before a runner that you work with names a 65th.
 
 ## 0.10.126
 

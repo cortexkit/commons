@@ -12,7 +12,11 @@ use super::valid_store;
 /// nothing.
 pub type Formats = BTreeMap<String, Vec<String>>;
 
-/// Check the store names, and that each store has 1 to 64 distinct format
+/// How many format names one store may have. A runner names every format that it
+/// can still read, so its list only grows.
+const MAX_NAMES: usize = 512;
+
+/// Check the store names, and that each store has 1 to 512 distinct format
 /// names of the form `^[a-z][a-z0-9./-]{0,63}$`. A map without any store is
 /// refused too: a chat always needs at least its runner's own store, and an
 /// empty map would look like a chat that every program can read.
@@ -24,8 +28,10 @@ pub fn check_formats(formats: &Formats) -> Result<(), String> {
         if !valid_store(store) {
             return Err(format!("formats has the invalid store name {store:?}"));
         }
-        if !(1..=64).contains(&names.len()) {
-            return Err(format!("formats.{store} must contain 1 to 64 names"));
+        if !(1..=MAX_NAMES).contains(&names.len()) {
+            return Err(format!(
+                "formats.{store} must contain 1 to {MAX_NAMES} names"
+            ));
         }
         let mut seen = HashSet::new();
         for (index, name) in names.iter().enumerate() {
