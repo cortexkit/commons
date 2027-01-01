@@ -38,8 +38,8 @@
       "reply": {"entries": [
         {"type": "message", "ordinal": 1, "mid": "hill", "role": "user", "text_bytes": 6, "at": 8, "send_mark": "da70355a8e0eded8", "client_mark": "e81facdbbc7ebee2"},
         {"type": "message", "ordinal": 2, "mid": "lake", "role": "user", "text_bytes": 0, "at": 20, "files": 1},
-        {"type": "stretch", "from": {"ordinal": 3, "mid": "beam"}, "through": {"ordinal": 3, "mid": "beam"}, "messages": 1, "at": 30},
-        {"type": "message", "ordinal": 4, "mid": "kite", "role": "assistant", "text_bytes": 11, "at": 40, "done_at": 42, "closing_only": true, "reply_method": "say", "calls": [{"name": "say", "count": 1}], "run_mark": "bcd4e7320b1196d2", "final": true},
+        {"type": "stretch", "from": {"ordinal": 3, "mid": "beam"}, "through": {"ordinal": 3, "mid": "beam"}, "messages": 1, "arrivals": 1, "at": 30},
+        {"type": "message", "ordinal": 4, "mid": "kite", "role": "assistant", "text_bytes": 11, "at": 40, "done_at": 42, "closing_only": true, "reply_method": "say", "calls": [{"name": "say", "count": 1}], "run_mark": "bcd4e7320b1196d2", "final": true, "thoughts": 1},
         {"type": "stretch", "from": {"ordinal": 5, "mid": "trail"}, "through": {"ordinal": 6, "mid": "wind"}, "messages": 2, "at": 50, "done_at": 52, "calls": [{"name": "probe", "count": 2, "failed": 1, "unanswered": 1}, {"name": "watch", "count": 1}]},
         {"type": "message", "ordinal": 7, "mid": "pine", "role": "assistant", "text_bytes": 10, "at": 70, "reply_method": "text", "run_mark": "152fe10ab94bb2f5", "final": true}
       ], "covered": {"from": 1, "through": 8}, "older": false, "newer": false, "history_version": 3, "incarnation": "orchard"}
@@ -54,7 +54,7 @@
       "reply": {"entries": [
         {"type": "stretch", "from": {"ordinal": 1, "mid": "hill"}, "through": {"ordinal": 2, "mid": "lake"}, "messages": 2, "at": 8},
         {"type": "message", "ordinal": 3, "mid": "beam", "role": "user", "text_bytes": 6, "at": 30, "sender": "cloud-beam", "notice": true, "speaks_for": {"agent_id": "rowan"}, "send_mark": "412ecfcbc46bad26"},
-        {"type": "stretch", "from": {"ordinal": 4, "mid": "kite"}, "through": {"ordinal": 4, "mid": "kite"}, "messages": 1, "at": 40, "done_at": 42, "calls": [{"name": "say", "count": 1}]},
+        {"type": "stretch", "from": {"ordinal": 4, "mid": "kite"}, "through": {"ordinal": 4, "mid": "kite"}, "messages": 1, "at": 40, "done_at": 42, "calls": [{"name": "say", "count": 1}], "thoughts": 1},
         {"type": "message", "ordinal": 5, "mid": "trail", "role": "assistant", "text_bytes": 0, "at": 50, "done_at": 52, "calls": [{"name": "probe", "count": 2, "failed": 1, "unanswered": 1}, {"name": "watch", "count": 1}], "run_mark": "152fe10ab94bb2f5"},
         {"type": "message", "ordinal": 6, "mid": "wind", "role": "tool", "text_bytes": 0, "at": 60, "notices": [{"sender": "wind-bell", "send_mark": "adf21bed876a159a", "text_bytes": 7, "speaks_for": {"agent_id": "alder"}}]},
         {"type": "stretch", "from": {"ordinal": 7, "mid": "pine"}, "through": {"ordinal": 7, "mid": "pine"}, "messages": 1, "at": 70}
