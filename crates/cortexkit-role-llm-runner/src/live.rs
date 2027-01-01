@@ -172,14 +172,16 @@ pub mod run_reasons {
 /// The `session.subscribe` request a runner declaring `live_events` reads:
 /// [`SubscribeRequest`]'s `from`, plus the optional `limits` that bound
 /// `tool_started.arguments` as they bound a display row, and the separate
-/// `live_ids` and `block_order` opt-ins (both false by default).
+/// `live_ids` and `block_order` opt-ins (both false by default), and the
+/// choice of `lanes`.
 /// Strict, like [`SubscribeRequest`]: a runner without the matching group
 /// refuses an extension field it does not know, so a caller sends each
 /// only to a runner declaring that group.
 ///
 /// Non-exhaustive: build one with [`LiveSubscribeRequest::new`],
-/// [`LiveSubscribeRequest::with_limits`], [`LiveSubscribeRequest::with_live_ids`]
-/// and [`LiveSubscribeRequest::with_block_order`], or decode one.
+/// [`LiveSubscribeRequest::with_limits`], [`LiveSubscribeRequest::with_live_ids`],
+/// [`LiveSubscribeRequest::with_block_order`] and
+/// [`LiveSubscribeRequest::with_lanes`], or decode one.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 #[non_exhaustive]
@@ -198,6 +200,54 @@ pub struct LiveSubscribeRequest {
     /// runner declaring `block_order`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub block_order: bool,
+    /// Which lanes to send; absent means both. Send it only to a runner
+    /// declaring `subscribe_lanes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lanes: Option<SubscribeLanes>,
+}
+
+/// The lanes of one subscription (`subscribe_lanes`, CONTRACT §7.1).
+///
+/// The durable control lane is always part of it, because the words alone
+/// don't say which message or run they belong to once one of them is stored
+/// or ends. So there are two choices and not a free list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubscribeLanes {
+    /// `["control"]`: stored messages, tool calls, runs and changes of the
+    /// session, without the live words and without the snapshot at attach.
+    Control,
+    /// `["control", "display"]`, the same as leaving `lanes` out.
+    ControlAndDisplay,
+}
+
+impl SubscribeLanes {
+    /// Whether the subscription gets the best-effort display lane.
+    pub fn display(self) -> bool {
+        self == Self::ControlAndDisplay
+    }
+}
+
+impl Serialize for SubscribeLanes {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Control => ["control"].serialize(serializer),
+            Self::ControlAndDisplay => ["control", "display"].serialize(serializer),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for SubscribeLanes {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let lanes = Vec::<String>::deserialize(deserializer)?;
+        let lanes: Vec<&str> = lanes.iter().map(String::as_str).collect();
+        match lanes[..] {
+            ["control"] => Ok(Self::Control),
+            ["control", "display"] | ["display", "control"] => Ok(Self::ControlAndDisplay),
+            _ => Err(serde::de::Error::custom(
+                "lanes is [\"control\"] or [\"control\", \"display\"]",
+            )),
+        }
+    }
 }
 
 impl LiveSubscribeRequest {
@@ -207,6 +257,7 @@ impl LiveSubscribeRequest {
             limits: None,
             live_ids: false,
             block_order: false,
+            lanes: None,
         }
     }
 
@@ -223,6 +274,16 @@ impl LiveSubscribeRequest {
     pub fn with_block_order(mut self, block_order: bool) -> Self {
         self.block_order = block_order;
         self
+    }
+
+    pub fn with_lanes(mut self, lanes: SubscribeLanes) -> Self {
+        self.lanes = Some(lanes);
+        self
+    }
+
+    /// Whether this subscription gets the display lane. Absent `lanes` does.
+    pub fn wants_display(&self) -> bool {
+        self.lanes.is_none_or(SubscribeLanes::display)
     }
 
     /// The attach point the request selects.
@@ -1208,6 +1269,50 @@ mod tests {
             serde_json::to_string(&request.with_live_ids(true)).unwrap(),
             r#"{"live_ids":true}"#
         );
+    }
+
+    #[test]
+    fn subscribe_lanes_are_control_with_or_without_display() {
+        let request = LiveSubscribeRequest::new(SubscribeFrom::Start);
+        assert!(request.wants_display());
+        assert_eq!(
+            serde_json::to_string(&request).unwrap(),
+            r#"{"from":"start"}"#
+        );
+        for (wire, lanes, display) in [
+            (r#"["control"]"#, SubscribeLanes::Control, false),
+            (
+                r#"["control","display"]"#,
+                SubscribeLanes::ControlAndDisplay,
+                true,
+            ),
+        ] {
+            let wire = format!(r#"{{"from":"start","lanes":{wire}}}"#);
+            let request = request.clone().with_lanes(lanes);
+            assert_eq!(serde_json::to_string(&request).unwrap(), wire);
+            assert_eq!(
+                serde_json::from_str::<LiveSubscribeRequest>(&wire).unwrap(),
+                request
+            );
+            assert_eq!(request.wants_display(), display);
+        }
+        assert_eq!(
+            serde_json::from_str::<SubscribeLanes>(r#"["display","control"]"#).unwrap(),
+            SubscribeLanes::ControlAndDisplay
+        );
+        for wrong in [
+            "[]",
+            r#"["display"]"#,
+            r#"["control","control"]"#,
+            r#"["control","words"]"#,
+            r#""control""#,
+        ] {
+            let wire = format!(r#"{{"lanes":{wrong}}}"#);
+            assert!(
+                serde_json::from_str::<LiveSubscribeRequest>(&wire).is_err(),
+                "{wire}"
+            );
+        }
     }
 
     #[test]

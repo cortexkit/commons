@@ -134,6 +134,7 @@ pub mod problem_names {
     /// The answer declares provisional display ids without live events.
     pub const LIVE_IDS_WITHOUT_LIVE_EVENTS: &str = "live_ids_without_live_events";
     pub const BLOCK_ORDER_WITHOUT_LIVE_EVENTS: &str = "block_order_without_live_events";
+    pub const SUBSCRIBE_LANES_WITHOUT_LIVE_EVENTS: &str = "subscribe_lanes_without_live_events";
     pub const BLOCK_ORDER_WITHOUT_READ_DISPLAY_FACTS: &str =
         "block_order_without_read_display_facts";
     pub const MESSAGE_SENDERS_WITHOUT_HISTORY_DISPLAY: &str =
@@ -1038,6 +1039,11 @@ pub fn check_describe(raw: &Value) -> Result<RoleDescribe, Vec<DescribeProblem>>
             capabilities::TAG_READ_HISTORY,
             capabilities::TAG_READ,
             problem_names::TAG_READ_HISTORY_WITHOUT_TAG_READ,
+        ),
+        (
+            capabilities::SUBSCRIBE_LANES,
+            capabilities::LIVE_EVENTS,
+            problem_names::SUBSCRIBE_LANES_WITHOUT_LIVE_EVENTS,
         ),
         (
             capabilities::BLOCK_ORDER,

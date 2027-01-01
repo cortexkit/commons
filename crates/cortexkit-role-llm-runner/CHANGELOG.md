@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.130
+
+- **For runners and apps:** new opt-in group `subscribe_lanes` (§7.1): `session.subscribe {lanes: ["control"]}` sends stored messages, tool calls and runs without the live words, so that a module can keep every chat ready at little cost. `live::SubscribeLanes`, `LiveSubscribeRequest::with_lanes` and `LiveSubscribeRequest::wants_display`.
+
 ## 0.10.129
 
 - **For runners and coordinators:** new opt-in group `kept_items` (§10.2) keeps an unchanged optional item's last answer when its provider gives no answer on refresh. With an explicit `refetch`, a runner instead refuses `fetch_unavailable` and the coordinator can retry the same plan. `capabilities::KEPT_ITEMS` requires `session_change` and adds no operation.
