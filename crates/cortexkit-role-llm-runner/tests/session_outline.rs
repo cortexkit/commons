@@ -203,9 +203,9 @@ fn outline_requests_refuse_bad_fields_and_bound_patterns_and_limits() {
 }
 
 #[test]
-fn history_ordinal_lists_keep_legacy_mode_closed_and_validate_exact_seeks() {
-    for case in vectors()["history_refusals"].as_array().unwrap() {
-        let request: HistoryRequest = round_trip(&case["request"]);
+fn read_ordinal_lists_are_no_old_mode_and_validate_exact_seeks() {
+    for case in vectors()["read_refusals"].as_array().unwrap() {
+        let request: ReadRequest = round_trip(&case["request"]);
         assert_eq!(request.mode(), Err("ordinals"));
         if case["refusal"]["code"] == "unknown_ordinal" {
             assert_eq!(request.ordinals(), Ok(Some(&[7, 8][..])));
@@ -213,47 +213,37 @@ fn history_ordinal_lists_keep_legacy_mode_closed_and_validate_exact_seeks() {
             assert_eq!(request.ordinals(), Err("ordinals"), "{}", case["name"]);
         }
     }
-    for position in [
-        "cursor",
-        "from_mid",
-        "before_mid",
-        "from_ordinal",
-        "before_ordinal",
-    ] {
-        let mut wire = json!({"form": "display", "ordinals": [2]});
-        wire[position] = if position.ends_with("ordinal") {
-            json!(1)
-        } else {
-            json!("anchor")
-        };
-        let request: HistoryRequest = serde_json::from_value(wire).unwrap();
-        assert_eq!(request.ordinals(), Err("ordinals"));
+    for (member, value) in [("view", json!("raw")), ("limit", json!(1))] {
+        let mut wire = json!({"ordinals": [2]});
+        wire[member] = value;
+        let request: ReadRequest = serde_json::from_value(wire).unwrap();
+        assert_eq!(request.ordinals(), Err("ordinals"), "{member}");
     }
     let all: Vec<_> = (1..=200).collect();
-    let request = HistoryRequest::newest()
-        .with_form(HistoryForm::Display)
-        .with_ordinals(all.clone());
+    // Everything that isn't a position goes with the list.
+    let request = ReadRequest::exactly(all.clone())
+        .with_history_version(3)
+        .with_max_bytes(5)
+        .with_sealed_first(true);
     assert_eq!(request.ordinals(), Ok(Some(all.as_slice())));
     assert_eq!(
-        request.check_ordinals(&["history_display"]),
+        request.check_ordinals(&["transcript_reads"]),
         Err("ordinals")
     );
     assert_eq!(request.check_ordinals(&["session_outline"]), Ok(()));
     assert_eq!(
-        request.with_ordinals((1..=201).collect()).ordinals(),
+        ReadRequest::exactly((1..=201).collect()).ordinals(),
         Err("ordinals")
     );
     assert!(
-        serde_json::from_value::<HistoryRequest>(json!({"ordinals": null}))
+        serde_json::from_value::<ReadRequest>(json!({"ordinals": null}))
             .unwrap_err()
             .to_string()
             .contains("ordinals")
     );
-    assert_eq!(HistoryRequest::newest().ordinals(), Ok(None));
-    assert_eq!(
-        HistoryRequest::from_ordinal(2).mode(),
-        Ok(HistoryMode::FromOrdinal(2))
-    );
+    assert_eq!(ReadRequest::tail().ordinals(), Ok(None));
+    assert_eq!(ReadRequest::tail().check_ordinals::<&str>(&[]), Ok(()));
+    assert!(serde_json::from_value::<HistoryRequest>(json!({"ordinals": [2]})).is_err());
 }
 
 #[test]
@@ -299,9 +289,15 @@ fn sealed_first_pages_and_exact_history_omit_absent_members_and_keep_zero() {
         (display.sealed_through, fallback.sealed_through),
         (Some(4), Some(0))
     );
+    let exact: ReadRequest = round_trip(&case["exact_request"]);
+    assert_eq!(exact.ordinals(), Ok(Some(&[1, 4][..])));
+    let page: ReadPage = round_trip(&case["exact_read"]);
+    assert_eq!((page.next_ordinal, page.next_from_ordinal), (Some(4), None));
+    assert_eq!(page.messages.len(), 1);
     assert_eq!(
-        (display.older, display.newer, display.next_ordinal),
-        (None, None, Some(4))
+        serde_json::to_value(ReadPage::new(3, "orchard", Vec::new()).with_next_ordinal(4)).unwrap()
+            ["next_ordinal"],
+        json!(4)
     );
     let raw = HistoryPage::new(3, "orchard", Vec::new()).with_sealed_through(4);
     let projected =

@@ -2,8 +2,8 @@
 
 `session-outline.json` follows one invented chat through the Conversation and
 Activity selections. It includes the display and raw facts, refusals for
-outline and exact-ordinal history requests, and a sealed-first border, its
-fallback, and an exact-ordinal display page shortened by the byte cap.
+outline requests and reads by exact ordinals, a sealed-first border with its
+fallback, and a read by exact ordinals shortened by the byte cap.
 `tests/session_outline.rs` checks the selections and wire facts.
 
 `session-hold.json` samples the hold and wake replies, a stale revision, a
