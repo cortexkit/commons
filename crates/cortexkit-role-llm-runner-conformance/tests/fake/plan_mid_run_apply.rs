@@ -106,11 +106,11 @@ pub(super) fn observe(
     baseline.tool_names = serde_json::from_value(fixture.plan["tools"].clone()).unwrap();
     baseline = baseline
         .with_generations(pending.generation, pending.generation)
-        .with_effective(EffectiveBaseline {
-            generation: pending.generation,
-            applied_by: applied_by::FOLD.into(),
-            manifest_digest: "replacement".into(),
-        });
+        .with_effective(EffectiveBaseline::new(
+            pending.generation,
+            applied_by::FOLD,
+            "replacement",
+        ));
     let system = if defect == Some("old_surface") {
         old_text
     } else {

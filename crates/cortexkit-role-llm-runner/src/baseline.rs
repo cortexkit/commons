@@ -156,6 +156,15 @@ impl Baseline {
         self
     }
 
+    /// Optional items absent from the plan in force, which may have changed since the prefix.
+    pub fn absent_items_in_force(&self) -> &[AbsentItem] {
+        self.effective
+            .as_ref()
+            .map_or(self.absent_items.as_slice(), |effective| {
+                &effective.absent_items
+            })
+    }
+
     pub fn with_generations(mut self, accepted: u64, applied: u64) -> Self {
         self.accepted_generation = accepted;
         self.applied_generation = applied;
@@ -300,11 +309,35 @@ pub mod applied_by {
 
 /// The latest applied change.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[non_exhaustive]
 pub struct EffectiveBaseline {
     pub generation: u64,
     /// One of [`applied_by`]; any other value decodes as a plain string.
     pub applied_by: String,
     pub manifest_digest: String,
+    /// Optional items absent from this applied generation, including after an append.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub absent_items: Vec<AbsentItem>,
+}
+
+impl EffectiveBaseline {
+    pub fn new(
+        generation: u64,
+        applied_by: impl Into<String>,
+        manifest_digest: impl Into<String>,
+    ) -> Self {
+        Self {
+            generation,
+            applied_by: applied_by.into(),
+            manifest_digest: manifest_digest.into(),
+            absent_items: Vec::new(),
+        }
+    }
+
+    pub fn with_absent_items(mut self, absent_items: Vec<AbsentItem>) -> Self {
+        self.absent_items = absent_items;
+        self
+    }
 }
 
 /// A pending change: the highest generation accepted and not yet applied,
@@ -446,6 +479,49 @@ mod tests {
             assert_eq!(item.kind, "system_text");
             assert!(item.check().is_ok());
         }
+    }
+
+    #[test]
+    fn the_effective_absences_supersede_the_prefix_in_wire_order() {
+        let prefix: Vec<AbsentItem> = serde_json::from_value(serde_json::json!([
+            {"provider":"prefix","kind":"tool","reason":"timeout"}
+        ]))
+        .unwrap();
+        let baseline = Baseline::new(Vec::new(), "prefix", Vec::new()).with_absent_items(prefix);
+        assert_eq!(baseline.absent_items_in_force()[0].provider, "prefix");
+
+        let wire = serde_json::json!({
+            "generation": 2, "applied_by": "append", "manifest_digest": "whole-manifest",
+            "composition_digest": "applied-composition",
+            "absent_items": [
+                {"provider":"optional","kind":"tool","reason":"refused","provider_code":"store_damaged"},
+                {"provider":"optional","kind":"system_text","reason":"refused","provider_code":"store_damaged"}
+            ]
+        });
+        let applied: EffectiveBaseline = serde_json::from_value(wire.clone()).unwrap();
+        let baseline = baseline.with_effective(applied.clone());
+        assert_eq!(baseline.absent_items_in_force().len(), 2);
+        assert_eq!(baseline.absent_items_in_force()[0].kind, "tool");
+        assert_eq!(baseline.absent_items_in_force()[1].kind, "system_text");
+        assert_eq!(
+            serde_json::to_value(applied).unwrap()["absent_items"],
+            wire["absent_items"]
+        );
+    }
+
+    #[test]
+    fn an_older_effective_answer_without_absences_does_not_read_the_prefix() {
+        let old = r#"{"generation":1,"applied_by":"fold","manifest_digest":"manifest"}"#;
+        let applied: EffectiveBaseline = serde_json::from_str(old).unwrap();
+        assert_eq!(serde_json::to_string(&applied).unwrap(), old);
+        let prefix = serde_json::from_value(serde_json::json!([
+            {"provider":"prefix","kind":"tool","reason":"timeout"}
+        ]))
+        .unwrap();
+        let baseline = Baseline::new(Vec::new(), "prefix", Vec::new())
+            .with_absent_items(prefix)
+            .with_effective(applied);
+        assert!(baseline.absent_items_in_force().is_empty());
     }
 
     #[test]

@@ -122,6 +122,7 @@ pub struct ChangeState {
     pub(super) applied_turn_end_word: Option<String>,
     pub(super) applied_reply_method: Option<super::reply_method::ReplyMethod>,
     pub(super) optional_tool_item: Option<kept_items::Item>,
+    prefix_optional_tool_item: Option<kept_items::Item>,
     mid_run_apply: bool,
     noted_system_text: Option<String>,
     noted_tools: Option<Vec<String>>,
@@ -168,6 +169,7 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
     match kind {
         "start" => {
             change.optional_tool_item = kept_items::Item::from_record(record);
+            change.prefix_optional_tool_item = change.optional_tool_item.clone();
             change.applied_system_text = record["system_text"].as_str().map(str::to_owned);
             change.applied_turn_end_word = record["turn_end_word"].as_str().map(str::to_owned);
             change.applied_reply_method =
@@ -271,6 +273,9 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
                     sess.tools = pending.tools;
                 }
                 change.optional_tool_item = pending.optional_tool_item;
+                if record["applied_by"] == "fold" {
+                    change.prefix_optional_tool_item = change.optional_tool_item.clone();
+                }
                 sess.senders = pending.senders;
                 sess.plan_digest = Some(pending.digest);
                 sess.has_compaction_item = pending.compaction_item.is_some();
@@ -870,7 +875,7 @@ impl Module {
             return baseline;
         };
         let change = &sess.change;
-        if let Some(item) = &change.optional_tool_item {
+        if let Some(item) = &change.prefix_optional_tool_item {
             item.baseline(&mut baseline);
             baseline.tool_names = sess.tools.clone();
         }
@@ -888,11 +893,15 @@ impl Module {
         }
         if let Some((generation, applied_by, digest)) = &change.effective {
             baseline.tool_names = sess.tools.clone();
-            baseline = baseline.with_effective(EffectiveBaseline {
-                generation: *generation,
-                applied_by: applied_by.clone(),
-                manifest_digest: digest.clone(),
-            });
+            let absent_items = change
+                .optional_tool_item
+                .iter()
+                .filter_map(kept_items::Item::absence)
+                .collect();
+            baseline = baseline.with_effective(
+                EffectiveBaseline::new(*generation, applied_by, digest)
+                    .with_absent_items(absent_items),
+            );
         }
         baseline
     }

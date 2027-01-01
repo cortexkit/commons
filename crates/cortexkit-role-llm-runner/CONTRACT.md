@@ -10599,8 +10599,8 @@ a restore from an old backup. Nobody may put it back into the chat. The person c
   [pinned] The answer is `{state: "not_yet"}` or `{state: "ready",
   baseline}` (`BaselineReply`).
 - [pinned] The baseline (`Baseline`) holds:
-  - the frozen per-item digests and preflight digests (`items`), and any
-    optional items recorded as absent (`absent_items`);
+  - the frozen prefix's per-item digests and preflight digests (`items`), and
+    any optional items recorded as absent from that prefix (`absent_items`);
   - the composition digest and tool-name set of the latest fold, or of the
     start record before any fold (`composition_digest`, `tool_names`): the
     frozen-prefix digest. `composition_digest` is absent on a session
@@ -10608,7 +10608,12 @@ a restore from an old backup. Nobody may put it back into the chat. The person c
     admitted with one. A plan-less session also has `items: []` and no
     `absent_items` (`Baseline::plan_consistent`);
   - the effective baseline: the latest applied generation, whether a fold or
-    an append applied it, and its manifest digest (`effective`);
+    an append applied it, its manifest digest, and its optional items recorded
+    as absent (`effective.absent_items`, omitted when empty). With `effective`
+    present but no `absent_items` in it, nothing is absent from the plan in
+    force, even when the top-level list names something. Without `effective`,
+    the top-level list says what is absent from the plan in force
+    (`Baseline::absent_items_in_force`);
   - `accepted_generation`, the highest change generation the runner
     accepted, and `applied_generation`, the highest a fold or append applied;
   - the pending change's generation and policy, when one is pending
@@ -10920,8 +10925,10 @@ until the prompt is built anew.
     the same tools of that provider in `composition`. The newest accepted plan is
     asked first.
   - *What.* The pending change takes the tools, definitions and text of
-    that answer. The item stands in `items` with its old digest and not in
-    `absent_items`, and it touches no surface. Neither the model nor the person
+    that answer. If the prefix has the item, it stands in `items` with its old
+    digest. The item is not in the absent items of the plan in force: read
+    `effective.absent_items` when `effective` is there, otherwise `absent_items`.
+    It touches no surface. Neither the model nor the person
     is told anything. A later call goes to the provider, and the provider's own
     refusal is its answer.
   - *No answer* is a timeout, a lost connection, a module that is starting,
@@ -10936,14 +10943,16 @@ until the prompt is built anew.
     fresh answer, and would take the old one for it. When a provider in `refetch`
     gives no answer, the refresh is refused `fetch_unavailable {provider}` with
     `retryable: true`, also for an optional item, and the plan in force stays whole.
-  - *No earlier answer:* the item is absent and stands in `absent_items`, as
-    at admission.
+  - *No earlier answer:* the item is absent from the plan in force and stands
+    in `effective.absent_items` after application, or in the top-level
+    `absent_items` at admission.
   - A runner that holds an old answer and can't put it back in its place (a chat
     that it started before it kept the texts of the items one by one) refuses the
     refresh in the same way as for `refetch`, instead of dropping the item.
 - [pinned] **What the owner does with it.** On a retryable `fetch_unavailable` it
   sends the plan again later: the same one, or a newer one that still names the
-  provider. It never leaves the provider out because of that refusal. For an item that stands in `absent_items`, it asks again with
+  provider. It never leaves the provider out because of that refusal. For an
+  item absent from the plan in force, it asks again with
   `refetch` and a new `generation` once the provider is healthy; otherwise a
   chat that began in the bad minute never gets its tools.
 - [pinned] The answer is `{accepted_generation, pending: {generation,
