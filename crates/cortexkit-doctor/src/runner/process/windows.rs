@@ -78,10 +78,11 @@ fn collect(
     let mut read_failed = false;
     let mut buffer = [0; 16 * 1024];
     let mut exit = None;
-    let mut steps = DecodeSteps::new(options.update);
+    let cancel = options.cancel;
+    let mut steps = DecodeSteps::new(start, timeout, options);
     loop {
         if exit.is_none() {
-            let cancelled = options.cancel.is_some_and(Cancel::is_cancelled);
+            let cancelled = cancel.is_some_and(Cancel::is_cancelled);
             if let Some(code) = child.exit_code().map_err(launch_failed)? {
                 exit = Some((Instant::now(), code));
             } else if cancelled {
@@ -106,7 +107,7 @@ fn collect(
             }
             left
         } else {
-            let left = timeout.saturating_sub(start.elapsed());
+            let left = steps.remaining();
             if left.is_zero() {
                 return Err(RunError::TimedOut);
             }

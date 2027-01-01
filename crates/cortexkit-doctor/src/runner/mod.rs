@@ -31,6 +31,7 @@ use progress::{Delivery, Update};
 struct ReadOptions<'a> {
     cancel: Option<&'a Cancel>,
     update: Option<&'a mut Update<'a>>,
+    progress_total: Option<Duration>,
 }
 
 // Time to enter the helper and, after the fix, write its result and exit.
@@ -45,6 +46,8 @@ pub struct Limits {
     pub manifest: Duration,
     /// Extra time on top of the supplied plan's runtime for a quick-mode fix.
     pub fix_allowance: Duration,
+    /// Total runtime of a fix that reports progress, before termination begins.
+    pub fix_progress_total: Duration,
     pub exit_grace: Duration,
     pub term_to_kill: Duration,
 }
@@ -56,6 +59,7 @@ impl Default for Limits {
             full_check: FULL_CHECK_LIMIT,
             manifest: Duration::from_secs(2),
             fix_allowance: FIX_IO_ALLOWANCE + CONFIRMATION_LIMIT + QUICK_CHECK_LIMIT * 2,
+            fix_progress_total: Duration::from_secs(2 * 60 * 60),
             exit_grace: Duration::from_secs(2),
             term_to_kill: Duration::from_secs(2),
         }
@@ -339,7 +343,7 @@ pub fn fix(
         mode,
         options,
     }
-    .run(true, None)
+    .run(true, ReadOptions::default())
     .and_then(|stdout| FixOutput::decode(&stdout).map_err(RunError::InvalidOutput))
 }
 
@@ -349,6 +353,8 @@ pub fn fix(
 /// waits for the callback. No new call begins after this function returns,
 /// but one already in progress may still finish. A panic ends delivery, not
 /// the fix. Progress is advisory and does not predict the final result.
+/// Each advancing step renews the plan's process timeout, up to a total of two
+/// hours with the default [`Limits`]. Delivery does not affect the deadline.
 pub fn fix_with_progress(
     program: impl AsRef<Path>,
     id: &FindingId,
@@ -368,7 +374,14 @@ pub fn fix_with_progress(
         mode,
         options,
     }
-    .run(true, Some(&mut update))?;
+    .run(
+        true,
+        ReadOptions {
+            update: Some(&mut update),
+            progress_total: Some(options.limits.fix_progress_total),
+            ..ReadOptions::default()
+        },
+    )?;
     FixOutput::decode(&stdout).map_err(RunError::InvalidOutput)
 }
 
@@ -382,11 +395,7 @@ struct FixCall<'a> {
 }
 
 impl FixCall<'_> {
-    fn run<'a>(
-        self,
-        announce: bool,
-        update: Option<&'a mut Update<'a>>,
-    ) -> Result<Vec<u8>, RunError> {
+    fn run(self, announce: bool, read: ReadOptions<'_>) -> Result<Vec<u8>, RunError> {
         let Self {
             program,
             id,
@@ -412,10 +421,7 @@ impl FixCall<'_> {
             "fix",
             options.limits.fix_timeout(timeout_ms, mode),
             options.limits,
-            ReadOptions {
-                cancel: None,
-                update,
-            },
+            read,
         )
     }
 }
@@ -453,7 +459,13 @@ pub fn fix_without_reads_probe(
         mode,
         options: &options,
     }
-    .run(false, Some(&mut observe))?;
+    .run(
+        false,
+        ReadOptions {
+            update: Some(&mut observe),
+            ..ReadOptions::default()
+        },
+    )?;
     let sentence_on_stdout = serde_json::Deserializer::from_slice(&stdout)
         .into_iter::<serde_json::Value>()
         .any(|document| {
@@ -540,7 +552,7 @@ fn invoke_with_cancel<T>(
         options.limits,
         ReadOptions {
             cancel,
-            update: None,
+            ..ReadOptions::default()
         },
     )?;
     decode(&stdout).map_err(RunError::InvalidOutput)
@@ -620,6 +632,7 @@ mod tests {
         );
         assert_eq!(limits.exit_grace, Duration::from_secs(2));
         assert_eq!(limits.term_to_kill, Duration::from_secs(2));
+        assert_eq!(limits.fix_progress_total, Duration::from_secs(7200));
     }
 
     #[test]

@@ -407,6 +407,11 @@ sentence cannot be constructed. Read the text with `FixOutput::sentence()`.
   does not delay a repair beyond a short, bounded handoff or fail it. A new
   sentence does not wait for the count interval; for the same sentence,
   updates to the counts are at least 200 ms apart and the newest counts win.
+- [pinned] During a long repair, report a step at least every few minutes,
+  and only when work moves forward. With `fix_with_progress` in 0.7.12 and
+  later, those steps renew the process limit as described below. A caller
+  before 0.7.12 still ends the repair at the plan's limit (plus the usual
+  runner allowance), regardless of progress.
 
 ## 4. Running a doctor program
 
@@ -482,8 +487,9 @@ callback ends delivery, not the fix.
   without a listener. It ignores non-progress lines, malformed progress and
   lines over 2 KiB excluding LF, skipping the rest of a long line without
   retaining it. It does not wait for stderr EOF after stdout and the direct
-  child have finished. Neither stderr nor the callback changes the fix
-  result, deadlines or process-tree cleanup.
+  child have finished. Neither stderr nor the callback changes how the
+  result is decoded or the process tree is cleaned up. Only advancing
+  progress can renew the deadline, and only with `fix_with_progress`.
   `check` and `manifest` have no controlling terminal or console. On Unix
   they start with `setsid`.
   For a Unix `fix`, the child gets its own process group and becomes foreground
@@ -510,6 +516,15 @@ callback ends delivery, not the fix.
   must dispatch `doctor` immediately. The helper does not know the launch time;
   the entire callback budget is guaranteed only if helper entry is within five
   seconds of launch. A slower start can end in `timed_out`.
+- [pinned] On Unix and Windows, `fix_with_progress` starts with the same
+  process limit as `fix`. The first valid step, and then each valid step with
+  a different sentence or a higher `done` than the previous valid step,
+  renews that limit from receipt. Repeating a step or changing only `of`
+  does not renew it. The runner counts progress before queuing it for the
+  callback, so dropping updates or blocking the callback does not change the
+  limit. The deadline is never later than two hours from launch by default
+  (`Limits::fix_progress_total`). The ordinary `fix` deadline does not change,
+  even if the helper writes progress to stderr.
 - [pinned] `Limits` also defaults to a two-second post-exit read grace and a
   two-second interval between `SIGTERM` and `SIGKILL`. On Unix, the runner
   observes the direct child with `waitid(WEXITED | WNOWAIT)` and reaps it only after its last

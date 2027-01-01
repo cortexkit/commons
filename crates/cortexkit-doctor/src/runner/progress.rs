@@ -3,27 +3,47 @@ use std::io::Read;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use crate::progress::{FixProgress, Lines};
+
+use super::ReadOptions;
 
 pub(super) type Update<'a> = dyn FnMut(FixProgress) + 'a;
 
 pub(super) struct DecodeSteps<'a> {
     lines: Lines,
     update: Option<&'a mut Update<'a>>,
+    deadline: Deadline,
 }
 
 impl<'a> DecodeSteps<'a> {
-    pub(super) fn new(update: Option<&'a mut Update<'a>>) -> Self {
+    pub(super) fn new(start: Instant, timeout: Duration, options: ReadOptions<'a>) -> Self {
         Self {
             lines: Lines::default(),
-            update,
+            update: options.update,
+            deadline: Deadline {
+                start,
+                timeout,
+                total: options.progress_total,
+                last_progress: start,
+                latest: None,
+            },
         }
+    }
+
+    pub(super) fn remaining(&self) -> Duration {
+        self.deadline.remaining(Instant::now())
     }
 
     pub(super) fn take(&mut self, bytes: &[u8]) {
         if let Some(update) = self.update.as_deref_mut() {
-            self.lines.take(bytes, update);
+            let arrived = Instant::now();
+            self.lines.take(bytes, |step| {
+                // Queue overflow or a blocked callback must not hide progress.
+                self.deadline.observe(&step, arrived);
+                update(step);
+            });
         }
     }
 
@@ -38,6 +58,39 @@ impl<'a> DecodeSteps<'a> {
                 }
             }
         }
+    }
+}
+
+struct Deadline {
+    start: Instant,
+    timeout: Duration,
+    total: Option<Duration>,
+    last_progress: Instant,
+    latest: Option<FixProgress>,
+}
+
+impl Deadline {
+    fn remaining(&self, now: Instant) -> Duration {
+        let idle = self.timeout.saturating_sub(now - self.last_progress);
+        self.total.map_or(idle, |total| {
+            idle.min(total.saturating_sub(now - self.start))
+        })
+    }
+
+    fn observe(&mut self, step: &FixProgress, arrived: Instant) {
+        if self.total.is_none() || self.remaining(arrived).is_zero() {
+            return;
+        }
+        if self.latest.as_ref().is_none_or(|previous| {
+            step.sentence() != previous.sentence()
+                || step
+                    .counts()
+                    .zip(previous.counts())
+                    .is_some_and(|((done, _), (before, _))| done > before)
+        }) {
+            self.last_progress = arrived;
+        }
+        self.latest = Some(step.clone());
     }
 }
 
@@ -118,7 +171,34 @@ fn close((pending, wake): &Shared) {
 mod tests {
     use super::*;
     use std::sync::mpsc;
-    use std::time::Duration;
+
+    #[test]
+    fn fix_progress_deadline_compares_with_the_newest_valid_step() {
+        let start = Instant::now();
+        let mut deadline = Deadline {
+            start,
+            timeout: Duration::from_secs(10),
+            total: Some(Duration::from_secs(30)),
+            last_progress: start,
+            latest: None,
+        };
+        for (elapsed, sentence, counts, renewed_at) in [
+            (1, "Copying rows.", Some((4, 10)), 1),
+            (2, "Copying rows.", Some((4, 20)), 1),
+            (3, "Copying rows.", Some((2, 20)), 1),
+            (4, "Copying rows.", Some((3, 20)), 4),
+            (5, "Checking rows.", None, 5),
+            (6, "Checking rows.", None, 5),
+            (16, "Storing rows.", None, 5),
+        ] {
+            let step = FixProgress::new(sentence, counts).unwrap();
+            deadline.observe(&step, start + Duration::from_secs(elapsed));
+            assert_eq!(
+                deadline.last_progress,
+                start + Duration::from_secs(renewed_at)
+            );
+        }
+    }
 
     #[test]
     fn fix_progress_queue_drops_the_oldest_when_delivery_is_slow() {
