@@ -522,6 +522,7 @@ format stays between the catalog and the runner.
 | `billing_owner` | A side chat that is billed to its Fonso keeps that owner for good; a run or a send under another one ends. Adds no operation | §9.40 |
 | `decision_accounts_only` | A run with `route_decision_id` pays only with an account that routing granted under that decision. Adds no operation | §9.3.3 |
 | `other_key_at_limit` | A step that one key's own spending limit refuses goes on with another key of the same provider, without a card. Adds no operation; needs routing's `account_for_other_key` at run time | §9.41 |
+| `kept_items` | On a refresh, an optional item whose provider gives no answer keeps its last one. Adds no operation; needs `session_change` | §10.2 |
 | `card_withdrawal` | A question about spending that an ended run leaves open is withdrawn, also after a restart. Adds no operation | §6.2 |
 | `send_status` | `session.send_status` | §9.8 |
 | `call_input_receipt` | `session.call_input_receipt` | §9.30 |
@@ -10696,6 +10697,43 @@ until the prompt is built anew.
   `model_from` says (§9.3.4). The
   `applies_from_next_run` flag still describes the rest of the new plan,
   not the independently recorded selection.
+- [pinned] **An optional item whose provider gives no answer keeps its last
+  one** (group `kept_items`, added in 0.10.129). Without the group, a provider
+  that is away for a minute while its item is fetched takes its tools out of the
+  chat for good, although nobody changed anything and the provider is back a
+  moment later. With it:
+  - *When.* The newest accepted plan, or the effective one, holds an answer for
+    the item, and the new plan asks for the same: the same provider, `preset`,
+    `params` and runner-only members of the item (`routes`, `upfront`), and
+    the same tools of that provider in `composition`. The newest accepted plan is
+    asked first.
+  - *What.* The pending change takes the tools, definitions and text of
+    that answer. The item stands in `items` with its old digest and not in
+    `absent_items`, and it touches no surface. Neither the model nor the person
+    is told anything. A later call goes to the provider, and the provider's own
+    refusal is its answer.
+  - *No answer* is a timeout, a lost connection, a module that is starting,
+    restarting or stopped but expected back, an answer that can't be read, and a
+    refusal by the provider that isn't about the item.
+  - *Gone* is something else, and the item is absent as without the group: the
+    service knows no such module, or says that it isn't expected back
+    (`expected_back: false`); the provider refuses the item itself (its refusal
+    names `preset` or another member of the item in `field`); or it answers, and
+    the answer doesn't have the tool any more.
+  - *`refetch` keeps nothing.* The owner named the provider because it wants the
+    fresh answer, and would take the old one for it. When a provider in `refetch`
+    gives no answer, the refresh is refused `fetch_unavailable {provider}` with
+    `retryable: true`, also for an optional item, and the plan in force stays whole.
+  - *No earlier answer:* the item is absent and stands in `absent_items`, as
+    at admission.
+  - A runner that holds an old answer and can't put it back in its place (a chat
+    that it started before it kept the texts of the items one by one) refuses the
+    refresh in the same way as for `refetch`, instead of dropping the item.
+- [pinned] **What the owner does with it.** On a retryable `fetch_unavailable` it
+  sends the same plan again later. It never sends a plan without the provider
+  because of that refusal. For an item that stands in `absent_items`, it asks again with
+  `refetch` and a new `generation` once the provider is healthy; otherwise a
+  chat that began in the bad minute never gets its tools.
 - [pinned] The answer is `{accepted_generation, pending: {generation,
   policy}, run_in_progress, applies_from_next_run}` (`RefreshReply`):
   - `applies_from_next_run` is true when the next run will use the rest of
@@ -10717,7 +10755,8 @@ until the prompt is built anew.
   - `invalid_params {field: "plan.senders"}` when a session frozen under a
     flow or run scope receives a plan naming anyone but its frozen opener
     (§9, `scope_admission::check_plan_senders`);
-  - admission's `fetch_unavailable {provider}` (retryable), `plan_stale
+  - admission's `fetch_unavailable {provider}` (retryable; with `kept_items` also for an
+    optional item of a provider in `refetch`), `plan_stale
     {differences}` and `tool_name_collision {name, providers}` (§10.1);
   - `rung_unsupported {surface, rung}` (`RungUnsupportedDetail`), when the
     session does not support the rung for a surface the change touches,
