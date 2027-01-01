@@ -1623,7 +1623,8 @@ pub mod states {
 /// keeps the send queued and `pending` until the [`REASON_HOST_UNAVAILABLE`]
 /// deadline.
 pub const REASON_HANDOVER_FAILED: &str = "handover_failed";
-/// Routing refused the account before any provider attempt.
+/// An older word for a start that routing refused. Readers still know it; a runner
+/// writes [`REASON_START_REFUSED`] instead, whose run error says whether waiting helps.
 pub const REASON_ROUTING_REFUSED: &str = "routing_refused";
 /// The model list was withdrawn when the send's run was due, so no request left
 /// the computer (§14.8). The words may be sent again as a new send.

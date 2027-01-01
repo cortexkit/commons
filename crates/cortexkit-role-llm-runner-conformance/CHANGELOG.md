@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.150
+
+- `wait_for_account_first_nonwait` lets a runner start one run on the account of the run before it when routing's answer is lost (§12.1). A refusal still has to stop the run.
+- Uses `cortexkit-role-llm-runner` 0.10.136.
+
 ## 0.19.149
 
 - The `session_outline` cases compare `thoughts` and `arrivals` with the messages. Uses `cortexkit-role-llm-runner` 0.10.135.

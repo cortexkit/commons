@@ -172,6 +172,27 @@ async fn wait_for_account_first_cases_accept_both_admission_orders() {
 }
 
 #[tokio::test]
+async fn wait_for_account_lost_answer_may_start_on_the_earlier_choice_but_no_refusal_may() {
+    let lost = Some((FIRST_NONWAIT, "earlier_choice_when_lost"));
+    let report = run_only(&recording_subject(lost), FIRST_NONWAIT).await;
+    assert!(
+        matches!(
+            report.outcome(FIRST_NONWAIT),
+            Some(CaseOutcome::Passed | CaseOutcome::PassedWithInapplicableRule { .. })
+        ),
+        "{}",
+        report.render()
+    );
+    let refused = Some((FIRST_NONWAIT, "earlier_choice_against_refusal"));
+    let report = run_only(&recording_subject(refused), FIRST_NONWAIT).await;
+    assert!(
+        failed(&report, FIRST_NONWAIT).contains("bypassed the first routing answer"),
+        "{}",
+        report.render()
+    );
+}
+
+#[tokio::test]
 async fn wait_for_account_first_cases_reject_retired_and_rekeyed_ids() {
     for (name, fault) in [
         (FIRST_QUESTION, "retired_id"),

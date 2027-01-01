@@ -349,6 +349,13 @@ pub(super) fn admit_new_ordered(
         if answer.is_err() && fault(world, session) == Some("rekeys_unanswered") {
             let _ = ask(&peer, session, &request.send_id, "durable");
         }
+        // The run starts on the account of the run before it (§12.1): allowed
+        // without an answer, never against a refusal.
+        match fault(world, session) {
+            Some("earlier_choice_when_lost") if answer.is_err() => return Ok(None),
+            Some("earlier_choice_against_refusal") if answer.is_ok() => return Ok(None),
+            _ => {}
+        }
         let error = match answer {
             Ok(answer) if answer["error"]["code"] == "account_pool_exhausted" => {
                 world.wait_account.lock().unwrap().armed.insert(
@@ -533,6 +540,10 @@ pub(super) fn idle_start_gate(module: &Module, session: &str, queued: &Queued) -
     let fault = fault(world, session);
     let member = wants_member(queued);
     if let Some(peer) = first_question_peer(world, session) {
+        // It runs on the earlier choice, so routing isn't asked for this run again.
+        if fault.is_some_and(|f| f.starts_with("earlier_choice_")) {
+            return Gate::Proceed;
+        }
         let asked = peer
             .calls()
             .iter()

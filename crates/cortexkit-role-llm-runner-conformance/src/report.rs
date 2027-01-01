@@ -1874,7 +1874,7 @@ pub const CASES: &[CaseSpec] = &[
     case("wait_for_account_first_restart", WFA,
         "a pending send uses the same durable account question after an orderly restart, never the first pre-store id again"),
     case("wait_for_account_first_nonwait", WFA,
-        "an open spending card, spending or selection outage, unsettled spending, and a lost routing answer cannot trigger waiting under a new admission id"),
+        "an open spending card, spending or selection outage, unsettled spending, and a lost routing answer cannot trigger waiting under a new admission id; only the lost answer may let one run start on the earlier choice"),
 ];
 
 /// Where this suite skips or narrows a check because the role leaves the
