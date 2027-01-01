@@ -268,6 +268,13 @@ impl RestoreMember {
         })
     }
 
+    /// Whether the module's check can rule out the whole restore, so that it's asked
+    /// before anything is done for the others. It stands in `extra`, because a new field
+    /// would break everyone who builds this type.
+    pub fn check_first(&self) -> bool {
+        self.extra.get("check_first") == Some(&Value::Bool(true))
+    }
+
     pub fn to_value(&self) -> Result<Value, serde_json::Error> {
         serde_json::to_value(self)
     }

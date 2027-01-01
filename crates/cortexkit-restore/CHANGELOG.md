@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.23
+
+- **For modules:** `"check_first": true` in the manifest has your `--check` asked before anything is done for the other modules, if it can rule out the whole restore (`RestoreMember::check_first`).
+- **For modules:** a small file of facts in your backup lets you say before the person's yes that a backup doesn't fit this computer (section 5, "Facts for the plan").
+
 ## 0.1.22
 
 - **For modules:** `ck` asks only a running module what is newer here than the backup (`restore.here_since`). It asks a stopped one `restore --here`, without `--since`. Contract text only.
