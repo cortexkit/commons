@@ -18,7 +18,7 @@ The [contract](CONTRACT.md) is normative; this README only shows how to call the
 |---|---|
 | `manifest` | `RestoreMember::from_value(&value, own_module)` and `from_manifest` for the `restore` member of `release-manifest.json`, with typed `ManifestError` and the contract's defaults. |
 | `folder` | `Handoff::open(folder, own_module)`, `Handoff::entry(id)`, `Handoff::verify()` for entry digests, `Handoff::write(folder)` for the document's maker, `Restored` for `restored.json`, and `Undone` for `undone.json`. |
-| `call` | `Call::parse(args)` on the arguments after `restore`, plus `parse_or_exit` which writes reason and one usage line to standard error and exits with code 2. |
+| `call` | `Call::parse(args)` on the arguments after `restore`, plus `parse_or_exit` which writes reason and one usage line to standard error and exits with code 2. `Call::parse_with_extras` also reads `--since` and `--facts` of `--here`. |
 | `answer` | `Answer`, `AnswerResult`, shared refusal codes in `answer::codes`, `Progress` with an injectable `Clock`, and `read_lines` for reading a program's standard output. |
 | `run` | `RestoreRunRequest` and `RestoreRunReply` (`restore.run`), `RestoreActiveRequest` and `RestoreActiveReply` (`restore.active`), and `HereRequest` / `HereReply` (`restore.here`). |
 | `plan` | `Plan` (`cortexkit.restore-plan/v1`), canonical RFC 8785 bytes and SHA-256 digest, and `may_delete` checks against `lost_here` of the whole plan. |

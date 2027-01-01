@@ -163,3 +163,33 @@ fn since_goes_only_with_here_and_is_a_plain_number() {
     // A module that doesn't list the query goes on refusing it.
     assert!(Call::parse(["--here", "--since", "1"]).is_err());
 }
+
+#[test]
+fn facts_go_only_with_here_and_are_one_json_object() {
+    let parse = |args: &[&str]| Call::parse_with_extras(args.iter().copied());
+    let facts = r#"{"v":1,"group":null}"#;
+    let (call, extras) = parse(&["--here", "--facts", facts, "--since", "7", "--json"]).unwrap();
+    assert_eq!((call.kind, call.json), (CallKind::Here, true));
+    assert_eq!(extras.since, Some(7));
+    let read = extras.facts.unwrap();
+    assert_eq!(read["v"], 1);
+    assert!(read["group"].is_null());
+    let (_, extras) = parse(&["--here", "--json"]).unwrap();
+    assert_eq!((extras.since, extras.facts), (None, None));
+    // An object without members is a fact file, too.
+    let (_, extras) = parse(&["--here", "--facts", "{}"]).unwrap();
+    assert_eq!(extras.facts.unwrap().len(), 0);
+    for wrong in [
+        &["--here", "--facts"][..],
+        &["--here", "--facts", "[]"],
+        &["--here", "--facts", "{"],
+        &["--here", "--facts", "{}", "--facts", "{}"],
+        &["/f", "--check", "--facts", "{}"],
+        &["--undo", "/f", "--facts", "{}"],
+        &["--undo", "--facts", "{}"],
+    ] {
+        assert!(parse(wrong).is_err(), "{wrong:?}");
+    }
+    // Whoever doesn't read the facts must not pass them over in silence.
+    assert!(Call::parse_with_since(["--here", "--facts", "{}"]).is_err());
+}
