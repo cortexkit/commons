@@ -2713,7 +2713,7 @@ answer without opening a message.
   there is one. A reader that needs more goes on from `covered`, and never
   takes a short page for the end of the chat.
 - [pinned] `session_outline.message`: a listed message is `{type: "message",
-  ordinal, mid, role, at?, done_at?, sender?, speaks_for?, notice?,
+  ordinal, mid, role, at?, done_at?, sender?, speaks_for?, joined?, notice?,
   runner_entry?, text_bytes, files?, closing_only?, reply_method?, calls?,
   notices?, run_mark?, final?, send_mark?, client_mark?}`. Every member states a fact about the message's
   display row (§4.7) without `limits`, or about its raw entry (§4.2) where the
@@ -2721,6 +2721,13 @@ answer without opening a message.
   exactly as one that reads the rows (`outline::message`):
   - `role`, `sender`, `speaks_for`, `notice` and `runner_entry` as on the row.
     As there, an absent `sender` claims nothing.
+  - `joined` (added in 0.10.132) is the number of items in the row's
+    `joined_sends` (§4.2), absent when the row has none. The members above and
+    the marks below name only the send that was handed over first, so a module's
+    message can hold a person's words behind it. A reader that lists people's
+    messages reads each one with `joined` and looks at the list. `select` knows
+    only the first send, too: a pattern for people alone has to take in `role:
+    "user"` with any sender.
   - `at` is `created_at`, or `written_at` where the host recorded no creation
     time; `done_at` is `completed_at`.
   - `text_bytes` is the length in UTF-8 of the row's `text` parts that don't

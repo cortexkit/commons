@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.132
+
+- **For runners and apps:** a listed message of `session.outline` has `joined`, the number of sends that the host stored in it (§4.10). Its `sender` names only the first one, so a person's words could go unnoticed behind a module's message.
+
 ## 0.10.131
 
 - **For runners and apps:** `session_outline` (§4.10) lists a chat's messages without their words, and can summarize stretches the app's selection leaves out. `session.read {ordinals}` then fetches exactly the messages the app wants to show. The `outline` module shares message derivation, selection and paging between indexed and on-demand readers.
