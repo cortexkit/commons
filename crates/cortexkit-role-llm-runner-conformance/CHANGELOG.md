@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.139
+
+- Goes with `cortexkit-role-llm-runner` 0.10.127. The checks are the same.
+
 ## 0.19.138
 
 - `billing_owner_agent`, `billing_owner_project`, `billing_owner_new_link`, `billing_owner_returned`, and `billing_owner_changed_while_down` now pause at a spending card after a paid step. They use the existing scripted budget-peer hook alongside the billing-scope fixture. The first three cases allow a repeat of the card's question, but no provider request or unreleased grant.
