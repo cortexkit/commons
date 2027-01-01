@@ -1145,8 +1145,16 @@ fn the_damaged_files_stay_as_they_are_while_the_program_decides() {
     lose(&folder, "messages");
     let rules = Watching(folder.store(), std::fs::read(folder.store()).unwrap());
     let mut steps = Vec::new();
+    let mut counted_survey = false;
+    let mut settling = Vec::new();
     let end = repair_sqlite(&descriptor(&folder.store()), &rules, &mut |step| {
         assert!(step.total_bytes == 0 || step.done_bytes <= step.total_bytes);
+        if step.phase == RepairPhase::Checking && step.done_bytes >= 512 {
+            counted_survey = true;
+        }
+        if step.phase == RepairPhase::Settling {
+            settling.push((step, CALLS.with(Cell::get)));
+        }
         if steps.last() != Some(&step.phase) {
             steps.push(step.phase);
         }
@@ -1154,6 +1162,27 @@ fn the_damaged_files_stay_as_they_are_while_the_program_decides() {
     .unwrap();
     repaired(end);
     assert_eq!(CALLS.with(Cell::get), 1);
+    assert!(counted_survey, "the tree survey should report page bytes");
+    let (first, _) = settling.first().unwrap();
+    let (last, _) = settling.last().unwrap();
+    assert_eq!(first.done_bytes, 0);
+    assert!(first.total_bytes > 0);
+    assert_eq!(last.done_bytes, first.total_bytes);
+    assert!(settling.windows(2).all(|pair| {
+        let [(before, _), (after, _)] = pair else {
+            unreachable!()
+        };
+        before.total_bytes == after.total_bytes && before.done_bytes < after.done_bytes
+    }));
+    assert!(
+        settling.windows(2).any(|pair| {
+            let [(before, 0), (after, 1)] = pair else {
+                return false;
+            };
+            before.done_bytes > 0 && after.done_bytes < last.done_bytes
+        }),
+        "partial counts should bracket the decision"
+    );
     assert_eq!(
         steps,
         [

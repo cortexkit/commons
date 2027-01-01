@@ -422,6 +422,7 @@ const REFERRED: u16 = 1 << 7;
 const HEIGHT: u32 = 8;
 /// All claims, and the mark of a page that was found to be wrong.
 const CLAIMED: u16 = (3 * TREE) | (3 * OVERFLOW) | (3 * FREE) | CONDEMNED;
+const IN_TREE: u16 = (3 * TREE) | (3 * OVERFLOW);
 
 /// Who claims each page: up to three claims by trees, by long values and by the
 /// list of free pages.
@@ -585,8 +586,18 @@ impl Survey {
     /// Walk a tree and claim its pages. All trees are walked before any of them
     /// is read with a [`Cursor`].
     pub(super) fn walk(&mut self, root: u32, shape: &Shape) -> TreeFacts {
+        self.walk_with(root, shape, &mut || {})
+    }
+
+    /// Also tell the caller each time a previously unseen page is claimed by a tree.
+    pub(super) fn walk_with(
+        &mut self,
+        root: u32,
+        shape: &Shape,
+        page_counted: &mut impl FnMut(),
+    ) -> TreeFacts {
         let mut facts = TreeFacts::default();
-        self.walk_page(root, shape, &Bounds::default(), 1, &mut facts);
+        self.walk_page(root, shape, &Bounds::default(), 1, &mut facts, page_counted);
         facts
     }
 
@@ -599,6 +610,7 @@ impl Survey {
         bounds: &Bounds,
         depth: usize,
         facts: &mut TreeFacts,
+        page_counted: &mut impl FnMut(),
     ) -> Option<u16> {
         self.claims.set(page, REFERRED);
         let mut buf = Vec::new();
@@ -613,6 +625,9 @@ impl Survey {
             return None;
         };
         let known = self.claims.count(page, TREE) > 0;
+        if self.claims.get(page) & IN_TREE == 0 {
+            page_counted();
+        }
         self.claims.add(page, TREE);
         if known {
             // Two parents, or a parent below its own child. Once is enough to
@@ -624,14 +639,21 @@ impl Survey {
             facts.bad_pages.insert(page);
         }
         for cell in &node.cells {
-            self.claim_overflow(cell);
+            self.claim_overflow(cell, page_counted);
         }
         let mut height = 1;
         if node.children() > 0 {
             let mut heights = Vec::with_capacity(node.children());
             for nth in 0..node.children() {
                 let bounds = checked.child_bounds(nth, bounds);
-                let found = self.walk_page(node.child(nth), shape, &bounds, depth + 1, facts);
+                let found = self.walk_page(
+                    node.child(nth),
+                    shape,
+                    &bounds,
+                    depth + 1,
+                    facts,
+                    page_counted,
+                );
                 heights.push(found.filter(|height| *height > 0));
             }
             // All leaves of a tree are equally deep. A pointer to a page further
@@ -649,9 +671,14 @@ impl Survey {
         Some(height)
     }
 
-    fn claim_overflow(&mut self, cell: &Cell) {
+    fn claim_overflow(&mut self, cell: &Cell, page_counted: &mut impl FnMut()) {
         let claims = &mut self.claims;
-        overflow_chain(&self.pages, cell, |page| claims.add(page, OVERFLOW));
+        overflow_chain(&self.pages, cell, |page| {
+            if claims.get(page) & IN_TREE == 0 {
+                page_counted();
+            }
+            claims.add(page, OVERFLOW);
+        });
     }
 
     /// Read a page and check that it belongs where the tree has it. With

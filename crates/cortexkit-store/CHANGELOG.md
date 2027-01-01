@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.18
+
+- Repairs keep more of the private rebuild in memory, so a part rebuilding a
+  large SQLite database can do fewer disk writes. Parts can also show counted
+  progress while the repair surveys the file and settles missing rows.
+
 ## 0.5.17
 
 - A store that has met damage while it ran leaves its files as they are when it closes. Until now it still wrote the log

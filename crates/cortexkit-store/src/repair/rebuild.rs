@@ -541,13 +541,27 @@ impl Rebuild<'_> {
         points::passed("build: the indexes are made");
 
         let mut outcome = Outcome::default();
-        self.judge(&conn, &mut found, &mut outcome)?;
-        progress.start(RepairPhase::Settling, 0);
+        let ordinary = self
+            .schema
+            .tables
+            .iter()
+            .filter(|table| matches!(table.role, Role::Rule(_)));
+        let promises = self
+            .schema
+            .tables
+            .iter()
+            .filter(|table| self.is_promise(table));
+        // Each table judgment and virtual table, two scans of each promise,
+        // preparing the schema, entering and leaving the decision, and closing.
+        let work = ordinary.count() + self.schema.virtuals.len() + 2 * promises.count() + 4;
+        progress.start(RepairPhase::Settling, work as u64);
+        self.judge(&conn, &mut found, &mut outcome, progress)?;
         for view in self.schema.views.iter().filter(|view| !view.is_table()) {
             view.create(&conn)?;
         }
         for (nth, of) in self.schema.virtuals.iter().enumerate() {
-            self.make_virtual(&conn, nth, of, &mut found, &mut outcome, progress)?;
+            self.make_virtual(&conn, nth, of, &mut found, &mut outcome)?;
+            progress.add(1);
         }
         for view in self.schema.views.iter().filter(|view| view.is_table()) {
             view.create(&conn)?;
@@ -561,11 +575,13 @@ impl Rebuild<'_> {
         conn.pragma_update(None, "user_version", header.user_version)?;
         conn.pragma_update(None, "application_id", header.application_id)?;
         points::passed("build: everything readable is in it");
+        progress.add(1);
 
-        self.settle(&mut conn, &found, &mut outcome)?;
+        self.settle(&mut conn, &found, &mut outcome, progress)?;
         outcome.mark = write_mark(&conn)?;
         points::passed("build: the program has decided");
         conn.close().map_err(|(_, error)| Stop::from(error))?;
+        progress.finish();
         Ok(outcome)
     }
 
@@ -587,7 +603,10 @@ impl Rebuild<'_> {
         }
         // The file counts only once it is complete and synced as a whole.
         conn.pragma_update(None, "synchronous", "OFF")?;
-        conn.pragma_update(None, "cache_size", -65536)?;
+        // Keep more dirty pages until commit so SQLite rewrites fewer of them
+        // during the rebuild. The rollback journal still protects failed SQL
+        // statements, such as a unique index creation that we retry as plain.
+        conn.pragma_update(None, "cache_size", -262_144)?;
         conn.pragma_update(None, "foreign_keys", false)?;
         // Every row goes in as it was. The check at the end reports what breaks
         // a constraint.
@@ -663,7 +682,7 @@ impl Rebuild<'_> {
         for turn in [true, false] {
             for (table, found) in self.schema.tables.iter().zip(found.iter_mut()) {
                 if ordinary(table) && table.is_own() == turn {
-                    self.copy_rows(conn, table, found, progress)?;
+                    self.copy_rows(conn, table, found, |bytes| progress.add(bytes))?;
                 }
             }
             if turn {
@@ -680,7 +699,7 @@ impl Rebuild<'_> {
         conn: &Connection,
         table: &Table,
         found: &mut Found,
-        progress: &mut Progress<'_>,
+        mut copied: impl FnMut(u64),
     ) -> Result<(), Stop> {
         let mut statements: HashMap<usize, String> = HashMap::new();
         let keyed = table.row_number.is_none();
@@ -747,7 +766,7 @@ impl Rebuild<'_> {
                 }
                 Err(error) => return Err(error.into()),
             }
-            progress.add(record.size() as u64);
+            copied(record.size() as u64);
             before = Some((number, record));
         }
         if gap {
@@ -997,6 +1016,7 @@ impl Rebuild<'_> {
         conn: &Connection,
         found: &mut [Found],
         outcome: &mut Outcome,
+        progress: &mut Progress<'_>,
     ) -> Result<(), Stop> {
         let tables = &self.schema.tables;
         for (nth, table) in tables.iter().enumerate() {
@@ -1005,6 +1025,7 @@ impl Rebuild<'_> {
             };
             // It gets a new row in any case.
             if table.name == MARK_TABLE {
+                progress.add(1);
                 continue;
             }
             match kind {
@@ -1092,6 +1113,7 @@ impl Rebuild<'_> {
                     rows,
                 });
             }
+            progress.add(1);
         }
         Ok(())
     }
@@ -1264,7 +1286,6 @@ impl Rebuild<'_> {
         of: &Virtual,
         found: &mut [Found],
         outcome: &mut Outcome,
-        progress: &mut Progress<'_>,
     ) -> Result<(), Stop> {
         let parts: Vec<usize> = (0..self.schema.tables.len())
             .filter(|part| self.schema.tables[*part].role == Role::PartOf(nth))
@@ -1295,7 +1316,7 @@ impl Rebuild<'_> {
         };
         let complaint = self.checker.lines(&of.name).into_iter().next();
         if !parts_damaged && !stale && complaint.is_none() {
-            return self.copy_virtual(conn, of, &parts, found, progress);
+            return self.copy_virtual(conn, of, &parts, found);
         }
 
         let search = !matches!(of.module, Module::Other(_));
@@ -1343,7 +1364,7 @@ impl Rebuild<'_> {
                 complaint: before.complaint,
                 ..Found::default()
             };
-            self.copy_rows(conn, table, &mut now, progress)?;
+            self.copy_rows(conn, table, &mut now, |_| {})?;
             if !now.touched {
                 now.doubts.extend(before.complaints);
                 now.doubts.extend(before.doubts);
@@ -1414,7 +1435,6 @@ impl Rebuild<'_> {
         of: &Virtual,
         parts: &[usize],
         found: &mut [Found],
-        progress: &mut Progress<'_>,
     ) -> Result<(), Stop> {
         conn.pragma_update(None, "writable_schema", true)?;
         conn.execute(
@@ -1428,7 +1448,7 @@ impl Rebuild<'_> {
         for part in parts {
             let table = &self.schema.tables[*part];
             table.create(conn)?;
-            self.copy_rows(conn, table, &mut found[*part], progress)?;
+            self.copy_rows(conn, table, &mut found[*part], |_| {})?;
         }
         conn.execute_batch("COMMIT")?;
         Ok(())
@@ -1560,8 +1580,7 @@ impl Rebuild<'_> {
             };
             conn.execute(&format!("DELETE FROM {name}"), [])?;
             let mut rows = Found::default();
-            let mut silent = |_: super::RepairStep| {};
-            self.copy_rows(conn, table, &mut rows, &mut Progress::new(&mut silent))?;
+            self.copy_rows(conn, table, &mut rows, |_| {})?;
             if rows.touched {
                 conn.execute(&format!("DELETE FROM {name}"), [])?;
             }
@@ -1574,6 +1593,7 @@ impl Rebuild<'_> {
         conn: &mut Connection,
         found: &[Found],
         outcome: &mut Outcome,
+        progress: &mut Progress<'_>,
     ) -> Result<(), Stop> {
         let judged = |name: &str| {
             let table = self
@@ -1599,15 +1619,18 @@ impl Rebuild<'_> {
         if missing.is_empty() {
             return Ok(());
         }
-        let promises = self.promises(conn)?;
+        let promises = self.promises(conn, progress)?;
         // As on every connection that the program uses itself.
         conn.pragma_update(None, "foreign_keys", true)?;
         conn.pragma_update(None, "ignore_check_constraints", false)?;
         let tx = conn.transaction()?;
-        let settled = self.rules.settle(&tx, &missing)?;
+        progress.advance(1);
+        let settled = self.rules.settle(&tx, &missing);
+        progress.advance(1);
+        let settled = settled?;
         // A foreign key or a trigger can have taken a promise along, and nothing
         // else would say so.
-        let now = self.promises(&tx)?;
+        let now = self.promises(&tx, progress)?;
         if let Some((name, _)) = promises.iter().find(|promise| !now.contains(promise)) {
             return Err(RepairRefusal::new(
                 refusal::PROMISE_CHANGED,
@@ -1622,12 +1645,19 @@ impl Rebuild<'_> {
         Ok(())
     }
 
-    /// What every promise table holds, as one digest for each.
-    fn promises(&self, conn: &Connection) -> rusqlite::Result<Vec<(String, String)>> {
-        let is_promise = |table: &&Table| match table.role {
+    fn is_promise(&self, table: &Table) -> bool {
+        match table.role {
             Role::Rule(kind) => kind == TableKind::Promise,
             Role::PartOf(of) => self.schema.virtuals[of].kind == TableKind::Promise,
-        };
+        }
+    }
+
+    /// What every promise table holds, as one digest for each.
+    fn promises(
+        &self,
+        conn: &Connection,
+        progress: &mut Progress<'_>,
+    ) -> rusqlite::Result<Vec<(String, String)>> {
         let digest = |table: &Table| {
             let order = match &table.row_number {
                 Some(row) => row.clone(),
@@ -1651,10 +1681,14 @@ impl Rebuild<'_> {
                     digest.add(&identity_of(&[row.get_ref(nth)?]));
                 }
             }
+            progress.add(1);
             Ok((table.name.clone(), digest.finish().sha256))
         };
         let tables = self.schema.tables.iter();
-        tables.filter(is_promise).map(digest).collect()
+        tables
+            .filter(|table| self.is_promise(table))
+            .map(digest)
+            .collect()
     }
 
     /// Settling can have written to a table that was emptied, mostly through a
