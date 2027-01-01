@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.140
+
+- Goes with `cortexkit-role-llm-runner` 0.10.128.
+- `follows_folder`: a runner whose chat answers nobody while its start is held passes the barrier cases. The newer route is opened inside the one-second window and no longer before it. The checks are the same.
+
 ## 0.19.139
 
 - Goes with `cortexkit-role-llm-runner` 0.10.127. The checks are the same.

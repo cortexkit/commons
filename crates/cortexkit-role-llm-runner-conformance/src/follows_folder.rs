@@ -731,21 +731,26 @@ async fn held_head<S: LlmRunnerSubject<Route: RunnerRoute>>(
         if path == local.path {
             return Err("the in-flight head fixture did not change the workdir".into());
         }
-        case.open_stamped(name.clone(), &stamp).await.map(Some)
+        Ok(Some(stamp))
     }
     .await;
+    // A runner may let the chat itself decide who opens a route to it, and a chat
+    // whose start is held can answer nobody. So the opening is part of the request.
     let mut request = pin!(async {
         match probe {
-            Ok(Some(reader)) => call(&reader.route, ops::SESSION_HEAD, json!({}))
-                .await
-                .map(Some),
+            Ok(Some(stamp)) => {
+                let reader = case.open_stamped(name.clone(), &stamp).await?;
+                call(&reader.route, ops::SESSION_HEAD, json!({}))
+                    .await
+                    .map(Some)
+            }
             Ok(None) => Ok(None),
             Err(error) => Err(error),
         }
     });
-    // Give head a chance to answer while the start is held, but do not require
-    // it to answer in that window. Once released, the same request must answer;
-    // a timeout alone never proves that head waited for the right reason.
+    // Give the request a chance to answer while the start is held, but do not
+    // require it to answer in that window. Once released, the same request must answer;
+    // a timeout alone never proves that it waited for the right reason.
     let early = tokio::time::timeout(Duration::from_secs(1), request.as_mut()).await;
     let released = subject
         .release_follows_folder_start(name)
