@@ -17,6 +17,28 @@ call the model. The sender case requires both `head_sender` and `delivery_order`
 It uses a plan with an explicit `model`; if the adapter cannot capture the model
 selection at dispatch, only that rule is inapplicable.
 
+### Keeping optional items across a refresh
+
+Declare `Capability::KeptItems` with `session_change`, and implement
+`kept_items_fixture` using a scripted tool catalog and the daemon stand-in. The
+fixture's first-send plan names one optional tool item with a preset; its
+healthy catalog offers `SCRIPTED_TOOL`. Record incoming catalog fetches with
+`KeptItemsFixture::record_fetch`. A catalog refusal or timeout must not disable
+ordinary tool calls. For the timeout case, withhold the reply through the
+runner's or transport's own short test deadline. For `UnknownModule`, have the
+daemon stand-in report no such module, not a temporarily stopped provider.
+
+Capture the actual model-facing tool definitions and texts in `model_requests`,
+and preserve the scripted provider, fetch journal and chat across the restart
+case. Tool removal and recovery run immediately or use `session.flush_prefix`
+when the session needs a prefix rebuild. If an adapter cannot arrange an
+outcome, return `None` for that fixture to report a named coverage gap.
+Declare `Capability::ToolVersions` if it is on the wire. The refetch refusal
+case also uses `upfront_durable_state` to verify that the runner wrote nothing,
+and retries the exact same request once the catalog is healthy.
+
+### Adopting while a change waits
+
 `adopt_while_a_change_waits` uses the host-start fixture and a
 `RefreshVariant::ChangedTools` plan on a runner declaring `adopt` and
 `session_change`. Supply distinct original, refreshed and alternate host plans.

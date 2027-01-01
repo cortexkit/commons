@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.141
+
+- Goes with `cortexkit-role-llm-runner` 0.10.129.
+- `kept_items_*` checks that an unchanged optional item keeps its digest, model-facing definition and callable tool when a catalog gives no answer, including after a second refresh and restart. A withdrawn tool, an unknown module, a preset refusal and a changed preset do not inherit an old answer. With `tool_versions`, the kit also checks atomic refusal and recovery of an explicit refetch.
+
 ## 0.19.140
 
 - Goes with `cortexkit-role-llm-runner` 0.10.128.

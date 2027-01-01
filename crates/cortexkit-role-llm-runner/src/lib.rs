@@ -416,6 +416,9 @@ pub mod capabilities {
     /// A question about spending that an ended run leaves open is withdrawn after
     /// the run's end, also over a restart (CONTRACT §6.2). No op of its own.
     pub const CARD_WITHDRAWAL: &str = "card_withdrawal";
+    /// Keep the last answer of an unchanged optional item when its provider
+    /// gives no answer on refresh (CONTRACT §10.2). Requires [`SESSION_CHANGE`].
+    pub const KEPT_ITEMS: &str = "kept_items";
     /// One reminder in the same run when a person's message got no answer through
     /// the plan's tool (CONTRACT §9.42). Requires [`CALL_YIELD`].
     pub const ANSWER_CHECK: &str = "answer_check";
@@ -789,6 +792,7 @@ pub mod capabilities {
         (ON_SPEND_LIMIT, &[ops::SESSION_SEND]),
         (OTHER_KEY_AT_LIMIT, &[]),
         (CARD_WITHDRAWAL, &[]),
+        (KEPT_ITEMS, &[]),
         (ANSWER_CHECK, &[ops::SESSION_SEND]),
         (DECISION_ACCOUNTS_ONLY, &[]),
         (CAUSES, &[ops::SESSION_SEND, ops::SESSION_HEAD]),

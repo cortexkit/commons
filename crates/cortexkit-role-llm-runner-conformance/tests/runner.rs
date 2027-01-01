@@ -13,6 +13,7 @@ mod fixture_admission;
 mod follows_folder;
 mod host_start;
 mod keep_warm;
+mod kept_items;
 mod on_spend_limit;
 mod plan_mid_run_apply;
 mod plan_view;
@@ -1850,6 +1851,11 @@ fn assert_passed(report: &FakeReport, case: &str) {
     {
         return;
     }
+    if case.starts_with("kept_items_")
+        && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason }) if reason == "kept_items is not declared")
+    {
+        return;
+    }
     if case.starts_with("account_route_")
         && matches!(report.outcome(case), Some(CaseOutcome::Inapplicable { reason }) if reason == "account_route is not declared")
     {
@@ -2743,6 +2749,15 @@ async fn a_subject_declaring_nothing_is_skipped_or_inapplicable_and_never_passes
             );
         }
         if spec.requires.is_empty() {
+            continue;
+        }
+        if spec.name.starts_with("kept_items_") {
+            assert_eq!(
+                report.outcome(spec.name),
+                Some(&CaseOutcome::Inapplicable {
+                    reason: "kept_items is not declared".into(),
+                })
+            );
             continue;
         }
         if spec.name.starts_with("account_route_") {

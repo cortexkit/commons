@@ -233,6 +233,21 @@ const READ_FACTS: &[Capability] = &[
 ];
 const ORDER_STEER: &[Capability] = &[Capability::DeliveryOrder, Queue, TranscriptReads, Steer];
 const SESSION_CHANGE: &[Capability] = &[Capability::SessionChange, Queue, RunOps];
+const KEPT_ITEMS: &[Capability] = &[
+    Capability::KeptItems,
+    Capability::SessionChange,
+    Capability::Plans,
+    Queue,
+    RunOps,
+];
+const KEPT_ITEMS_REFETCH: &[Capability] = &[
+    Capability::KeptItems,
+    Capability::SessionChange,
+    Capability::ToolVersions,
+    Capability::Plans,
+    Queue,
+    RunOps,
+];
 const COMPACTION_CHANGE: &[Capability] = &[
     Capability::Plans,
     Capability::SessionChange,
@@ -935,6 +950,15 @@ pub const CASES: &[CaseSpec] = &[
         "with an adapter compaction plan, removing its item refuses invalid_params at plan.compaction_item without changing the baseline or head; raw applied plans and views are not observable"),
     case("compaction_switch_accept_or_refuse", COMPACTION_CHANGE,
         "with a second valid adapter plan naming a different compaction item, a switch either refuses invalid_params at plan.compaction_item without writes or applies at the next run; raw plans, provider Setup and retention of the prior applied view are not observable"),
+    case("kept_items_refusal", KEPT_ITEMS, "an unchanged optional item keeps its digest and callable model-facing definition, without a note, after a catalog's non-item refusal"),
+    case(crate::kept_items::RESTART, KEPT_ITEMS, "the same answer survives a second silent refresh and a runner restart while that change is pending"),
+    case("kept_items_timeout", KEPT_ITEMS, "an unchanged optional item stays present and callable after a real catalog fetch timeout"),
+    case("kept_items_refetch_unavailable", KEPT_ITEMS_REFETCH, "an explicit refetch refuses retryable fetch_unavailable without writes; the old tool still works and the identical request succeeds once the provider recovers"),
+    case("kept_items_answer_without_tool", KEPT_ITEMS, "a successful catalog answer without the old tool takes it out of the model's tool set"),
+    case("kept_items_unknown_module", KEPT_ITEMS, "an optional provider the daemon no longer knows becomes absent and its tool is not offered"),
+    case("kept_items_refused_preset", KEPT_ITEMS, "a refusal naming preset makes the optional item absent and removes its tool"),
+    case("kept_items_changed_preset", KEPT_ITEMS, "a changed preset cannot inherit a silent provider's old answer"),
+    case("kept_items_never_answered", KEPT_ITEMS, "a provider that gives no answer at admission is absent; with tool_versions, a refetch after recovery brings its tool"),
     case("session_refresh_applies_from_next_run", SESSION_CHANGE,
         "on an idle session, a refresh with the immediately rung answers its generation as pending, no run in progress and applies_from_next_run; the next run offers the new plan's tools and session.baseline then shows it applied"),
     case("signed_tool_edit_strips", &[],

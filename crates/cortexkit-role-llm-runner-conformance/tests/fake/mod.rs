@@ -120,6 +120,7 @@ mod shared;
 mod step_events;
 mod step_refs;
 pub use step_refs::StepRefFault;
+pub mod kept_items;
 mod stop_all;
 mod stopped_usage;
 mod system_text_default;
@@ -795,6 +796,7 @@ pub struct Defects {
     pub states_only_immediately: bool,
     /// An identical repeat of a refresh is refused `generation_stale`.
     pub refresh_repeat_refused: bool,
+    pub kept_items: Option<kept_items::KeptItemsFault>,
     /// A refresh at or below the accepted generation is accepted.
     pub refresh_stale_accepted: bool,
     /// The host's tool set is checked by name only, so a changed
@@ -1002,6 +1004,7 @@ struct World {
         BTreeMap<String, Vec<cortexkit_role_llm_runner_conformance::step_events::PublishedStep>>,
     >,
     system_text_default: Mutex<BTreeMap<String, system_text_default::Provider>>,
+    kept_items: Mutex<BTreeMap<String, kept_items::Catalog>>,
     held_replies: Mutex<BTreeMap<String, held_calls::HeldReply>>,
     /// Held-release provider fixtures, by session.
     held_releases: Mutex<BTreeMap<String, held_calls::HeldRelease>>,
@@ -3721,6 +3724,17 @@ impl Module {
                         .extend(program_data().map(Value::to_string));
                 }
                 notices::observe(&mut observation, &sess, &self.world);
+                if let Some(item) = &sess.change.optional_tool_item {
+                    observation.tool_definitions = Some(
+                        item.definitions()
+                            .iter()
+                            .filter(|definition| tools.contains(&definition.name))
+                            .map(|definition| (definition.name.clone(), json!(definition)))
+                            .collect(),
+                    );
+                    observation.system_text =
+                        Some(sess.change.applied_system_text.iter().cloned().collect());
+                }
                 self.observe_plan_notes(&mut observation, &sess, run_id, turn_index)?;
                 observation.max_output_tokens = if capless { None } else { output_cap };
                 observation.temperature = run.temperature.filter(|_| {
@@ -5587,6 +5601,26 @@ impl Module {
                 .and_then(|plan| serde_json::from_value(plan.get("tools")?.clone()).ok())
                 .unwrap_or_default(),
         };
+        let optional_tool_item = if existing.is_none() {
+            match request
+                .plan
+                .as_ref()
+                .map(|plan| kept_items::fetch(self, session, plan, [None, None], None))
+            {
+                Some(Ok(item)) => item,
+                Some(Err(reply)) => return Ok(reply),
+                None => None,
+            }
+        } else {
+            None
+        };
+        if let Some(item) = &optional_tool_item {
+            tools.extend(
+                item.definitions()
+                    .iter()
+                    .map(|definition| definition.name.clone()),
+            );
+        }
         if let Some(plan) = &request.plan {
             if let Err(field) = cortexkit_role_llm_runner::upfront::check_plan(
                 &json!(plan),
@@ -6006,6 +6040,7 @@ impl Module {
                         "session_class": self.world.serves(groups::SESSION_CLASS).then_some(request.session_class.as_deref()).flatten(),
                         "frozen_opener": frozen_opener,
                         "tools": tools,
+                        "optional_tool_item": optional_tool_item,
                         "routed_tool_item": routed_tool_item,
                         "system_text": request.plan.as_ref().and_then(|plan|plan.get("system_text")),
                         "selection": selection,
@@ -8829,6 +8864,7 @@ impl FakeSubject {
                     service_tier_sessions: Mutex::new(BTreeSet::new()),
                     user_commands: Mutex::new(user_commands::Commands::default()),
                     system_text_default: Mutex::new(BTreeMap::new()),
+                    kept_items: Mutex::new(BTreeMap::new()),
                     pending_model_holds: Mutex::new(BTreeSet::new()),
                     capless_models: Mutex::new(BTreeSet::new()),
                     held_models: Mutex::new(BTreeMap::new()),
@@ -10490,6 +10526,14 @@ impl LlmRunnerSubject for FakeSubject {
         log::all_records(&handle.0.log)
             .map(String::into_bytes)
             .map_err(|error| HarnessError::new(error.to_string()))
+    }
+
+    async fn kept_items_fixture(
+        &self,
+        session: &str,
+        outcome: cortexkit_role_llm_runner_conformance::KeptItemsCatalog,
+    ) -> Result<Option<cortexkit_role_llm_runner_conformance::KeptItemsFixture>, HarnessError> {
+        Ok(kept_items::configure(self, session, outcome))
     }
 
     fn upfront_plan_fields(

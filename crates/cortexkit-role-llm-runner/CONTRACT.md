@@ -536,8 +536,8 @@ format stays between the catalog and the runner.
   The `media_refs` group explicitly requires `transcript_reads` as well as
   `attachments`. `check_describe` refuses missing dependencies by name:
   `media_refs_without_attachments`, `media_refs_without_transcript_reads`,
-  `tool_media_refs_without_media_refs`,
-  and `plan_notes_without_session_change` for `plan_notes`.
+  `tool_media_refs_without_media_refs`, `plan_notes_without_session_change`,
+  and `kept_items_without_session_change`.
 - [pinned] A runner declares `system_text_default` only when it accepts a
   plan whose `system_text` item has no preset and forwards that item unchanged
   to its provider. `check_describe` checks the group for `session.send`; no

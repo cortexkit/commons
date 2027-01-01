@@ -40,6 +40,8 @@ pub use answer_check::{
 };
 mod card_withdrawal;
 pub use card_withdrawal::{CardWithdrawalBudgetPeer, CARD_WITHDRAWAL_CUT};
+mod kept_items;
+pub use kept_items::{KeptItemsCatalog, KeptItemsFixture};
 mod cases;
 mod compaction_change;
 mod cost;

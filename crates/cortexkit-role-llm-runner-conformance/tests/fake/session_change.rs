@@ -13,10 +13,11 @@ use cortexkit_role_llm_runner_conformance::{
         baseline::{EffectiveBaseline, PendingChange, Rungs},
         rungs,
         session_change::{
-            outside_host_set, refresh_order, surfaces, AlreadyAppliedDetail, FlushPrefixReply,
-            FlushPrefixRequest, GenerationStaleDetail, PendingSupersededDetail, RefreshOrder,
-            RefreshPolicyReply, RefreshPolicyRequest, RefreshReply, RefreshRequest,
-            RungUnsupportedDetail, ToolDefinition, ToolOutsideHostSetDetail,
+            check_refetch, outside_host_set, refresh_order_with_refetch, surfaces,
+            AlreadyAppliedDetail, FlushPrefixReply, FlushPrefixRequest, GenerationStaleDetail,
+            PendingSupersededDetail, RefreshOrder, RefreshPolicyReply, RefreshPolicyRequest,
+            RefreshReply, RefreshRequest, RungUnsupportedDetail, ToolDefinition,
+            ToolOutsideHostSetDetail,
         },
     },
     RefreshPlan, RefreshVariant,
@@ -48,7 +49,7 @@ pub fn fake_rungs(defects: &Defects) -> Rungs {
 
 /// The tool set the fake's host fixes when it starts, as OpenCode registers
 /// every tool's name, description and input schema then.
-fn host_tools() -> Vec<ToolDefinition> {
+pub(super) fn host_tools() -> Vec<ToolDefinition> {
     vec![
         ToolDefinition::new(
             SCRIPTED_TOOL,
@@ -103,20 +104,24 @@ pub struct PendingRec {
     surface_unchanged: bool,
     notes_delivered: bool,
     compaction_item: Option<Value>,
+    optional_tool_item: Option<kept_items::Item>,
 }
+
+type AcceptedRefresh = (String, String, Option<Vec<String>>, Value);
 
 /// What a session's `session_change` records built.
 #[derive(Clone, Debug, Default)]
 pub struct ChangeState {
     accepted: u64,
     pub(super) applied: u64,
-    /// Every accepted refresh by generation: its plan identity, policy and
-    /// answer, which an identical repeat replays.
-    refreshes: BTreeMap<u64, (String, String, Value)>,
+    /// Every accepted refresh by generation: its plan identity, policy,
+    /// refetch list and answer, which an identical repeat replays.
+    refreshes: BTreeMap<u64, AcceptedRefresh>,
     pending: Option<PendingRec>,
     pub(super) applied_system_text: Option<String>,
     pub(super) applied_turn_end_word: Option<String>,
     pub(super) applied_reply_method: Option<super::reply_method::ReplyMethod>,
+    pub(super) optional_tool_item: Option<kept_items::Item>,
     mid_run_apply: bool,
     noted_system_text: Option<String>,
     noted_tools: Option<Vec<String>>,
@@ -162,6 +167,7 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
     let change = &mut sess.change;
     match kind {
         "start" => {
+            change.optional_tool_item = kept_items::Item::from_record(record);
             change.applied_system_text = record["system_text"].as_str().map(str::to_owned);
             change.applied_turn_end_word = record["turn_end_word"].as_str().map(str::to_owned);
             change.applied_reply_method =
@@ -176,7 +182,12 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
             change.accepted = change.accepted.max(generation);
             change.refreshes.insert(
                 generation,
-                (digest.clone(), policy.clone(), record["answer"].clone()),
+                (
+                    digest.clone(),
+                    policy.clone(),
+                    serde_json::from_value(record["refetch"].clone()).unwrap(),
+                    record["answer"].clone(),
+                ),
             );
             change.pending = Some(PendingRec {
                 generation,
@@ -195,6 +206,7 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
                 system_note: record["system_note"].as_str().map(str::to_owned),
                 surface_unchanged: record["surface_unchanged"] == true,
                 notes_delivered: false,
+                optional_tool_item: kept_items::Item::from_record(record),
                 compaction_item: record
                     .get("compaction_item")
                     .filter(|item| !item.is_null())
@@ -258,6 +270,7 @@ pub fn apply(sess: &mut Sess, kind: &str, record: &Value) {
                 if record["keep_old_tools"] != true {
                     sess.tools = pending.tools;
                 }
+                change.optional_tool_item = pending.optional_tool_item;
                 sess.senders = pending.senders;
                 sess.plan_digest = Some(pending.digest);
                 sess.has_compaction_item = pending.compaction_item.is_some();
@@ -298,14 +311,12 @@ impl Module {
         method: &str,
         params: Value,
     ) -> Result<Reply, Killed> {
+        let plan_notes = (self.world.serves(groups::PLAN_NOTES)
+            || self.world.defects.plan_notes == Some("undeclared_policy"))
+            && params.get("refetch").is_none();
         let allowed: &[&str] = match method {
-            ops::SESSION_REFRESH
-                if self.world.serves(groups::PLAN_NOTES)
-                    || self.world.defects.plan_notes == Some("undeclared_policy") =>
-            {
-                &["plan", "policy", "generation", "system_note"]
-            }
-            ops::SESSION_REFRESH => &["plan", "policy", "generation"],
+            ops::SESSION_REFRESH if plan_notes => &["plan", "policy", "generation", "system_note"],
+            ops::SESSION_REFRESH => &["plan", "policy", "generation", "refetch"],
             ops::SESSION_REFRESH_POLICY => &["generation", "policy", "send_id"],
             _ => &["send_id"],
         };
@@ -330,10 +341,7 @@ impl Module {
             ));
         }
         match method {
-            ops::SESSION_REFRESH
-                if self.world.serves(groups::PLAN_NOTES)
-                    || self.world.defects.plan_notes == Some("undeclared_policy") =>
-            {
+            ops::SESSION_REFRESH if plan_notes => {
                 let request: PlanNotesRefreshRequest = match serde_json::from_value(params) {
                     Ok(request) => request,
                     Err(error) => return Ok(missing(error)),
@@ -441,6 +449,12 @@ impl Module {
             return Ok(invalid(field));
         }
         let defects = &self.world.defects;
+        if let Err(field) = check_refetch(
+            request.refetch.as_deref(),
+            self.world.serves(groups::TOOL_VERSIONS),
+        ) {
+            return Ok(invalid(field));
+        }
         let next_item = request
             .plan
             .get("compaction_item")
@@ -470,15 +484,17 @@ impl Module {
         }
         let change = &sess.change;
         let digest = plan_digest(&request.plan);
-        let earlier = change
-            .refreshes
-            .get(&request.generation)
-            .map(|(digest, policy, _)| (digest.as_str(), policy.as_str()));
-        let order = match refresh_order(
+        let earlier =
+            change
+                .refreshes
+                .get(&request.generation)
+                .map(|(digest, policy, refetch, _)| {
+                    (digest.as_str(), policy.as_str(), refetch.as_deref())
+                });
+        let order = match refresh_order_with_refetch(
             change.accepted,
             request.generation,
-            &digest,
-            &request.policy,
+            (&digest, &request.policy, request.refetch.as_deref()),
             earlier,
         ) {
             RefreshOrder::Repeat if defects.refresh_repeat_refused => RefreshOrder::Stale,
@@ -488,7 +504,7 @@ impl Module {
         match order {
             RefreshOrder::Repeat => {
                 return Ok(Reply::Response(
-                    change.refreshes[&request.generation].2.clone(),
+                    change.refreshes[&request.generation].3.clone(),
                 ))
             }
             RefreshOrder::Stale => {
@@ -499,7 +515,31 @@ impl Module {
             }
             RefreshOrder::New => {}
         }
-        let (names, definitions) = offered(&request.plan);
+        let optional_tool_item = match kept_items::fetch(
+            self,
+            session,
+            &request.plan,
+            [
+                change
+                    .pending
+                    .as_ref()
+                    .and_then(|pending| pending.optional_tool_item.as_ref()),
+                change.optional_tool_item.as_ref(),
+            ],
+            request.refetch.as_deref(),
+        ) {
+            Ok(item) => item,
+            Err(reply) => return Ok(reply),
+        };
+        let (mut names, mut definitions) = offered(&request.plan);
+        if let Some(item) = &optional_tool_item {
+            names.extend(
+                item.definitions()
+                    .iter()
+                    .map(|definition| definition.name.clone()),
+            );
+            definitions.extend_from_slice(item.definitions());
+        }
         let outside = if defects.host_set_by_name_only {
             let host: Vec<String> = host_tools().into_iter().map(|tool| tool.name).collect();
             names
@@ -532,6 +572,7 @@ impl Module {
             && outside.is_empty()
             && system_text == change.applied_system_text.as_deref();
         let applies = request.policy == rungs::IMMEDIATELY
+            || (optional_tool_item.is_some() && surface_unchanged)
             || change.flush
             || defects.refresh_claims_next_run
             || (notes && change.notes_apply_next_run(surface_unchanged, defects));
@@ -550,6 +591,7 @@ impl Module {
                     "selection": selection,
                     "compaction_item": next_item,
                     "policy": request.policy, "digest": digest, "tools": names,
+                    "refetch": request.refetch, "optional_tool_item": optional_tool_item,
                     "senders": request.plan.get("senders").cloned().unwrap_or_else(|| json!([])),
                     "defer_senders": defects.refreshed_senders_wait_for_next_run,
                     "readers": request.plan.get("readers"),
@@ -690,6 +732,7 @@ impl Module {
         let flush = change.flush && !defects.flush_ignored;
         let immediate = change.pending.as_ref().is_some_and(|pending| {
             pending.policy == rungs::IMMEDIATELY && !defects.immediately_waits_for_rebuild
+                || pending.optional_tool_item.is_some() && pending.surface_unchanged
                 || pending.policy == NOTES_UNTIL_REBUILD
                     && (defects.plan_notes == Some("early_apply")
                         || change.notes_apply_next_run(pending.surface_unchanged, defects))
@@ -827,6 +870,10 @@ impl Module {
             return baseline;
         };
         let change = &sess.change;
+        if let Some(item) = &change.optional_tool_item {
+            item.baseline(&mut baseline);
+            baseline.tool_names = sess.tools.clone();
+        }
         if change.mid_run_apply {
             baseline
                 .session_capabilities
