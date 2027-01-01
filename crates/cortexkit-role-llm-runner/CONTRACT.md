@@ -5286,7 +5286,10 @@ A runner that declares `retract` serves `session.retract`.
   with `route_decision_id` on an account that routing hasn't granted for this very run and decision. A decision can be restricted, for example to what
   costs nothing extra (routing §5.7), and before routing's first answer the runner can't know that. So while routing can't be asked, or its answer can't be read, the
   run waits by the rules for an unreachable routing and never goes on with the chat's previous account or one of the runner's own. A
-  grant that the runner has stored for the run counts until its lease ends, as always. A sender relies on this only where the group is declared.
+  grant for this run and decision counts for the whole run, also after a restart or a pause, until routing refuses it, or the run takes another
+  account that routing gave it, or the account fails. The lease (`lease_valid_until_ms`) doesn't bound it (routing §9.1). An admission that
+  hasn't started counts only until `admission_valid_until_ms`. Started means that the runner has begun to use it, also when routing hears of it
+  late. A sender relies on this only where the group is declared.
 
 - [pinned] A runner declaring `routed_accounts` lists in
   `role.describe.routed_accounts` the sign-in methods for which it admits and
