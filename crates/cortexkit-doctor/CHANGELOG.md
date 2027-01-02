@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.13
+
+- The password window of a repair names the part as a person knows it, such as "CortexKit Connected Devices", and no longer by its module id.
+
 ## 0.7.12
 
 - Long repairs can stay alive by reporting advancing `module::progress` steps to

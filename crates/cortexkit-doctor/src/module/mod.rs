@@ -2,6 +2,8 @@
 
 mod command;
 mod confirmation;
+#[cfg(feature = "presence")]
+mod names;
 mod progress;
 mod stdout;
 
