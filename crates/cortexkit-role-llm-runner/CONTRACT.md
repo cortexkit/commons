@@ -2234,6 +2234,20 @@ display-ready row for an app's reader on a runner declaring
   in the same session), and only when that part's whole text equals one of the
   four constants byte for byte. Claude Code's tool-result texts for calls cut
   by the stop are tool results, not host text, and carry no code.
+  `UNANSWERED_FILLER` (`unanswered_filler`, added in 0.10.140) identifies a reply
+  that the host wrote itself in place of an answer. A runner sets it on every part
+  of such an `assistant` entry, and only when the host marks the row as its own and
+  not as an error (Claude Code: model `<synthetic>`, `isApiErrorMessage` false) and
+  the whole text equals `UNANSWERED_FILLER_TEXT` (`No response requested.`, no
+  trailing newline). A reader shows nothing for it.
+  `REQUEST_REFUSED` (`request_refused`, added in 0.10.140) identifies the host's
+  text for a model request that was refused; the run's end says why. A runner sets
+  it on every part of such an `assistant` entry, and only when the host itself
+  marks the row as such an error (Claude Code: model `<synthetic>`,
+  `isApiErrorMessage` true). It has no text constant, because the host's text
+  varies. A reader may show that the turn failed, never the text as the model's
+  words.
+  Neither counts as a reply when a reader works out where a turn ends.
 - [pinned] Readers draw a host part as a host note or hide it, never as the
   sender's or model's words, including on an assistant row. A reader quoting
   a user entry as the person's words MUST omit host parts; a reader quoting

@@ -556,3 +556,13 @@ fn host_parts_assistant_reasoning_and_tag_answer_round_trip() {
         answer
     );
 }
+
+#[test]
+fn replies_that_the_host_writes_itself_have_their_codes() {
+    assert_eq!(host_codes::UNANSWERED_FILLER, "unanswered_filler");
+    assert_eq!(host_codes::UNANSWERED_FILLER_TEXT, "No response requested.");
+    assert_eq!(host_codes::REQUEST_REFUSED, "request_refused");
+    for code in [host_codes::UNANSWERED_FILLER, host_codes::REQUEST_REFUSED] {
+        host_codes::check(true, Some(code)).unwrap();
+    }
+}

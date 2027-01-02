@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.155
+
+- Uses contract 0.10.140 (the host codes `unanswered_filler` and `request_refused`).
+
 ## 0.19.154
 
 - `wait_for_account_repeat_keeps_first_decision` waits until the run has finished before it compares a repeated send with the first answer. A run that ended in between was reported as a different state.
