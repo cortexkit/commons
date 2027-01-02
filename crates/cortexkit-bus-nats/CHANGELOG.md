@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.13
+
+- After a delivery from outside the cursor's own stream was dropped, a genuine one could go to the
+  given-up request and arrive only after the consumer's acknowledgement time.
+
 ## 0.5.12
 
 - `NatsConnection::subscribe` fails as unavailable when the server doesn't confirm it within the

@@ -142,6 +142,12 @@ pub(crate) async fn fetch_genuine(
             message.map_err(|error| map_operation_error(operation, error, &mut events))?;
         let Some((stream_sequence, delivered)) = origin.classify(&message) else {
             origin.drop_foreign(connection, message.subject.as_str());
+            // The server still holds this batch's request. The client gives up the batch's
+            // inbox in a task of its own, and until the server hears of it, a genuine
+            // delivery can go there and come again only after the acknowledgement time. Let
+            // that task run before the next request.
+            drop(messages);
+            tokio::task::yield_now().await;
             continue;
         };
         return Ok(Some(GenuineDelivery {
