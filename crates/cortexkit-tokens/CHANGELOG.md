@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3
+
+- Add `Vocabulary`: a family's vocabulary that the caller loads, counts with
+  and frees by dropping it. `count` still keeps what it used until the process
+  ends. Counts and labels are unchanged.
+
 ## 0.2.2
 
 - This crate no longer depends on `serde`; only its tests use it.

@@ -40,7 +40,7 @@ mod normalize;
 
 use std::sync::LazyLock;
 
-use engine::VocabCore;
+pub(crate) use engine::VocabCore;
 use normalize::{FrameParams, nfc_units, raw_head_space_units, stream_norm, trim_end_ws};
 
 use crate::utok::utf::Unit;
@@ -72,17 +72,21 @@ pub enum Family {
     V5Sonnet,
 }
 
-static CORE_V3: LazyLock<VocabCore> = LazyLock::new(|| {
+static CORE_V3: LazyLock<VocabCore> = LazyLock::new(core_v3);
+
+fn core_v3() -> VocabCore {
     // cortexkit-tokens: Use the pure-Rust decoder in `utok::zst`, which needs no C toolchain (was `zstd::decode_all`).
     let raw = crate::utok::zst::decode_all(&include_bytes!("../../../data/ctok_v3.bin.zst")[..]);
     VocabCore::parse(&raw)
-});
+}
 
-static CORE_V47: LazyLock<VocabCore> = LazyLock::new(|| {
+static CORE_V47: LazyLock<VocabCore> = LazyLock::new(core_v47);
+
+fn core_v47() -> VocabCore {
     // cortexkit-tokens: Use the pure-Rust decoder in `utok::zst`, which needs no C toolchain (was `zstd::decode_all`).
     let raw = crate::utok::zst::decode_all(&include_bytes!("../../../data/ctok_v4_7.bin.zst")[..]);
     VocabCore::parse(&raw)
-});
+}
 
 impl Family {
     fn core(self) -> &'static VocabCore {
@@ -92,8 +96,17 @@ impl Family {
         }
     }
 
-    fn params(self) -> FrameParams {
-        let mut p = self.core().frame_params();
+    // cortexkit-tokens: a table of its own, for `crate::Vocabulary`.
+    /// Decode this family's table anew, outside the process-wide ones.
+    pub(crate) fn load(self) -> VocabCore {
+        match self {
+            Self::V3 => core_v3(),
+            Self::V47 | Self::V5 | Self::V5Sonnet => core_v47(),
+        }
+    }
+
+    fn params(self, core: &VocabCore) -> FrameParams {
+        let mut p = core.frame_params();
         if matches!(self, Self::V5 | Self::V5Sonnet) {
             // The 5-series reuses v4.7's vocabulary; only the message frame
             // differs (ctok's `FAMILIES` overrides plus the live-measured
@@ -125,8 +138,18 @@ impl Family {
 /// fragments. Valid text counts flavor-invariantly; malformed units decode
 /// permissively as U+FFFD (utf.rs semantics).
 pub fn content_token_count<U: Unit>(units: &[U], family: Family) -> u32 {
-    let core = family.core();
-    let p = family.params();
+    content_token_count_with(family.core(), units, family)
+}
+
+// cortexkit-tokens: the table is an argument, for `crate::Vocabulary`.
+/// [`content_token_count`] with a table that the caller holds. `core` must be
+/// `family`'s own.
+pub(crate) fn content_token_count_with<U: Unit>(
+    core: &VocabCore,
+    units: &[U],
+    family: Family,
+) -> u32 {
+    let p = family.params(core);
     let head_space = raw_head_space_units(units);
     let mut tiler = core.tiler();
     if p.ladder {
@@ -151,7 +174,7 @@ pub fn content_token_count<U: Unit>(units: &[U], family: Family) -> u32 {
 // Exercised by the fixture tests; `lib.rs` only routes content counts.
 #[cfg_attr(not(test), allow(dead_code, reason = "used only by fixture tests"))]
 pub fn message_token_count<U: Unit>(units: &[U], family: Family) -> u32 {
-    content_token_count(units, family) + family.params().message_overhead
+    content_token_count(units, family) + family.params(family.core()).message_overhead
 }
 
 #[cfg(test)]
