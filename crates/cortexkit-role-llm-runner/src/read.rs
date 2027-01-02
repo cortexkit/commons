@@ -2369,6 +2369,11 @@ pub struct HeadMeta {
     /// Zero means none. The border can move in either direction at one history version.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sealed_through: Option<u64>,
+    /// Why this chat's older messages can't be packed now
+    /// (`sealed_history.blocked`, CONTRACT §9.31.3). Absence promises nothing:
+    /// it also means that nobody has looked yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seal_blocked: Option<crate::sealed::SealBlocked>,
 }
 
 /// Host degradation under `restart_survival`. Other values remain readable
@@ -2631,6 +2636,7 @@ impl HeadMeta {
             reasoning_pruned: None,
             sealed_formats: None,
             sealed_through: None,
+            seal_blocked: None,
         }
     }
 
@@ -2641,6 +2647,11 @@ impl HeadMeta {
 
     pub fn with_sealed_through(mut self, sealed_through: u64) -> Self {
         self.sealed_through = Some(sealed_through);
+        self
+    }
+
+    pub fn with_seal_blocked(mut self, blocked: crate::sealed::SealBlocked) -> Self {
+        self.seal_blocked = Some(blocked);
         self
     }
 

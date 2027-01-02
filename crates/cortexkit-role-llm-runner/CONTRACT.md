@@ -9733,6 +9733,22 @@ Message numbers, `§N§` numbers, message ids and call keys keep counting across
 - [pinned] `sealed_history.seal_limit`: a runner seals only up to the cut of the view it applies, and it waits while a newer view that the provider offered is unanswered, because that view may still name parts there. A `harness_move.freeze` with `sealed` counts as a step boundary: an idle source applies a view that it accepted and that still fits before it determines the border.
 - [pinned] `sealed_history.ahead`: a runner may write and compare messages after that limit into its store ahead of time, for example when the harness is about to destroy its own copy. It neither announces nor serves them as sealed: `sealed_through`, part ids and row shape stay as if they weren't there. It may take the content of a destroyed message from there.
 - [pinned] `sealed_history.not_needed`: no model request ever needs a sealed message. When a part can't be read, sending goes on, and only reads of closed messages are refused.
+- [pinned] `sealed_history.reasons` (added in 0.10.138): `sealed_history_unavailable` (§9.31.4) says in `reason` why the chat can't be sealed. `sealed::unavailable_reasons` has the words.
+  - Lasting, because time alone doesn't end them:
+    - `calls_unanswered`: the last sealed message holds a call whose answer came after the border. The next summary moves the border past it.
+    - `cut_not_sealed`: a summary applies, but no message can stay before its cut. A later summary with a later cut ends it.
+    - `enrollment_not_sealed`: the chat's parts are still counted by an older agreement with its compaction provider. The next summary ends it.
+    - `no_message_ids`: the last sealed message is from before messages had ids. A summary that ends at a newer message ends it.
+    - `incomplete`: the chat's parts don't follow each other without a gap.
+    - `unsupported`: a message holds something that this version of the runner can't seal, or the chat's numbering can't be kept. Only another version ends it.
+    - `damaged`: the sealed files don't hold what the chat holds or can't be read, and sealing them again isn't possible or failed, too.
+  - Passing, because a minute later the same request may work: `key_unavailable` (the vault gives no key), `io` (the chat or its files can't be read or written right now), `not_enough_space` (too little room on the disk; `detail` may add `free_bytes` and `needed_bytes`).
+  - A runner adds a word here before it answers one. A reader takes a word that it doesn't know for "can't change now" and says nothing about when that ends.
+- [pinned] `sealed_history.blocked` (added in 0.10.138): `session.head` may carry `seal_blocked: {reason, message?}`, so that a person learns before the press that this chat can't change its program now. It needs no capability.
+  - It is present only when a `harness_move.freeze` with `sealed` at this moment would be refused `sealed_history_unavailable` for a lasting reason, and `reason` is that word. A chat that doesn't depend on its parts (`sealed_history.depends`) never has it, because it can move whole.
+  - Absent promises nothing: a passing cause leaves it out, and so does a runner that hasn't looked yet or can't tell without reading through the chat. A runner that seals only when a summary is applied answers it from the same state as the refusal, and that is enough.
+  - `message` is the runner's own English sentence on the cause, at most 512 bytes, for details and support. It may name a message's number, never the chat's words, a path or a key.
+  - It is a hint. The freeze itself decides, and a coordinator doesn't skip its checks because the member is absent.
 
 #### 9.31.4 The move
 

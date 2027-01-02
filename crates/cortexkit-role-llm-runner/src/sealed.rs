@@ -5,8 +5,10 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+mod blocked;
 mod formats;
 mod wire;
+pub use blocked::{unavailable_reasons, SealBlocked};
 pub use formats::{check_formats, missing_format, Formats, MissingFormat};
 pub use wire::*;
 
