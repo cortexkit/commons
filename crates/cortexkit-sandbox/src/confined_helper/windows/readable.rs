@@ -1,13 +1,11 @@
 use super::{
     cache, check, check_cancellation, readable_error, AsRawHandle, ConfineStartError,
-    ConfinedHelperOptions, FromRawHandle, OwnedHandle,
+    ConfinedHelperOptions, OwnedHandle,
 };
 use std::io;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
-use windows_sys::Win32::Foundation::{
-    LocalFree, GENERIC_EXECUTE, GENERIC_READ, HANDLE, INVALID_HANDLE_VALUE,
-};
+use windows_sys::Win32::Foundation::{LocalFree, GENERIC_EXECUTE, GENERIC_READ, HANDLE};
 use windows_sys::Win32::Security::Authorization::*;
 use windows_sys::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
 use windows_sys::Win32::Security::*;
@@ -45,10 +43,12 @@ pub(super) fn prepare(
         options.check_cancelled()?;
         let directory = opened.map_err(|error| readable_error(path, error))?;
         let policy = (|| {
-            let acl = Dacl::read(directory.handle.as_raw_handle())?;
+            let acl = Dacl::read(directory.handle.as_raw_handle())
+                .map_err(during("read the folder's permissions"))?;
             acl.validate(&account)?;
             check_cancellation(options)?;
             Capability::derive(directory.handle.as_raw_handle(), &account)
+                .map_err(during("name the folder's capability"))
         })();
         options.check_cancelled()?;
         policies.push(policy.map_err(|error| readable_error(path, error))?);
@@ -73,7 +73,8 @@ pub(super) fn prepare(
 
 impl Directory {
     fn open(path: &Path, options: &ConfinedHelperOptions) -> io::Result<Self> {
-        let parents = cache::pin_ancestors(path, options)?;
+        let parents =
+            cache::pin_ancestors(path, options).map_err(during("open the folders above"))?;
         check_cancellation(options)?;
         let handle = cache::open(
             path,
@@ -81,12 +82,7 @@ impl Directory {
             FILE_SHARE_READ | FILE_SHARE_WRITE,
             true,
         )
-        .map_err(|error| {
-            io::Error::new(
-                error.kind(),
-                format!("open existing local directory: {error}"),
-            )
-        })?;
+        .map_err(during("open existing local directory"))?;
         Ok(Self {
             path: path.to_owned(),
             handle,
@@ -107,21 +103,17 @@ impl Directory {
         }
         let mut updated = access.with_grant(capability.sid())?;
         check_cancellation(options)?;
-        // Reopen the same directory, not its name, and request WRITE_DAC only
-        // if the folder does not already have the matching capability ACE.
-        // SAFETY: the source handle is live and success transfers ownership.
-        let handle = unsafe {
-            ReOpenFile(
-                self.handle.as_raw_handle(),
-                WRITE_DAC,
-                FILE_SHARE_READ | FILE_SHARE_WRITE,
-                FILE_FLAG_BACKUP_SEMANTICS,
-            )
-        };
-        if handle == INVALID_HANDLE_VALUE {
-            return Err(io::Error::last_os_error());
-        }
-        let handle = unsafe { OwnedHandle::from_raw_handle(handle) };
+        // Ask for WRITE_DAC only if the folder does not already have the matching
+        // capability ACE. The name still means the same folder: `self` holds it and every
+        // folder above it open without sharing deletion, so none can be renamed.
+        // (ReOpenFile on the folder's handle is refused with "Access is denied".)
+        let handle = cache::open(
+            &self.path,
+            READ_CONTROL | WRITE_DAC,
+            FILE_SHARE_READ | FILE_SHARE_WRITE,
+            true,
+        )
+        .map_err(during("open the folder to change its permissions"))?;
         check_cancellation(options)?;
         // SAFETY: Windows copies the live ACL. Only its DACL is changed, with
         // normal NTFS inheritance (protected children keep their own DACLs).
@@ -136,6 +128,7 @@ impl Directory {
                 null(),
             )
         })
+        .map_err(during("change the folder's permissions"))
     }
 }
 
@@ -424,6 +417,12 @@ unsafe fn allow_fields(header: *const ACE_HEADER) -> (u32, PSID) {
     // SAFETY: callers select ACCESS_ALLOWED_ACE_TYPE from a kernel ACL.
     // SidStart is the beginning of the variable-length SID in this ACE.
     unsafe { ((*ace).Mask, (&raw const (*ace).SidStart).cast_mut().cast()) }
+}
+
+/// Windows answers most of these calls with "Access is denied", so the error says which
+/// one it was.
+fn during(step: &'static str) -> impl Fn(io::Error) -> io::Error {
+    move |error| io::Error::new(error.kind(), format!("{step}: {error}"))
 }
 
 fn win32(error: u32) -> io::Result<()> {

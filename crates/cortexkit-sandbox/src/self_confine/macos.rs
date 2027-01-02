@@ -35,6 +35,11 @@ pub(crate) fn confine(readable: &[PathBuf]) -> Result<(), SelfConfineError> {
         )
         .unwrap();
     }
+    if !readable.is_empty() {
+        // The loader hands a library's signature to the kernel and asks whether this
+        // process may load it, both through fcntl. macOS 15 refuses the library otherwise.
+        profile.push_str("(allow system-fcntl (fcntl-command F_ADDFILESIGS_RETURN F_CHECK_LV))\n");
+    }
     seatbelt::apply_native(profile)
         .map_err(|detail| SelfConfineError::SetupFailed("apply the Seatbelt profile", detail))
 }
