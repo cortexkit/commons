@@ -524,8 +524,8 @@ async fn status_of_params<S: LlmRunnerSubject<Route: RunnerRoute>>(
     decode("session.send resend", body)
 }
 
-/// Poll until `prompt` appears once in the transcript and the send's status
-/// is no longer `pending`, then confirm the answers stay settled.
+/// Poll until `prompt` appears once and the send has been delivered. Its
+/// run may still be in progress.
 async fn wait_delivered_state<S: LlmRunnerSubject<Route: RunnerRoute>>(
     case: &Case<'_, S>,
     session: &Session<S::Route>,
@@ -533,18 +533,34 @@ async fn wait_delivered_state<S: LlmRunnerSubject<Route: RunnerRoute>>(
     send_id: &str,
     resend_params: &Value,
 ) -> Result<SendReply, String> {
+    wait_for_send_state(case, session, prompt, send_id, resend_params, |state| {
+        state != send_states::PENDING
+    })
+    .await
+}
+
+/// Poll until the prompt has been delivered once and the receipt satisfies the
+/// requested state. Delivery alone is not enough for comparisons across calls.
+async fn wait_for_send_state<S: LlmRunnerSubject<Route: RunnerRoute>>(
+    case: &Case<'_, S>,
+    session: &Session<S::Route>,
+    prompt: &str,
+    send_id: &str,
+    resend_params: &Value,
+    expected: impl Fn(&str) -> bool,
+) -> Result<SendReply, String> {
     let mut last = String::new();
     for _ in 0..MAX_POLLS {
         let count = prompt_count(&session.route, prompt).await?;
         let status = status_of_params(case, &session.route, send_id, resend_params).await?;
         last = format!("prompt count {count}, status {status:?}");
-        if count == 1 && status.state != send_states::PENDING {
+        if count == 1 && expected(&status.state) {
             for _ in 0..3 {
                 case.subject.pause().await;
             }
             let after_count = prompt_count(&session.route, prompt).await?;
             let after = status_of_params(case, &session.route, send_id, resend_params).await?;
-            if after_count == 1 && after.state != send_states::PENDING {
+            if after_count == 1 && expected(&after.state) {
                 return Ok(after);
             }
             last = format!("after settling: prompt count {after_count}, status {after:?}");
@@ -832,7 +848,10 @@ async fn repeat_keeps_first<S: LlmRunnerSubject<Route: RunnerRoute>>(
     if !release(case, &session.name).await? {
         return Ok(inapplicable("release_account_wait"));
     }
-    let settled = wait_delivered_state(case, &session, &prompt, &send_id, &with_params).await?;
+    let settled = wait_for_send_state(case, &session, &prompt, &send_id, &with_params, |state| {
+        state == send_states::FINISHED
+    })
+    .await?;
     let settled_status = status_of_params(case, &session.route, &send_id, &with_params).await?;
     assert_same_send_state("settled reference", &settled_status, &settled)?;
     for (member, params) in [(false, without_params.clone()), (true, with_params.clone())] {
@@ -861,25 +880,21 @@ async fn repeat_keeps_first<S: LlmRunnerSubject<Route: RunnerRoute>>(
     let plain_id = case.mint.next("plain-repeat-send");
     let plain_params = params_with_wait(case, &plain_session, &plain_prompt, &plain_id, false);
     let member_params = params_with_wait(case, &plain_session, &plain_prompt, &plain_id, true);
-    let plain_first = send_ok(
+    send_ok(
         &plain_session,
         plain_params.clone(),
         "first send without member",
     )
     .await?;
-    let plain_settled =
-        if plain_first.state == send_states::PENDING || plain_first.delivered.is_none() {
-            wait_delivered_state(
-                case,
-                &plain_session,
-                &plain_prompt,
-                &plain_id,
-                &plain_params,
-            )
-            .await?
-        } else {
-            plain_first
-        };
+    let plain_settled = wait_for_send_state(
+        case,
+        &plain_session,
+        &plain_prompt,
+        &plain_id,
+        &plain_params,
+        |state| state == send_states::FINISHED,
+    )
+    .await?;
     let plain_reference =
         status_of_params(case, &plain_session.route, &plain_id, &plain_params).await?;
     assert_same_send_state("plain settled reference", &plain_settled, &plain_reference)?;
