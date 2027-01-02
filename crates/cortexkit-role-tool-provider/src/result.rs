@@ -474,7 +474,7 @@ pub fn validate(result: &ToolResult) -> Result<(), ResultProblem> {
                 if !is_standard_base64(&image.data) {
                     return Err(problem(member("data"), "must be raw standard base64"));
                 }
-                if !is_typed_image_mime(&image.mime_type) {
+                if !is_image_mime_type(&image.mime_type) {
                     return Err(problem(
                         member("mimeType"),
                         "must be image/png, image/jpeg, image/webp or image/gif",
@@ -605,7 +605,8 @@ fn is_standard_base64(data: &str) -> bool {
     }
 }
 
-fn is_typed_image_mime(mime_type: &str) -> bool {
+/// Whether `mime_type` is one of the picture types of `tool-result/v1`.
+pub fn is_image_mime_type(mime_type: &str) -> bool {
     matches!(
         mime_type,
         "image/png" | "image/jpeg" | "image/webp" | "image/gif"
@@ -878,7 +879,7 @@ fn legacy_parts(parts: &[Value]) -> Option<Vec<LegacyPart<'_>>> {
                     {
                         Some(LegacyPart::AdapterMedia)
                     }
-                    (Some(width), Some(height)) if is_typed_image_mime(mime_type) => {
+                    (Some(width), Some(height)) if is_image_mime_type(mime_type) => {
                         let width = width.as_u64().filter(|&width| width > 0)?;
                         let height = height.as_u64().filter(|&height| height > 0)?;
                         Some(LegacyPart::Image(LegacyImage {

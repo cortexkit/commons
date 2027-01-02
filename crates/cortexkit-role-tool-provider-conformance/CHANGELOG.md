@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.56
+
+- Follows the contract 0.15.51.
+
 ## 0.15.55
 
 - Checks tool-provider contract 0.15.50.

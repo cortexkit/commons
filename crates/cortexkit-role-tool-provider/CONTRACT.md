@@ -1158,11 +1158,12 @@ responsibilities, not behaviors checked by this provider kit.
 
 - A call is a route `REQUEST` whose body is subc-protocol's
   `ToolCallRequest`: `{name, arguments, tool_call_id?, progress_token?,
-  call_key?, schema_pin?}`, plus the optional top-level `fork_id` and `step`
-  defined by this role, not by subc-protocol. Decode `call::fork_id` and
-  `call::step` from the same body alongside `ToolCallRequest`; the latter
-  decodes leniently and older readers ignore both members. `call::fork_body`
-  and `call::step_body` build the extended body without changing
+  call_key?, schema_pin?}`, plus the optional top-level `fork_id`, `step` and
+  `image_types` defined by this role, not by subc-protocol. Decode
+  `call::fork_id`, `call::step` and `call::image_types` from the same body
+  alongside `ToolCallRequest`; the latter decodes leniently and older readers
+  ignore these members. `call::fork_body`, `call::step_body` and
+  `call::image_types_body` build the extended body without changing
   subc-protocol's public type.
 - [pinned] `fork_id` has the same alphabet and bound as `call_key`: 1–256
   bytes, printable ASCII 0x21–0x7E. A present malformed value, including null
@@ -1219,6 +1220,31 @@ responsibilities, not behaviors checked by this provider kit.
   from a program, or any other call that no model message holds, carries
   none. `test-vectors/tool-provider-v1/call-step.json` pins valid members and
   each refusal.
+- [pinned] `image_types` (0.15.51) lists the picture types that the model
+  which asked for this call takes, as MIME types, for example
+  `["image/png","image/jpeg","image/webp"]`. It is on the call and not in
+  `tool.catalog`, because a runner does not ask for the catalog again when
+  only the model changes.
+  - The runner sends it only when it knows the list for the model of the step
+    that holds the call, and omits it otherwise. An empty list says that the
+    model takes no pictures.
+  - With the member, a provider may answer with any `tool-result/v1` image
+    type on the list. A type that is not on the list may be `image/png` or
+    `image/jpeg` only, as without the member. A provider may also leave a
+    picture out and say so in text when the list is empty.
+  - Without the member, a provider that would pick a smaller type sends
+    `image/png` or `image/jpeg`. A tool whose only output is another type
+    answers as it did before this member existed.
+  - It is a hint about size and never fails a call: a provider treats a
+    malformed value as absent and skips entries that it does not know.
+  - A chat can change its model later. The runner that sends the member
+    handles, at each request, a recorded picture of a type that the model of
+    that request does not take (a converted picture or a text note in its
+    place), and never changes the recorded result for it.
+  - A provider that relays the call to another provider may pass the member on
+    when that provider's pictures go back to the same model. A call that no
+    model message holds carries none.
+  `test-vectors/tool-provider-v1/call-image-types.json` pins the readings.
 - `call_key` (subc-protocol 0.26.0) is opaque, 1 to 256 bytes, each printable
   ASCII from 0x21 to 0x7E; space is not allowed. A present but malformed key
   is refused as `invalid_request` with `detail: {field: "call_key"}`. A call

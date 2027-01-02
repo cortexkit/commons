@@ -455,6 +455,27 @@ struct SpendingPause<R> {
     before: BillingOwnerActivity,
 }
 
+/// A question that said `card: "never"` opens no card, so its pause names none.
+fn valid_pause_card(policy: Option<&str>, card_id: Option<&str>) -> bool {
+    match policy {
+        Some("never") => card_id.is_none(),
+        _ => card_id == Some("open-card"),
+    }
+}
+
+#[test]
+fn a_pause_names_the_open_card_when_its_question_allowed_one() {
+    assert!(valid_pause_card(None, Some("open-card")));
+    assert!(!valid_pause_card(None, Some("another-card")));
+    assert!(!valid_pause_card(None, None));
+}
+
+#[test]
+fn a_pause_names_no_card_when_its_question_forbade_one() {
+    assert!(valid_pause_card(Some("never"), None));
+    assert!(!valid_pause_card(Some("never"), Some("open-card")));
+}
+
 async fn spending_pause<S: LlmRunnerSubject<Route: RunnerRoute>>(
     case: &Case<'_, S>,
     name: &str,
@@ -483,7 +504,15 @@ async fn spending_pause<S: LlmRunnerSubject<Route: RunnerRoute>>(
             let pending = result
                 .spend_limit
                 .ok_or("paused run has no spending limit")?;
-            if pending.card_id.as_deref() != Some("open-card")
+            let last_question = peer
+                .requests()
+                .into_iter()
+                .rev()
+                .find(|(method, _)| method == "budget.verdict");
+            let policy = last_question
+                .as_ref()
+                .and_then(|(_, question)| question["card"].as_str());
+            if !valid_pause_card(policy, pending.card_id.as_deref())
                 || serde_json::to_value(pending.limit).map_err(|e| e.to_string())? != limit
             {
                 return Err("paused run did not carry the pending card and its limit".into());
