@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.152
+
+- Takes the runner contract 0.10.138.
+
 ## 0.19.151
 
 - New case `app_readers_all_reads`: a reader named by the plan is refused none of the reads that the runner serves, and a module that the plan doesn't name is refused each of them.

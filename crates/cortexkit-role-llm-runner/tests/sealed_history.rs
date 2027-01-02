@@ -771,7 +771,7 @@ fn sealed_history_refusals_match_contract_and_retry_advice() {
         actual,
         [
             SealedHistoryRefusal::sealed_history_required(),
-            SealedHistoryRefusal::sealed_history_unavailable("comparison_failed"),
+            SealedHistoryRefusal::sealed_history_unavailable("unsupported"),
             SealedHistoryRefusal::harness_move_numbering_differs(1651),
             SealedHistoryRefusal::message_id_repeated("msg-1650"),
             SealedHistoryRefusal::undo_past_sealed(&through),
@@ -814,4 +814,23 @@ fn sealed_history_refusals_match_contract_and_retry_advice() {
         errors::SEALED_PART_UNREADABLE,
         None
     ));
+}
+
+#[test]
+fn a_blocked_chat_says_the_word_of_the_refusal_and_an_open_one_says_nothing() {
+    use cortexkit_role_llm_runner::sealed::{unavailable_reasons, SealBlocked};
+
+    let head = round_trip::<HeadMeta>("head-seal-blocked.json");
+    let blocked = SealBlocked::new(unavailable_reasons::UNSUPPORTED)
+        .with_message("Message 1402 can't be sealed: a call's result is in no message.");
+    assert_eq!(head.seal_blocked, Some(blocked.clone()));
+    let open = round_trip::<HeadMeta>("head-sealed-formats.json");
+    assert_eq!(open.seal_blocked, None);
+    assert_eq!(open.with_seal_blocked(blocked), head);
+
+    // A word from a newer runner reaches the reader unchanged.
+    let mut newer = serde_json::to_value(&head).unwrap();
+    newer["seal_blocked"] = serde_json::json!({"reason": "still_unknown"});
+    let newer: HeadMeta = serde_json::from_value(newer).unwrap();
+    assert_eq!(newer.seal_blocked, Some(SealBlocked::new("still_unknown")));
 }

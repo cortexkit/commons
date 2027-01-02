@@ -21,6 +21,7 @@ All ids and text are made up.
 - `freeze-too-large.json` says the measured size of a chat that is too large for it.
 - `freeze-no-seal.json` reports an idle freeze without sealed history.
 - `head-sealed-formats.json` is a `session.head` answer with the format names that a reader of this chat needs. The runner of `describe-member-formats.json` has them all.
+- `head-seal-blocked.json` is the same chat after its runner found a message that it can't seal: it can't change its program now, and the answer says why.
 - `freeze-formats.json` repeats those names, computed from the frozen session.
 - `export-package.jsonl` contains a sealed header and one unsealed entry after its border.
 - `export-package-compaction.jsonl` is the same package of a chat with a compaction provider: its header has `tag_floor`, and names the provider, the preset and the applied view.

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.138
+
+- `session.head` may carry `seal_blocked: {reason, message?}`: this chat can't change its program now, for a cause that time alone doesn't end, so that an app says so before the press. Optional, without a capability; absent promises nothing (`sealed_history.blocked`, §9.31.3).
+- The reasons of `sealed_history_unavailable` are listed for the first time, as lasting and passing ones (`sealed_history.reasons`, `sealed::unavailable_reasons`). The sample refusal names `unsupported` in place of a word that no runner answers.
+
 ## 0.10.137
 
 - `app_readers::admit` admits a plan's readers to every operation that is admitted like a read of the session: `session.outline`, `session.media_read`, `session.output_refs`, `session.output_ref_read`, `session.kept_parts`, `session.kept_part_file` and `session.kept_part_read` answered `false` for everybody, the owner included. `app_readers::SESSION_READS` is the list (§9.19).
