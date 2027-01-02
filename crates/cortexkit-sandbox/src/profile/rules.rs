@@ -43,6 +43,70 @@ impl NestedSocketScope {
     }
 }
 
+/// Protect directory entries without restricting file contents.
+///
+/// When Linux cannot confirm that a filesystem compares names byte for byte,
+/// protection also matches case and Unicode normalization variants. Exceptions
+/// still match only exact names. Linux reports the rule as unapplied if it
+/// cannot inspect the target or the kernel lacks killable notification waits.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DeleteRule {
+    /// Protect these directories, their ancestors and their contents.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub within: Vec<PathBuf>,
+    /// Exempt contents, but not the directory entries at these paths.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub allow: Vec<PathBuf>,
+    /// Exempt immediate dot-prefixed entries and their descendants.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub hidden_in: Vec<PathBuf>,
+    /// Close exceptions at these paths and below them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub deny: Vec<PathBuf>,
+}
+
+impl DeleteRule {
+    /// With no protected roots there are no names to protect or exempt.
+    pub fn is_empty(&self) -> bool {
+        self.within.is_empty()
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    fn canonicalize(&mut self) -> Result<(), SandboxProfileError> {
+        let mut resolved = Default::default();
+        for (paths, field) in [
+            (&mut self.within, "delete.within"),
+            (&mut self.allow, "delete.allow"),
+            (&mut self.hidden_in, "delete.hidden_in"),
+        ] {
+            *paths =
+                super::canonicalize_optional_paths(std::mem::take(paths), field, &mut resolved)?;
+        }
+        let denied = std::mem::take(&mut self.deny);
+        self.deny =
+            super::canonicalize_optional_paths(denied.clone(), "delete.deny", &mut resolved)?;
+        for path in denied {
+            // Removing a symlink operates on its entry, not its target. Keep
+            // both closed even if the entry is inside a permitted exception.
+            let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+                continue;
+            };
+            if std::fs::symlink_metadata(parent.join(name)).is_ok_and(|info| info.is_symlink()) {
+                let parent = canonicalize_required_dir(parent.to_path_buf(), "delete.deny")?;
+                self.deny.push(parent.join(name));
+            }
+        }
+        self.deny.sort_unstable();
+        self.deny.dedup();
+        Ok(())
+    }
+}
+
+fn delete_is_empty(rule: &Option<DeleteRule>) -> bool {
+    rule.as_ref().is_none_or(DeleteRule::is_empty)
+}
+
 /// Opt-in rules for a v2 launch envelope. This does not change `SandboxProfile`
 /// or the serialization of profiles sent without the envelope.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -112,6 +176,14 @@ pub struct SandboxOptionalRules {
         skip_serializing_if = "Option::is_none"
     )]
     pub announced_sockets: Option<AnnouncedSockets>,
+    /// Protect names against deletion, moves and replacement. No protection is
+    /// applied on Windows.
+    #[serde(
+        default,
+        deserialize_with = "named_option",
+        skip_serializing_if = "delete_is_empty"
+    )]
+    pub delete: Option<DeleteRule>,
 }
 
 impl SandboxOptionalRules {
@@ -207,6 +279,9 @@ impl SandboxOptionalRules {
         profile: &SandboxProfile,
     ) -> Result<(), SandboxProfileError> {
         self.validate(profile)?;
+        if let Some(delete) = self.delete.as_mut().filter(|rule| !rule.is_empty()) {
+            delete.canonicalize()?;
+        }
         for scope in &mut self.nested_socket_scopes {
             let directory = canonicalize_required_dir(
                 scope.directory.clone(),

@@ -154,6 +154,12 @@ fn sandbox_v2_seatbelt_profile_appends_exact_rules() {
             vec!["/fixture/told".into()],
             9,
         )),
+        delete: Some(crate::DeleteRule {
+            within: vec!["/fixture/home".into()],
+            allow: vec!["/fixture/home/project".into()],
+            hidden_in: vec!["/fixture/home".into()],
+            deny: vec!["/fixture/home/.credentials".into()],
+        }),
     };
     let legacy = seatbelt::render_profile(&profile).unwrap();
     assert!(legacy.contains("(deny network-outbound (path \"/fixture/socket\"))\n"));
@@ -187,6 +193,18 @@ fn sandbox_v2_seatbelt_profile_appends_exact_rules() {
             "(deny network*)\n",
             "(deny network-outbound (remote tcp \"localhost:4100\"))\n(deny network*)\n"
         ),
+    );
+    let explicitly_empty = SandboxOptionalRules {
+        delete: Some(crate::DeleteRule::default()),
+        ..Default::default()
+    };
+    assert_eq!(
+        serde_json::to_value(&explicitly_empty).unwrap(),
+        serde_json::json!({})
+    );
+    assert_eq!(
+        seatbelt::render(&profile, Some(&explicitly_empty), &[]).unwrap(),
+        seatbelt::render(&profile, Some(&SandboxOptionalRules::default()), &[]).unwrap()
     );
 }
 

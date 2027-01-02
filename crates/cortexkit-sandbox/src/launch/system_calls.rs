@@ -52,6 +52,7 @@ pub(crate) fn install(filter: Vec<libc::sock_filter>) -> Result<(), String> {
         unsafe { libc::prctl(libc::PR_SET_SECCOMP, mode, program) }.into()
     })
     .map(drop)
+    .map_err(|error| error.to_string())
 }
 
 /// Install a filter as [`install`] does, and return the descriptor on which the
@@ -59,9 +60,16 @@ pub(crate) fn install(filter: Vec<libc::sock_filter>) -> Result<(), String> {
 /// Whoever holds it decides about them, so it must not reach the program. A
 /// thread can have only one filter with such a descriptor.
 pub(super) fn install_with_listener(filter: Vec<libc::sock_filter>) -> Result<OwnedFd, String> {
+    install_with_listener_flags(filter, 0).map_err(|error| error.to_string())
+}
+
+pub(super) fn install_with_listener_flags(
+    filter: Vec<libc::sock_filter>,
+    extra_flags: libc::c_ulong,
+) -> std::io::Result<OwnedFd> {
     let listener = install_with(filter, |program| {
         let mode = libc::SECCOMP_SET_MODE_FILTER as libc::c_ulong;
-        let flags = libc::SECCOMP_FILTER_FLAG_NEW_LISTENER;
+        let flags = libc::SECCOMP_FILTER_FLAG_NEW_LISTENER | extra_flags;
         // SAFETY: as in `install`; `prctl` has no way to ask for the descriptor.
         unsafe { libc::syscall(libc::SYS_seccomp, mode, flags, program) }
     })?;
@@ -73,20 +81,22 @@ pub(super) fn install_with_listener(filter: Vec<libc::sock_filter>) -> Result<Ow
 fn install_with(
     mut filter: Vec<libc::sock_filter>,
     install: impl FnOnce(*const libc::sock_fprog) -> libc::c_long,
-) -> Result<libc::c_long, String> {
+) -> std::io::Result<libc::c_long> {
     if NATIVE_ARCH == 0 {
-        return Err("no system call filter for this processor".into());
+        return Err(std::io::Error::other(
+            "no system call filter for this processor",
+        ));
     }
     let program = libc::sock_fprog {
         len: filter.len() as libc::c_ushort,
         filter: filter.as_mut_ptr(),
     };
-    set_no_new_privs().map_err(|error| error.to_string())?;
+    set_no_new_privs()?;
     let answer = install(&program);
     if answer >= 0 {
         return Ok(answer);
     }
-    Err(std::io::Error::last_os_error().to_string())
+    Err(std::io::Error::last_os_error())
 }
 
 pub(crate) fn set_no_new_privs() -> std::io::Result<()> {

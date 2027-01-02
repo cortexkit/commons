@@ -34,6 +34,7 @@ const RECEIVE: u32 = request(READ_WRITE, size_of::<libc::seccomp_notif>(), 0);
 const ANSWER: u32 = request(READ_WRITE, size_of::<libc::seccomp_notif_resp>(), 1);
 const IS_VALID: u32 = request(WRITE, size_of::<u64>(), 2);
 const ADD_DESCRIPTOR: u32 = request(WRITE, size_of::<libc::seccomp_notif_addfd>(), 3);
+const SET_FLAGS: u32 = request(WRITE, size_of::<u64>(), 4);
 
 /// Room for a structure that a later kernel may have made longer.
 #[repr(C)]
@@ -48,6 +49,8 @@ pub(super) struct Call {
     pub id: u64,
     /// The calling thread, as this process sees its number.
     pub thread: libc::pid_t,
+    pub arch: u32,
+    pub number: u32,
     pub arguments: [u64; 6],
 }
 
@@ -56,6 +59,14 @@ pub(super) struct Call {
 pub(super) struct Listener(pub OwnedFd);
 
 impl Listener {
+    /// Ask Linux to prefer the same CPU when handing off and replying. Older
+    /// kernels ignore this optimization; notification semantics are unchanged.
+    pub fn prefer_current_cpu(&self) {
+        const SYNC_WAKE_UP: libc::c_ulong = 1;
+        // SAFETY: this ioctl takes the flag value, not a pointer.
+        let _ = unsafe { libc::ioctl(self.0.as_raw_fd(), SET_FLAGS as _, SYNC_WAKE_UP) };
+    }
+
     fn request<T>(&self, number: u32, argument: &mut T) -> io::Result<libc::c_int> {
         // SAFETY: every request here reads or writes the structure whose size is
         // in its number, and callers pass that structure, or a longer one.
@@ -71,6 +82,8 @@ impl Listener {
             Ok(_) => Ok(Some(Call {
                 id: room.value.id,
                 thread: room.value.pid as libc::pid_t,
+                arch: room.value.data.arch,
+                number: room.value.data.nr as u32,
                 arguments: room.value.data.args,
             })),
             Err(error) if matches!(error.raw_os_error(), Some(libc::ENOENT | libc::EINTR)) => {
@@ -148,8 +161,19 @@ pub(super) fn copy_descriptor(process: &OwnedFd, number: RawFd) -> io::Result<Ow
 
 /// Fill `bytes` from the memory of that thread, or fail.
 pub(super) fn read_memory(thread: libc::pid_t, from: u64, bytes: &mut [u8]) -> io::Result<()> {
+    if read_memory_part(thread, from, bytes)? != bytes.len() {
+        return Err(io::Error::from_raw_os_error(libc::EFAULT));
+    }
+    Ok(())
+}
+
+pub(super) fn read_memory_part(
+    thread: libc::pid_t,
+    from: u64,
+    bytes: &mut [u8],
+) -> io::Result<usize> {
     if bytes.is_empty() {
-        return Ok(());
+        return Ok(0);
     }
     let local = libc::iovec {
         iov_base: bytes.as_mut_ptr().cast(),
@@ -165,10 +189,7 @@ pub(super) fn read_memory(thread: libc::pid_t, from: u64, bytes: &mut [u8]) -> i
     if read < 0 {
         return Err(io::Error::last_os_error());
     }
-    if read as usize != bytes.len() {
-        return Err(io::Error::from_raw_os_error(libc::EFAULT));
-    }
-    Ok(())
+    Ok(read as usize)
 }
 
 /// A socket option that is a number.

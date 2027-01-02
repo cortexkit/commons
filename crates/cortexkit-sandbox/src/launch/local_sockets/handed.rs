@@ -18,6 +18,18 @@ pub(super) fn check_all(kept: &[RawFd]) -> Result<(), String> {
         .try_for_each(|descriptor| check_one(*descriptor))
 }
 
+pub(super) fn check_no_rings(kept: &[RawFd]) -> Result<(), String> {
+    [0, 1, 2]
+        .iter()
+        .chain(kept)
+        .try_for_each(|&descriptor| match is_ring(descriptor) {
+            Ok(false) => Ok(()),
+            Ok(true) => Err(format!("descriptor {descriptor} is an io_uring ring")),
+            Err(error) if error.kind() == io::ErrorKind::NotFound && descriptor < 3 => Ok(()),
+            Err(error) => Err(format!("descriptor {descriptor} can't be checked: {error}")),
+        })
+}
+
 fn check_one(descriptor: RawFd) -> Result<(), String> {
     match reason(descriptor) {
         Ok(None) => Ok(()),

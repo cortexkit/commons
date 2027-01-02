@@ -268,6 +268,62 @@ let bytes = serde_json::to_vec(&rules.with_profile(&profile))?;
   beneath enclosing path rules. Each `read_only_files` entry must already
   exist as a regular file, not a symlink. The exception does not make
   neighboring files readable.
+- `delete` (since 0.3.16) protects names, not contents. Set it to a `DeleteRule` with `within`
+  listing protected folders. It refuses to delete or move names in those
+  folders, or replace them with a rename, with `EPERM`. The protected folders
+  and their ancestors can't be removed or moved either. Names strictly below
+  `allow` directories are exempt, as are immediate dot-prefixed entries of
+  `hidden_in` directories and everything beneath those entries. `deny` closes
+  exceptions again, including moves of parents that would move denied names.
+  All paths are absolute; links in the profile are resolved at launch. If a
+  `deny` entry itself is a symlink, the link's name is also protected. An empty
+  `within` list or an omitted rule does nothing.
+
+  This does not grant writes or relax any existing deny. You can still create
+  a file, move an exempt entry to an unused name, and read, write or **empty an
+  existing file by truncating it**, when the rest of the profile permits it.
+  It protects against commands that act deliberately as well as by mistake,
+  provided all the participating programs run inside the sandbox. It doesn't
+  protect against a program outside the sandbox moving folders at the same
+  time.
+
+  Seatbelt enforces the rule without a separate service. On Linux, with or
+  without bubblewrap, a service under the same Landlock policy handles the
+  calls `unlink`, `unlinkat`, `rmdir`, `rename`, `renameat` and `renameat2` in
+  its own process. The service starts the target as its child, and the launcher
+  forwards the target's exit status or signal. Signal the process group, not
+  just the launcher, to reach the target.
+  The service resolves paths from the calling thread's directory or
+  descriptor, never resumes the original call, and refuses magic-link
+  traversals instead of guessing the caller's context. It also refuses paths
+  it can't reliably name or requests from a process whose credentials have
+  changed. An identifiable mount is required, but the filesystem need not
+  support bytewise lookup. On filesystems with known bytewise lookup, including
+  Btrfs, the service compares names exactly. Elsewhere, including directories
+  whose lookup mode can't be checked, `within` and `deny` also match case and
+  Unicode normalization variants. The comparison decomposes Unicode (NFD),
+  then uppercases and lowercases it; names that aren't UTF-8 ignore ASCII case
+  only. `allow` and the directory in `hidden_in` always require exact
+  spelling. The service refuses changes to directory casefold flags while the
+  rule is active. A symlink loop can be indistinguishable from a refused magic
+  link and return `EPERM`. The profile must permit reading `/proc` when the
+  service is used.
+
+  Under the Linux rule the command can't change its root or join or create a
+  namespace, manipulate mounts, reopen a file by handle, retrieve another
+  process's file descriptors with `pidfd_getfd`, use `io_uring`, or remove a
+  Btrfs subvolume by ioctl. These checks cover native and supported compatibility
+  syscall ABIs. The launcher reports `LaunchEvent::DeleteProtection`; it is
+  false on Linux when the kernel's `ptrace_scope` setting is 2 or 3 or when
+  the kernel lacks killable seccomp notification waits (introduced in 5.19).
+  Without those waits, a handled signal could restart a syscall while the
+  service is still changing the filesystem. In either case the target still
+  runs and the backend report lists `delete` as unenforced, so the caller can
+  decide how to proceed. Where enforced, the Linux launcher
+  reports `LaunchEvent::DeleteRefusals` at command exit if the rule blocked
+  any named entries. This report does not write to the pre-exec failure or
+  announced-sockets descriptors. Seatbelt does not report individual refusals. Windows
+  accepts the profile type but cannot apply this rule or confine a target.
 - `deny_app_launch` stops the target from opening an app, a file or a link
   through macOS and from sending Apple events. What macOS starts on request
   doesn't inherit the target's sandbox, so set it unless the target needs

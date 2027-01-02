@@ -1,7 +1,7 @@
 use crate::{
     FailureReason, LinuxMountPolicy, NativeBackend, ReadPolicy, SandboxProfile, SignalScope,
 };
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{ExitCode, ExitStatus};
 
 /// Which invocation of the dedicated launcher is running.
@@ -74,7 +74,7 @@ impl MountPlan<'_> {
     }
 }
 
-/// A pre-exec status report. Failure diagnostics are not included.
+/// A launcher status report. Failure diagnostics are not included.
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum LaunchEvent<'a> {
@@ -115,6 +115,19 @@ pub enum LaunchEvent<'a> {
     /// connections go on as usual.
     LocalSockets {
         served: bool,
+    },
+    /// Whether a requested delete rule is in force. Linux runs without the
+    /// rule if the kernel lacks killable seccomp notification waits or forbids
+    /// the service from inspecting the target (`ptrace_scope` 2 or 3).
+    DeleteProtection {
+        applied: bool,
+    },
+    /// Linux only, when the target exits. An entry is reported only when the
+    /// delete rule refused it, not when another restriction or Unix permissions
+    /// did so. The first entry is chosen in the service's order of refusal.
+    DeleteRefusals {
+        count: u64,
+        first: &'a Path,
     },
 }
 
@@ -177,7 +190,7 @@ pub struct InnerFailure {
 /// Hooks are trusted launcher code and must not keep additional descriptors
 /// open across exec, start threads, or exec a target themselves.
 pub trait LaunchHooks {
-    /// Receive pre-exec reports in emission order, replacing built-in stderr output.
+    /// Receive status reports in emission order, replacing built-in stderr output.
     fn report(&mut self, _event: &LaunchEvent<'_>) {}
 
     /// Called only in Outer, after a successful bubblewrap probe and before
@@ -283,6 +296,9 @@ impl LaunchHooks for DefaultHooks {
             LaunchEvent::LocalSockets { served } => {
                 let sockets = if *served { "served" } else { "closed" };
                 eprintln!("sandbox-launch: local_sockets={sockets}");
+            }
+            LaunchEvent::DeleteRefusals { count, first } => {
+                eprintln!("sandbox-launch: delete_refusals={count} first={first:?}");
             }
             _ => {}
         }

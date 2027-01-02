@@ -167,6 +167,8 @@ fn an_abstract_name_is_refused_where_the_kernel_doesnt_limit_it() {
     let call = Call {
         id: 0,
         thread: 0,
+        arch: 0,
+        number: 0,
         arguments: [0; 6],
     };
     let pending = Pending::new(Arc::new(Listener(nothing.into())), call);
@@ -209,6 +211,8 @@ fn a_call_that_nobody_waits_for_connects_nothing() {
     let call = Call {
         id: 0,
         thread,
+        arch: 0,
+        number: 0,
         arguments: [
             descriptor as u64,
             address.as_ptr() as u64,

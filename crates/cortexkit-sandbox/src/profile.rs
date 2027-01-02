@@ -15,7 +15,7 @@ pub(crate) mod session;
 pub(crate) use rules::{
     require_nested_profile_objects, Named, ProfileV2, PROFILE_ENVELOPE_VERSION,
 };
-pub use rules::{NestedSocketScope, SandboxOptionalRules};
+pub use rules::{DeleteRule, NestedSocketScope, SandboxOptionalRules};
 
 pub const SANDBOX_PROFILE_VERSION: u32 = 1;
 
