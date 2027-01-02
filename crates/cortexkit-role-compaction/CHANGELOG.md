@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.13
+
+- **A harness's own copy may forget messages that the sealed files keep** (SH5a), without a move. The border it leaves is stated as `sealed_through` and binds later cuts as after a move (SH5). Contract text only: no type and no wire value changed.
+
 ## 0.5.12
 
 - **A view that waits goes out with a request that rewrites the cache anyway** (RD9). When a provider hands over a view just after a step's boundary and that step's request rides, a runner applies the view to this very request, unless the ride brings a newer one. Until now the prompt could be written to the provider's cache under the old view and, one request later, again under the new one. Contract text only: no type and no wire value changed.
