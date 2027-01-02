@@ -333,6 +333,28 @@ fn outline_counts_the_sends_of_a_joined_message() {
 }
 
 #[test]
+fn outline_calls_a_user_message_with_only_results_a_tool_message() {
+    let result: DisplayPart = serde_json::from_value(json!({
+        "type": "tool_result", "part": "0", "tool_call_id": "c1", "content": "ok"
+    }))
+    .unwrap();
+    let words = DisplayPart::Text(TextPart::new("1", "Go on"));
+    for (role, parts, expected) in [
+        ("user", vec![result.clone()], "tool"),
+        ("user", vec![result.clone(), result.clone()], "tool"),
+        ("user", vec![result.clone(), words.clone()], "user"),
+        ("user", vec![words], "user"),
+        ("user", vec![], "user"),
+        ("assistant", vec![result], "assistant"),
+    ] {
+        let entry = DisplayEntry::new(1, "one", 50, DisplayRow::new(role, parts));
+        let listed = message(&entry, MessageFacts::new(), |_| None);
+        assert_eq!(listed.role, expected, "{:?}", entry.row);
+        assert_eq!(entry.row.role, role);
+    }
+}
+
+#[test]
 fn outline_projects_only_recorded_facts_including_late_times_and_call_ends() {
     let text = |id, text| DisplayPart::Text(TextPart::new(id, text));
     let call = |id, name| DisplayPart::ToolCall(ToolCallPart::new(id, id, name, &json!({}), None));

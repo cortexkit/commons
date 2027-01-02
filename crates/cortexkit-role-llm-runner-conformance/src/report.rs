@@ -836,6 +836,8 @@ pub const CASES: &[CaseSpec] = &[
          "with app_readers, queue and transcript_reads, a plan-listed principal can read session.head and session.read"),
     case("app_readers_unlisted_reader_refused", &[],
          "with app_readers, queue and transcript_reads, an unlisted non-implicit principal is refused scope_owner_mismatch on both reads"),
+    case("app_readers_all_reads", &[],
+         "with app_readers, queue and transcript_reads, a plan-listed principal is never refused scope_owner_mismatch on a read of app_readers::SESSION_READS that role.describe lists, and an unlisted non-implicit principal always is; session.subscribe and run.status aren't sent"),
     case("app_readers_reader_cannot_send", &[],
          "with app_readers, queue and transcript_reads, a reader without a send grant cannot send and writes nothing"),
     case("app_readers_listed_reader_gets_run_answers", &[],

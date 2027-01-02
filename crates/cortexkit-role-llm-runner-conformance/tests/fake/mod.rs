@@ -495,6 +495,8 @@ pub struct Defects {
     pub scoped_start_writes_before_refusal: bool,
     pub app_readers_reject_listed: bool,
     pub app_readers_admit_unlisted: bool,
+    /// A read that the runner's admission doesn't know, so that it refuses a listed reader.
+    pub app_readers_forgotten_read: Option<&'static str>,
     pub app_readers_reader_can_send: bool,
     /// A runner that breaks the read admission of `run.result` and
     /// `run.tool_calls` in the named way.
@@ -4310,21 +4312,14 @@ impl Module {
         if method == ops::SESSION_READ && params.get("tag").is_some() {
             return Ok(tag_read::read(self, stamp, session, &params));
         }
-        if matches!(
-            method,
-            ops::SESSION_HEAD
-                | ops::SESSION_READ
-                | ops::SESSION_PLAN_VIEW
-                | ops::SESSION_HISTORY
-                | ops::RUN_STATUS
-                | ops::ROLE_DESCRIBE
-                | ops::SESSION_SUBSCRIBE
-        ) {
+        if cortexkit_role_llm_runner::app_readers::SESSION_READS.contains(&method) {
             if let Some(sess) = self.sessions.lock().unwrap().get(session) {
                 if let Some(readers) = &sess.readers {
                     let listed = readers.contains(&stamp.principal);
                     let admitted = stamp.principal == sess.owner
-                        || (listed && !self.world.defects.app_readers_reject_listed)
+                        || (listed
+                            && !self.world.defects.app_readers_reject_listed
+                            && self.world.defects.app_readers_forgotten_read != Some(method))
                         || (!listed && self.world.defects.app_readers_admit_unlisted);
                     if !admitted {
                         return Ok(refuse(errors::SCOPE_OWNER_MISMATCH, None));
