@@ -1187,7 +1187,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-role-compaction"
-version = "0.5.12"
+version = "0.5.13"
 dependencies = [
  "cortexkit-role-llm-runner 0.10.141",
  "serde",
@@ -1419,7 +1419,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-sandbox"
-version = "0.3.18"
+version = "0.3.19"
 dependencies = [
  "landlock",
  "libc",

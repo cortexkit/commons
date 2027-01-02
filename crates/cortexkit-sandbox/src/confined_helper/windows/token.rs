@@ -7,9 +7,14 @@ use windows_sys::Win32::Security::Authorization::{
     ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows_sys::Win32::Security::*;
+use windows_sys::Win32::System::SystemServices::SE_GROUP_ENABLED;
 use windows_sys::Win32::System::Threading::OpenProcessToken;
 
-pub(super) fn verify(process: HANDLE, expected: Option<PSID>) -> io::Result<()> {
+pub(super) fn verify(
+    process: HANDLE,
+    expected: Option<PSID>,
+    expected_capabilities: &[&str],
+) -> io::Result<()> {
     let mut raw = null_mut();
     let rights = TOKEN_QUERY
         | if expected.is_some() {
@@ -35,23 +40,37 @@ pub(super) fn verify(process: HANDLE, expected: Option<PSID>) -> io::Result<()> 
     if result == 0 {
         return Err(io::Error::other("the token is not an AppContainer"));
     }
-    let mut capabilities = TOKEN_GROUPS::default();
-    // SAFETY: a zero-capability list fits the aligned TOKEN_GROUPS buffer. A
-    // larger list is either returned with nonzero GroupCount or refused for size.
-    check(unsafe {
-        GetTokenInformation(
-            token.as_raw_handle(),
-            TokenCapabilities,
-            (&mut capabilities as *mut TOKEN_GROUPS).cast(),
-            size_of::<TOKEN_GROUPS>() as u32,
-            &mut size,
-        )
-    })?;
-    if capabilities.GroupCount != 0 {
-        return Err(io::Error::other("the AppContainer token has capabilities"));
-    }
+    verify_capabilities(&token, expected_capabilities)?;
     if let Some(expected) = expected {
         verify_opt_out(&token, expected)?;
+    }
+    Ok(())
+}
+
+fn verify_capabilities(token: &OwnedHandle, expected: &[&str]) -> io::Result<()> {
+    let groups = cache::token_information(token, TokenCapabilities, size_of::<u32>())?;
+    let start = groups.as_ptr().cast::<u8>();
+    // SAFETY: TOKEN_GROUPS starts with a DWORD GroupCount.
+    let count = unsafe { *start.cast::<u32>() } as usize;
+    let prefix = std::mem::offset_of!(TOKEN_GROUPS, Groups);
+    if count != expected.len()
+        || (count != 0
+            && groups.len() * size_of::<usize>() < prefix + count * size_of::<SID_AND_ATTRIBUTES>())
+    {
+        return Err(io::Error::other("unexpected AppContainer capability count"));
+    }
+    let mut unmatched = expected.to_vec();
+    for index in 0..count {
+        // SAFETY: the count and buffer size cover the aligned SID_AND_ATTRIBUTES array.
+        let group = unsafe { &*start.add(prefix).cast::<SID_AND_ATTRIBUTES>().add(index) };
+        let actual = cache::sid_text(group.Sid)?;
+        let Some(position) = unmatched.iter().position(|sid| *sid == actual) else {
+            return Err(io::Error::other("unexpected AppContainer capability SID"));
+        };
+        if group.Attributes & SE_GROUP_ENABLED as u32 == 0 {
+            return Err(io::Error::other("AppContainer capability is not enabled"));
+        }
+        unmatched.swap_remove(position);
     }
     Ok(())
 }

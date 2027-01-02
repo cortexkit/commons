@@ -3,8 +3,35 @@ use std::cell::RefCell;
 
 thread_local! {
     static AFTER_PIPES: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+    static AFTER_READABLE_DIRECTORY: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
     #[cfg(windows)]
     static AFTER_CACHE_CHUNK: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
+}
+
+pub(super) fn after_readable_directory() {
+    if let Some(hook) = AFTER_READABLE_DIRECTORY.with_borrow_mut(Option::take) {
+        hook();
+    }
+}
+
+#[test]
+fn confined_helper_readable_cancel_during_validation() {
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = cancel.clone();
+    AFTER_READABLE_DIRECTORY.with_borrow_mut(|hook| {
+        *hook = Some(Box::new(move || flag.store(true, Ordering::Release)));
+    });
+    let directory = tempfile::tempdir().unwrap();
+    let canonical = directory.path().canonicalize().unwrap();
+    let mut options = ConfinedHelperOptions::new(NonZeroU64::MIN);
+    options.cancel = Some(cancel);
+    options.readable = vec![canonical.clone(), canonical.join("missing")];
+    options.windows_cache_dir = Some(canonical.join("cache"));
+    let error =
+        start_confined_helper(&std::env::current_exe().unwrap(), &[], &options).unwrap_err();
+    assert_eq!(error.wall, ConfineWall::Cancelled, "{error}");
+    assert!(AFTER_READABLE_DIRECTORY.with_borrow(Option::is_none));
+    assert!(!canonical.join("cache").exists());
 }
 
 pub(super) fn after_pipes() {

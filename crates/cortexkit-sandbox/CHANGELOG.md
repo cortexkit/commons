@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.19
+
+- `ConfinedHelperOptions::readable` names up to eight trusted folders that a confined helper may
+  read after readiness, and load libraries from. It opens nothing else: no writing, no starting
+  of programs, no network. On Windows an access entry stays on each folder, for a capability that
+  only helpers started for that folder get. Without the option nothing changes.
+
 ## 0.3.18
 
 - On Windows, programs started alongside a confined helper no longer inherit

@@ -548,7 +548,14 @@ async fn pull_cursor_drops_forged_inbox_delivery_without_replying() {
         .subscribe("$JS.ACK.CK_FOREIGN.>")
         .await
         .expect("observe any attempt to settle the forged delivery");
-    client.flush().await.expect("install both subscriptions");
+    // A flush only hands the subscriptions to the socket. The answer to a later request on
+    // the same connection shows that the server has them: otherwise the cursor's first pull,
+    // on another connection, can get there first and is never seen here.
+    admin
+        .jetstream()
+        .query_account()
+        .await
+        .expect("the server has both subscriptions");
     let dropped_before = reader.forged_deliveries_dropped();
 
     let delivery = {

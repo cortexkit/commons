@@ -1,4 +1,7 @@
 use super::*;
+
+#[path = "unix/readable.rs"]
+mod readable_directories;
 use std::os::fd::{AsRawFd, OwnedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Command, Stdio};
@@ -19,6 +22,7 @@ pub(super) fn start(
     args: &[&OsStr],
     options: &ConfinedHelperOptions,
 ) -> Result<ConfinedHelper, ConfineStartError> {
+    let readable = readable_directories::prepare(options)?;
     let pipe_error = |error| ConfineStartError::new(ConfineWall::Pipes, error);
     // Rust uses pipe2(O_CLOEXEC) on Linux. On macOS the pipe and the flag
     // are separate operations; seal_descriptors still protects our own exec.
@@ -70,6 +74,9 @@ pub(super) fn start(
         .stdin(stdin_peer)
         .stdout(stdout_peer)
         .stderr(stderr_peer);
+    for (index, directory) in readable.iter().enumerate() {
+        command.env(readable_directories::variable(index), directory);
+    }
     // SAFETY: the hook uses only kernel calls, stack data, and raw OS errors.
     // Keep Command's exec-status descriptor live until exec, but do not pass it on.
     unsafe {
@@ -223,7 +230,7 @@ fn seal_descriptors() -> io::Result<()> {
     Ok(())
 }
 
-pub(super) fn ready() -> Result<(), ConfineStartError> {
+pub(super) fn ready() -> Result<bool, ConfineStartError> {
     let error = |source| ConfineStartError::new(READY_WALL, source);
     let inventory = crate::open_files().map_err(error)?;
     if inventory.iter().any(|file| file.number > 2) {
@@ -231,8 +238,7 @@ pub(super) fn ready() -> Result<(), ConfineStartError> {
             "the helper has non-stdio descriptors open",
         )));
     }
-    crate::confine_self_to_open_files().map_err(|source| error(io::Error::other(source)))?;
-    Ok(())
+    readable_directories::confine()
 }
 
 pub(super) fn readable(pipe: &File, deadline: Instant) -> io::Result<()> {

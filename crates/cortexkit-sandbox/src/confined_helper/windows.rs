@@ -8,13 +8,14 @@ use std::thread;
 use windows_sys::Win32::Foundation::{
     ERROR_BROKEN_PIPE, HANDLE, INVALID_HANDLE_VALUE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
-use windows_sys::Win32::Security::SECURITY_CAPABILITIES;
+use windows_sys::Win32::Security::{SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES};
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, FILE_GENERIC_WRITE, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING,
 };
 use windows_sys::Win32::System::JobObjects::*;
 use windows_sys::Win32::System::Pipes::PeekNamedPipe;
 use windows_sys::Win32::System::SystemInformation::GetWindowsDirectoryW;
+use windows_sys::Win32::System::SystemServices::SE_GROUP_ENABLED;
 use windows_sys::Win32::System::Threading::*;
 
 #[path = "windows/cache.rs"]
@@ -23,6 +24,8 @@ mod cache;
 mod holder;
 #[path = "windows/profile_lease.rs"]
 mod profile_lease;
+#[path = "windows/readable.rs"]
+mod readable_directories;
 #[path = "windows/token.rs"]
 mod token;
 
@@ -44,6 +47,11 @@ pub(super) fn start(
     args: &[&OsStr],
     options: &ConfinedHelperOptions,
 ) -> Result<ConfinedHelper, ConfineStartError> {
+    let (readable, folder_capabilities) = readable_directories::prepare(options)?;
+    let expected_capabilities: Vec<_> = folder_capabilities
+        .iter()
+        .map(|capability| capability.text.as_str())
+        .collect();
     let cache_dir = options.windows_cache_dir.as_deref().ok_or_else(|| {
         ConfineStartError::invalid(
             ConfineWall::ExecutableCache,
@@ -65,7 +73,7 @@ pub(super) fn start(
         .map_err(|error| ConfineStartError::new(ConfineWall::Environment, error))?;
     let environment = sid
         .local_data()
-        .and_then(|path| environment(&path))
+        .and_then(|path| environment(&path, &expected_capabilities))
         .map_err(|error| ConfineStartError::new(ConfineWall::Environment, error))?;
 
     options.check_cancelled()?;
@@ -92,8 +100,21 @@ pub(super) fn start(
     options.check_cancelled()?;
     let parent = holder.process();
     let handles = [input, output, errors];
+    let mut capability_sids: Vec<_> = folder_capabilities
+        .iter()
+        .map(|capability| SID_AND_ATTRIBUTES {
+            Sid: capability.sid(),
+            Attributes: SE_GROUP_ENABLED as u32,
+        })
+        .collect();
     let capabilities = SECURITY_CAPABILITIES {
         AppContainerSid: sid.0,
+        CapabilityCount: capability_sids.len() as u32,
+        Capabilities: if capability_sids.is_empty() {
+            null_mut()
+        } else {
+            capability_sids.as_mut_ptr()
+        },
         ..Default::default()
     };
     let mitigations = STRICT_HANDLE_CHECKS
@@ -196,6 +217,7 @@ pub(super) fn start(
         exit: None,
         _lease: lease,
         _image: image,
+        _readable: readable,
     };
     if !job_contains(child.job.as_raw_handle(), child.process.as_raw_handle())? {
         // Do not rely on job cleanup in this case: assignment did not occur.
@@ -213,8 +235,12 @@ pub(super) fn start(
     }
     holder.finish()?;
     options.check_cancelled()?;
-    token::verify(child.process.as_raw_handle(), Some(sid.0))
-        .map_err(|error| ConfineStartError::new(ConfineWall::AppContainer, error))?;
+    token::verify(
+        child.process.as_raw_handle(),
+        Some(sid.0),
+        &expected_capabilities,
+    )
+    .map_err(|error| ConfineStartError::new(ConfineWall::AppContainer, error))?;
     options.check_cancelled()?;
     // SAFETY: only this thread owns the handle of the still-suspended main thread.
     if unsafe { ResumeThread(main_thread.as_raw_handle()) } != 1 {
@@ -231,10 +257,15 @@ pub(super) fn start(
     })
 }
 
-pub(super) fn ready() -> Result<(), ConfineStartError> {
+pub(super) fn ready() -> Result<bool, ConfineStartError> {
+    let value = std::env::var(readable_directories::SID_ENV).ok();
+    let expected: Vec<_> = value
+        .as_deref()
+        .map_or_else(Vec::new, |value| value.split(';').collect());
     // SAFETY: GetCurrentProcess returns a process pseudohandle for this process.
-    token::verify(unsafe { GetCurrentProcess() }, None)
-        .map_err(|error| ConfineStartError::new(READY_WALL, error))
+    token::verify(unsafe { GetCurrentProcess() }, None, &expected)
+        .map_err(|error| ConfineStartError::new(READY_WALL, error))?;
+    Ok(!expected.is_empty())
 }
 
 fn check(result: i32) -> io::Result<()> {
@@ -325,7 +356,7 @@ fn command_line(program: &OsStr, args: &[&OsStr]) -> io::Result<Vec<u16>> {
     Ok(line)
 }
 
-fn environment(local_data: &[u16]) -> io::Result<Vec<u16>> {
+fn environment(local_data: &[u16], capabilities: &[&str]) -> io::Result<Vec<u16>> {
     let mut directory = vec![0; 32768];
     // SAFETY: the buffer is writable and its length is in UTF-16 code units.
     let len =
@@ -350,7 +381,19 @@ fn environment(local_data: &[u16]) -> io::Result<Vec<u16>> {
         })
         .and_then(Path::parent)
         .ok_or_else(|| io::Error::other("unexpected AppContainer profile path layout"))?;
-    let mut environment: Vec<_> = "LOCALAPPDATA=".encode_utf16().collect();
+    let mut environment = Vec::new();
+    if !capabilities.is_empty() {
+        environment.extend(
+            format!(
+                "{}={}",
+                readable_directories::SID_ENV,
+                capabilities.join(";")
+            )
+            .encode_utf16(),
+        );
+        environment.push(0);
+    }
+    environment.extend("LOCALAPPDATA=".encode_utf16());
     environment.extend(base.as_os_str().encode_wide());
     environment.push(0);
     environment.extend("SystemRoot=".encode_utf16());
@@ -531,6 +574,7 @@ pub(super) struct Child {
     exit: Option<ConfinedHelperExit>,
     _lease: profile_lease::Lease,
     _image: cache::Image,
+    _readable: Vec<readable_directories::Directory>,
 }
 
 impl Child {
