@@ -20,14 +20,21 @@ pub(super) fn start(
     options: &ConfinedHelperOptions,
 ) -> Result<ConfinedHelper, ConfineStartError> {
     let pipe_error = |error| ConfineStartError::new(ConfineWall::Pipes, error);
+    // Rust uses pipe2(O_CLOEXEC) on Linux. On macOS the pipe and the flag
+    // are separate operations; seal_descriptors still protects our own exec.
     let (stdin_peer, stdin) = io::pipe().map_err(pipe_error)?;
+    options.check_cancelled()?;
     let (stdout, stdout_peer) = io::pipe().map_err(pipe_error)?;
+    options.check_cancelled()?;
     let (stderr, stderr_peer) = if options.capture_stderr {
         let (reader, writer) = io::pipe().map_err(pipe_error)?;
         (Some(reader), Stdio::from(writer))
     } else {
         (None, Stdio::null())
     };
+    #[cfg(test)]
+    super::start_tests::after_pipes();
+    options.check_cancelled()?;
 
     let memory = options.memory_limit_bytes.get();
     #[cfg(target_os = "linux")]
@@ -78,6 +85,7 @@ pub(super) fn start(
             Ok(())
         });
     }
+    options.check_cancelled()?;
     let process = command.spawn().map_err(spawn_error)?;
     let child = Child {
         state: Arc::new(Mutex::new(State {
@@ -87,6 +95,7 @@ pub(super) fn start(
             stopped: None,
         })),
     };
+    options.check_cancelled()?;
     #[cfg(target_os = "macos")]
     child.watch_resources(memory, options.cpu_time_limit)?;
 

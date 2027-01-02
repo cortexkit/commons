@@ -28,12 +28,45 @@ vulnerability, a privileged host, or compromise of the trusted caller or its
 helper before readiness on Unix. The caller must parse and bound replies as
 untrusted data, set its own wall-clock deadline, and drain piped output to
 avoid deadlock. A wait deadline expiring does not kill the process; dropping
-the returned object does.
+the returned object does. Treat the helper's exit as the end of the session.
+An exit does not imply a successful reply; check the status and the reply.
 
 On Linux and Windows, an allocation over the memory cap generally **fails
 without terminating the helper**. A limit is reported as an end reason only if
 observed to cause termination; ordinary exit status does not establish why an
 allocation failed.
+
+## Concurrent launches
+
+On Windows, no helper handle is ever inheritable in the caller, including when
+unrelated `std::process::Command` launches run concurrently. Windows inherits
+the three standard handles from a private, suspended handle holder. The
+holder never runs and is reaped before startup returns. Windows records the
+holder as the helper's parent. The holder and the helper have separate
+kill-on-close jobs assigned at creation. If Windows cannot establish those jobs,
+for example because of a restrictive caller job, startup stops without running
+the helper.
+
+On Linux, close-on-exec is set atomically when the pipe and exec-status
+descriptors are created. Unrelated concurrent execs do not get them unless the
+caller explicitly passes them. On macOS, Rust creates the pipes before setting
+close-on-exec, so an unrelated concurrent fork/exec can inherit a descriptor in
+that window. The confined helper itself receives only its standard streams on
+both systems: the launcher marks every other descriptor in its forked child
+close-on-exec before executing the helper.
+
+## Cancelling startup
+
+Set `ConfinedHelperOptions::cancel` to a shared `AtomicBool` and set the flag to
+`true` to stop a start in progress. Leave it set until startup returns.
+Cancellation is reported as `ConfineWall::Cancelled`. It is checked between
+steps and during readiness waits (normally within about 50 ms). It does not
+interrupt an OS call already in progress, such as process creation, profile
+registration, or an individual file operation, and does not interrupt cleanup.
+A cancelled start closes the pipes, terminates and reaps any started processes,
+and removes its Windows profile and temporary executable copy. A complete,
+published cache entry may remain. Once startup returns the helper, the signal
+no longer applies; use `kill` or drop the helper instead.
 
 ## Windows image cache
 
@@ -46,10 +79,6 @@ standalone file with static C runtime and no adjacent DLLs or private data
 requirements. It runs from a private copy, not its installed path. The caller
 does not need permission to change the installed file's ACL, and that ACL is
 never changed.
-
-Do not concurrently start unrelated processes that inherit all inheritable
-handles. The helper's own creation uses an explicit allowlist; it cannot set
-the inheritance policy of another launch in the same caller.
 
 Copies are keyed by executable SHA-256. Only the staged file and its digest
 directory receive a fixed read/execute grant to the restricted application

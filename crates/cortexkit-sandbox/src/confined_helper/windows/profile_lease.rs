@@ -1,4 +1,4 @@
-use super::cache;
+use super::{cache, check_cancellation, ConfinedHelperOptions};
 use std::fs;
 use std::io;
 use std::os::windows::io::OwnedHandle;
@@ -23,15 +23,21 @@ pub(super) struct Lease {
 }
 
 impl Lease {
-    pub(super) fn register(root: &Path) -> io::Result<(Self, Sid)> {
-        sweep(root);
+    pub(super) fn register(
+        root: &Path,
+        options: &ConfinedHelperOptions,
+    ) -> io::Result<(Self, Sid)> {
+        sweep(root, options)?;
+        check_cancellation(options)?;
         let name = format!("{PREFIX}{}", cache::random_name()?);
         let marker = cache::make_marker(&root.join(format!("{name}{SUFFIX}")))?;
         let mut lease = Self {
             name: name.encode_utf16().chain([0]).collect(),
             marker,
-            owns_profile: true,
+            owns_profile: false,
         };
+        check_cancellation(options)?;
+        lease.owns_profile = true;
         let mut sid = null_mut();
         // SAFETY: the name is terminated, no capabilities are requested, and
         // sid is writable. The lease already exists if the caller dies here.
@@ -104,11 +110,12 @@ fn delete(name: &[u16]) -> bool {
     result >= 0 || result == PROFILE_NOT_FOUND
 }
 
-fn sweep(root: &Path) {
+fn sweep(root: &Path, options: &ConfinedHelperOptions) -> io::Result<()> {
     let Ok(entries) = fs::read_dir(root) else {
-        return;
+        return Ok(());
     };
     for entry in entries.flatten() {
+        check_cancellation(options)?;
         let file = entry.file_name();
         let Some(name) = file.to_str().and_then(|file| file.strip_suffix(SUFFIX)) else {
             continue;
@@ -132,4 +139,5 @@ fn sweep(root: &Path) {
             }
         }
     }
+    Ok(())
 }

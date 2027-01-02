@@ -1,4 +1,4 @@
-use super::{check, wide};
+use super::{check, check_cancellation, wide, ConfinedHelperOptions};
 use std::ffi::c_void;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, Write};
@@ -26,35 +26,42 @@ pub(super) struct Image {
     _ancestors: Vec<OwnedHandle>,
 }
 
-pub(super) fn stage(program: &Path, root: &Path) -> io::Result<Image> {
-    let parents = pin_ancestors(root).map_err(|error| context("pin cache ancestors", error))?;
+pub(super) fn stage(
+    program: &Path,
+    root: &Path,
+    options: &ConfinedHelperOptions,
+) -> io::Result<Image> {
+    let parents =
+        pin_ancestors(root, options).map_err(|error| context("pin cache ancestors", error))?;
     let user = current_user()?;
     let private = Descriptor::new(&user, false)?;
     let readable = Descriptor::new(&user, true)?;
     let root_handle =
         make_directory(root, &private).map_err(|error| context("prepare cache root", error))?;
+    check_cancellation(options)?;
 
     // The installed executable is never opened for writing or ACL changes.
     let mut source = File::from(
         open(program, FILE_GENERIC_READ, FILE_SHARE_READ, false)
             .map_err(|error| context("open installed image", error))?,
     );
-    let name = hex(&digest(&mut source)?);
+    let name = hex(&digest(&mut source, options)?);
+    check_cancellation(options)?;
     let directory = root.join(&name);
     let directory_handle = make_directory(&directory, &readable)
         .map_err(|error| context("prepare digest directory", error))?;
     let path = directory.join(EXECUTABLE);
-    let file = match open_cached(&path, &readable, &name) {
+    let file = match open_cached(&path, &readable, &name, options) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            publish(&mut source, &directory, &path, &readable)
+            publish(&mut source, &directory, &path, &readable, options)
                 .map_err(|error| context("publish staged image", error))?;
-            open_cached(&path, &readable, &name)
+            open_cached(&path, &readable, &name, options)
                 .map_err(|error| context("verify new cache entry", error))?
         }
         Err(error) => return Err(context("open existing cache entry", error)),
     };
-    sweep(root, &name, &readable);
+    sweep(root, &name, &readable, options)?;
     Ok(Image {
         path,
         directory,
@@ -69,7 +76,7 @@ fn context(operation: &str, error: io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("{operation}: {error}"))
 }
 
-fn pin_ancestors(root: &Path) -> io::Result<Vec<OwnedHandle>> {
+fn pin_ancestors(root: &Path, options: &ConfinedHelperOptions) -> io::Result<Vec<OwnedHandle>> {
     if !matches!(root.components().next(), Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
         || !root.is_absolute()
         || root.parent().is_none()
@@ -99,6 +106,7 @@ fn pin_ancestors(root: &Path) -> io::Result<Vec<OwnedHandle>> {
     paths
         .into_iter()
         .map(|path| {
+            check_cancellation(options)?;
             open(
                 path,
                 FILE_TRAVERSE | FILE_READ_ATTRIBUTES,
@@ -174,10 +182,16 @@ fn open(path: &Path, access: u32, sharing: u32, directory: bool) -> io::Result<O
     Ok(handle)
 }
 
-fn open_cached(path: &Path, expected: &Descriptor, name: &str) -> io::Result<File> {
+fn open_cached(
+    path: &Path,
+    expected: &Descriptor,
+    name: &str,
+    options: &ConfinedHelperOptions,
+) -> io::Result<File> {
+    check_cancellation(options)?;
     let mut file = File::from(open(path, FILE_GENERIC_READ, FILE_SHARE_READ, false)?);
     expected.verify(file.as_raw_handle())?;
-    if hex(&digest(&mut file)?) != name {
+    if hex(&digest(&mut file, options)?) != name {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "cached executable digest does not match",
@@ -191,7 +205,9 @@ fn publish(
     directory: &Path,
     path: &Path,
     descriptor: &Descriptor,
+    options: &ConfinedHelperOptions,
 ) -> io::Result<()> {
+    check_cancellation(options)?;
     let temporary = directory.join(format!("stage-{}.tmp", random_name()?));
     let name = wide(temporary.as_os_str())?;
     let target = wide(path.as_os_str())?;
@@ -214,21 +230,41 @@ fn publish(
         ));
     }
     let mut file = File::from(unsafe { OwnedHandle::from_raw_handle(raw) });
-    let moved = source
-        .rewind()
-        .and_then(|()| io::copy(source, &mut file))
-        .and_then(|_| file.flush())
+    let moved = copy(source, &mut file, options)
+        .and_then(|()| file.flush())
         .map_err(|error| context("write temporary image", error))
+        .and_then(|()| check_cancellation(options))
         .and_then(|()| publish_name(file.as_raw_handle(), &target));
-    drop(file);
     if let Err(error) = moved {
-        let _ = fs::remove_file(temporary);
+        // Mark the failed copy for deletion while we still hold the exclusive
+        // handle, so another reader cannot prevent deletion after it closes.
+        let deleted = mark_for_deletion(file.as_raw_handle());
+        drop(file);
+        if deleted.is_err() {
+            let _ = fs::remove_file(temporary);
+        }
         if !matches!(error.raw_os_error(), Some(code) if code == ERROR_ALREADY_EXISTS as i32 || code == ERROR_FILE_EXISTS as i32)
         {
             return Err(context("publish temporary image", error));
         }
     }
     Ok(())
+}
+
+fn copy(source: &mut File, file: &mut File, options: &ConfinedHelperOptions) -> io::Result<()> {
+    source.rewind()?;
+    let mut buffer = [0; 65536];
+    loop {
+        check_cancellation(options)?;
+        let bytes = source.read(&mut buffer)?;
+        if bytes == 0 {
+            return Ok(());
+        }
+        check_cancellation(options)?;
+        file.write_all(&buffer[..bytes])?;
+        #[cfg(test)]
+        super::super::start_tests::after_cache_chunk();
+    }
 }
 
 fn publish_name(file: HANDLE, target: &[u16]) -> io::Result<()> {
@@ -256,11 +292,17 @@ fn publish_name(file: HANDLE, target: &[u16]) -> io::Result<()> {
     }
 }
 
-fn sweep(root: &Path, current: &str, descriptor: &Descriptor) {
+fn sweep(
+    root: &Path,
+    current: &str,
+    descriptor: &Descriptor,
+    options: &ConfinedHelperOptions,
+) -> io::Result<()> {
     let Ok(entries) = fs::read_dir(root) else {
-        return;
+        return Ok(());
     };
     for entry in entries.flatten() {
+        check_cancellation(options)?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
         if name == current
@@ -287,6 +329,7 @@ fn sweep(root: &Path, current: &str, descriptor: &Descriptor) {
         }
         if let Ok(files) = fs::read_dir(&path) {
             for entry in files.flatten() {
+                check_cancellation(options)?;
                 let file = entry.file_name();
                 if file == EXECUTABLE
                     || file.to_str().is_some_and(|name| {
@@ -314,6 +357,7 @@ fn sweep(root: &Path, current: &str, descriptor: &Descriptor) {
             )
         };
     }
+    Ok(())
 }
 
 struct Descriptor(*mut c_void);
@@ -524,16 +568,20 @@ pub(super) fn open_stale_marker(path: &Path) -> io::Result<OwnedHandle> {
 }
 
 pub(super) fn remove_marker(handle: &OwnedHandle) {
+    let _ = mark_for_deletion(handle.as_raw_handle());
+}
+
+fn mark_for_deletion(handle: HANDLE) -> io::Result<()> {
     let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
     // SAFETY: this live handle has delete access to the marker itself.
-    unsafe {
+    check(unsafe {
         SetFileInformationByHandle(
-            handle.as_raw_handle(),
+            handle,
             FileDispositionInfo,
             std::ptr::from_ref(&disposition).cast(),
             size_of_val(&disposition) as u32,
         )
-    };
+    })
 }
 
 struct Hash(BCRYPT_HASH_HANDLE);
@@ -545,7 +593,7 @@ impl Drop for Hash {
     }
 }
 
-fn digest(file: &mut File) -> io::Result<[u8; 32]> {
+fn digest(file: &mut File, options: &ConfinedHelperOptions) -> io::Result<[u8; 32]> {
     let mut raw = null_mut();
     // SAFETY: the SHA-256 pseudohandle uses an internally allocated hash buffer.
     ntstatus(unsafe {
@@ -562,6 +610,7 @@ fn digest(file: &mut File) -> io::Result<[u8; 32]> {
     let hash = Hash(raw);
     let mut buffer = [0; 65536];
     loop {
+        check_cancellation(options)?;
         let bytes = file.read(&mut buffer)?;
         if bytes == 0 {
             break;
