@@ -29,6 +29,12 @@ pub use self_confine::{
     confine_self_to_open_files, open_files, OpenFile, OpenFileKind, SelfConfineError, SelfConfined,
 };
 
+mod confined_helper;
+pub use confined_helper::{
+    ready_confined_helper, start_confined_helper, ConfineStartError, ConfineWall, ConfinedHelper,
+    ConfinedHelperEndReason, ConfinedHelperExit, ConfinedHelperOptions,
+};
+
 /// Render and inspect launch plans without applying confinement.
 #[cfg(all(
     feature = "test-support",
