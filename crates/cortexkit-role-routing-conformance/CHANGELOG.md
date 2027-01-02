@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.51
+
+- For `cortexkit-role-routing` 0.10.43 (contract text only).
+
 ## 0.12.50
 
 - For `cortexkit-role-routing` 0.10.42 (contract text only).
