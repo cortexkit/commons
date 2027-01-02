@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.43
+
+- §5.7: a model at a person's own address counts as covered for `cost: "nothing_extra"` when the person said that it costs nothing, and only where the person put it. Contract text only.
+
 ## 0.10.42
 
 - §9.1.6: a runner whose first request has more than doubled asks the owner only for the part above `first_step_nanos`, because the hold already reserves that number. On another sign-in, model or tier it asks for the whole price as before. Contract text only.

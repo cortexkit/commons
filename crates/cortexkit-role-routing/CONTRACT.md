@@ -1111,7 +1111,10 @@ person chose is never replaced.
 - [pinned] **What counts as nothing extra:** a subscription sign-in within its allowance (also a plan's own
   key, if the vault marks it `subscription_included`), and a model that runs on this computer. Never a pay-per-use key, also not a free tier that can start to cost, and never a
   plan's sign-in that would pay beyond the plan (`paid_credits`, §9.1.3). What the router doesn't know counts
-  as a cost.
+  as a cost. A language model at an address of the person's own counts when its catalog row says
+  `billing.costs_nothing: true`, which only the person's answer sets ("Nothing, it's my own server"), and only where
+  the person put it: in the order of models for that consumer, or as the model named for it. The router never picks it by
+  grade for such a request. A price of 0 without that answer doesn't count, because public lists also use 0 for trial models.
 - [pinned] **It only narrows.** Requirements, exclusions, policy, project settings and the quality floor hold as
   without it. An order of models that the person set for a consumer holds, too: only those models count, each on a covered
   sign-in. A model isn't left out because it was refused before: it may have a covered sign-in, too.
