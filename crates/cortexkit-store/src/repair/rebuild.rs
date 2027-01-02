@@ -23,6 +23,7 @@ use super::{
     refusal,
     run::{Progress, Stop},
     schema::{self, quoted, Index, Module, Role, Schema, Table, Virtual},
+    steps,
     tree::{row_of, Affinity, LeafRow, Orphan, OrphanRow, Shape, Step, Survey},
     DisputedRow, KeyRange, KnownRow, Missing, PutBack, RepairPhase, RepairRefusal, RepairRules,
     RowRange, Settled, TableKind, Unconfirmed,
@@ -687,6 +688,7 @@ impl Rebuild<'_> {
             }
             if turn {
                 self.rules.accept(conn)?;
+                steps::explain(&self.schema.absent, conn, self.rules.steps())?;
             }
         }
         conn.execute_batch("COMMIT")?;

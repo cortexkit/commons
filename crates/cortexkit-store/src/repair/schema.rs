@@ -142,6 +142,9 @@ pub(super) struct Schema {
     /// The counters for AUTOINCREMENT.
     pub(super) counters: Option<Table>,
     pub(super) statistics: Vec<Table>,
+    /// Promise tables that have a rule but aren't there. The steps have to
+    /// explain them.
+    pub(super) absent: Vec<&'static str>,
 }
 
 pub(super) fn quoted(name: &str) -> String {
@@ -661,6 +664,7 @@ pub(super) fn describe(
         triggers: Vec::new(),
         counters: None,
         statistics: Vec::new(),
+        absent: Vec::new(),
     };
     for (entry, _) in &sorted.roles {
         entry.create(&model)?;

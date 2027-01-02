@@ -12,7 +12,7 @@ use super::{
     copy::{self, Copies},
     pages::Pages,
     rebuild::{self, Outcome, Rebuild},
-    refusal, report, schema,
+    refusal, report, schema, steps,
     tree::Survey,
     KeptCopy, RepairEnd, RepairPhase, RepairRefusal, RepairRules, RepairStep, Repaired, TableKind,
 };
@@ -499,17 +499,17 @@ fn build(
                 format!("no rule for {:?}", sorted.unknown),
             ));
         }
-        let absent = schema::without_table(&entries, rules)
-            .find(|rule| rule.kind == TableKind::Promise)
-            .map(|rule| rule.name);
-        if let Some(name) = absent {
-            return Err(RepairRefusal::new(
-                refusal::MISSING_TABLE,
-                Some(name),
-                "it doesn't exist",
-            ));
+        let absent: Vec<_> = schema::without_table(&entries, rules)
+            .filter(|rule| rule.kind == TableKind::Promise)
+            .map(|rule| rule.name)
+            .collect();
+        // The steps can only be asked later, when the recorded version has been read.
+        if let Some(name) = absent.first().filter(|_| rules.steps().is_empty()) {
+            return Err(steps::missing(name, "it doesn't exist"));
         }
-        schema::describe(&entries, sorted, schema_format)
+        let mut schema = schema::describe(&entries, sorted, schema_format)?;
+        schema.absent = absent;
+        Ok(schema)
     });
     let schema = match described {
         Ok(schema) => schema,
