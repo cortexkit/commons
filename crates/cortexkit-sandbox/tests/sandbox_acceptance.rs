@@ -12,6 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::Duration;
 
+#[cfg(target_os = "linux")]
+#[path = "support/delete_protection.rs"]
+mod delete_protection;
 #[path = "support/descriptor_target.rs"]
 mod descriptor_probe;
 
@@ -937,6 +940,98 @@ fn sandbox_v2_native_exact_read_only_file() {
         "file",
         file.to_str().unwrap(),
         neighbor.to_str().unwrap(),
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn delete_protection_seatbelt_checks_rename_source_and_existing_target() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut profile = profile(dir.path());
+    let protected = profile.temp_dir.join("protected");
+    let free = protected.join("allowed");
+    fs::create_dir_all(&free).unwrap();
+    fs::write(protected.join("kept"), b"kept").unwrap();
+    fs::write(free.join("source"), b"source").unwrap();
+    std::os::unix::fs::symlink(protected.join("kept"), protected.join(".kept-link")).unwrap();
+    let existing_deny = free.join("other-rule");
+    fs::write(&existing_deny, b"base policy still wins").unwrap();
+    // The test executable calls rename directly: `mv` could retry by copying
+    // and truncating an existing file, which remains permitted by this rule.
+    profile.reads = ReadPolicy::DenyList;
+    profile.write_deny.push(existing_deny);
+    let mut rules = SandboxOptionalRules::default();
+    rules.delete = Some(cortexkit_sandbox::DeleteRule {
+        within: vec![protected.clone()],
+        allow: vec![free],
+        hidden_in: vec![protected.clone()],
+        deny: vec![protected.join(".kept-link")],
+    });
+    let executable = std::env::current_exe().unwrap();
+    let bytes = serde_json::to_vec(&rules.with_profile(&profile)).unwrap();
+    let (mut child, failure) = launcher(
+        &bytes,
+        None,
+        &[],
+        &[
+            executable.to_str().unwrap(),
+            "--exact",
+            "delete_protection_seatbelt_child",
+        ],
+    );
+    let output = child
+        .env("SANDBOX_TEST_DELETE", &protected)
+        .output()
+        .unwrap();
+    drop(child);
+    assert_eq!(read_failure(failure), "", "{output:?}");
+    assert!(output.status.success(), "{output:?}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn delete_protection_seatbelt_child() {
+    let Some(protected) = std::env::var_os("SANDBOX_TEST_DELETE") else {
+        return;
+    };
+    let protected = PathBuf::from(protected);
+    let kept = protected.join("kept");
+    let source = protected.join("allowed/source");
+    let fresh = protected.join("fresh");
+    assert_eq!(
+        fs::rename(&kept, &fresh).unwrap_err().raw_os_error(),
+        Some(libc::EPERM)
+    );
+    assert_eq!(
+        fs::rename(&source, &kept).unwrap_err().raw_os_error(),
+        Some(libc::EPERM)
+    );
+    fs::rename(&source, &fresh).unwrap();
+    fs::write(&kept, b"writing stays possible").unwrap();
+    let uppercase = protected.join("KEPT");
+    if uppercase.is_file() {
+        assert_eq!(
+            fs::remove_file(uppercase).unwrap_err().raw_os_error(),
+            Some(libc::EPERM)
+        );
+    }
+    let hidden = protected.join(".hidden");
+    fs::write(&hidden, b"hidden entry").unwrap();
+    fs::remove_file(&hidden).unwrap();
+    assert_eq!(
+        fs::remove_file(protected.join(".kept-link"))
+            .unwrap_err()
+            .raw_os_error(),
+        Some(libc::EPERM)
+    );
+    let already_denied = protected.join("allowed/other-rule");
+    assert_eq!(
+        fs::remove_file(already_denied).unwrap_err().raw_os_error(),
+        Some(libc::EPERM)
+    );
+    assert_eq!(
+        fs::remove_file(&fresh).unwrap_err().raw_os_error(),
+        Some(libc::EPERM)
     );
 }
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.17
+
+- Add the optional v2 `delete` rule on macOS and Linux. It protects directory entries from deletion,
+  moves and replacement without making file contents read-only. Linux reports the number and the
+  first path of the entries that the rule refused.
+- Where Linux can't tell that a filesystem compares names byte for byte, protection also matches
+  another case or Unicode normalization of a name, and exceptions match only the exact name.
+- On Linux kernels before 5.19, and where the kernel lets no program look at another, the command
+  runs without the rule, and the launcher reports it as not applied.
+
 ## 0.3.16
 
 - Add a pipe-only helper launcher with a readiness check, native confinement,

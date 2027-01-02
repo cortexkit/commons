@@ -1419,7 +1419,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-sandbox"
-version = "0.3.16"
+version = "0.3.17"
 dependencies = [
  "landlock",
  "libc",
@@ -1427,6 +1427,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "unicode-normalization",
  "windows-sys 0.61.2",
 ]
 

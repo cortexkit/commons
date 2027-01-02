@@ -313,8 +313,8 @@ fn launch(
     let Some(LaunchProfile { profile, mut rules }) = launch_profile else {
         #[cfg(target_os = "linux")]
         {
-            bubblewrap::apply_inner(args, hooks)?;
-            return exec_target(args, args.target_command(), None).map_err(Into::into);
+            let service = bubblewrap::apply_inner(args, hooks)?;
+            return exec_target(args, args.target_command(), service, hooks).map_err(Into::into);
         }
         #[cfg(not(target_os = "linux"))]
         unreachable!("only Linux re-enters the launcher");
@@ -372,7 +372,7 @@ fn launch(
         });
         let local_sockets =
             apply_linux_sandbox(&profile, &[], rules.as_ref(), &args.keep_fds, hooks)?;
-        exec_target(args, args.target_command(), local_sockets).map_err(Into::into)
+        exec_target(args, args.target_command(), local_sockets, hooks).map_err(Into::into)
     }
 }
 
@@ -784,14 +784,16 @@ fn exec_target(
     args: &LaunchArgs,
     mut command: Command,
     #[cfg(target_os = "linux")] local_sockets: Option<local_sockets::LocalSockets>,
+    #[cfg(target_os = "linux")] hooks: &mut dyn LaunchHooks,
 ) -> Result<(), Rejected> {
     use std::os::unix::process::CommandExt;
 
-    // With a service for local sockets, only the process that becomes the command
-    // goes on here.
+    // Both Linux entry points apply Landlock before arriving here. Fork the
+    // service now so it cannot perform a path operation the target's Landlock
+    // domain would refuse. Only the process that becomes the target goes on.
     #[cfg(target_os = "linux")]
     let local_sockets = local_sockets
-        .map(|local_sockets| local_sockets.start(args))
+        .map(|local_sockets| local_sockets.start(args, hooks))
         .transpose()?;
     fds::inherit_on_exec(&args.keep_fds)
         .map_err(|error| Rejected::rule(format!("cannot inherit kept descriptors: {error}")))?;
@@ -838,11 +840,31 @@ fn apply_linux_sandbox(
     if let Some(local_sockets) = &mut local_sockets {
         local_sockets.scope_abstract()?;
     }
-    report_landlock(profile, &applied, rules, hooks);
-    if let Some(local_sockets) = &local_sockets {
+    let delete_applied = rules
+        .and_then(|rules| rules.delete.as_ref())
+        .filter(|rule| !rule.is_empty())
+        .map(|_| {
+            local_sockets
+                .as_ref()
+                .is_some_and(local_sockets::LocalSockets::serves_deletes)
+        });
+    report_landlock(
+        profile,
+        &applied,
+        rules,
+        delete_applied == Some(false),
+        hooks,
+    );
+    if let Some(local_sockets) = local_sockets
+        .as_ref()
+        .filter(|_| rules.is_some_and(|rules| rules.local_sockets.is_some()))
+    {
         hooks.report(&LaunchEvent::LocalSockets {
             served: local_sockets.served(),
         });
+    }
+    if let Some(applied) = delete_applied {
+        hooks.report(&LaunchEvent::DeleteProtection { applied });
     }
     let checks = AppliedChecks::new(profile, false);
     check_denies(hooks, &checks)?;
@@ -855,6 +877,7 @@ fn report_landlock(
     profile: &SandboxProfile,
     applied: &landlock_backend::AppliedLandlock,
     rules: Option<&SandboxOptionalRules>,
+    delete_unenforced: bool,
     hooks: &mut dyn LaunchHooks,
 ) {
     if profile.scope_signals {
@@ -916,6 +939,9 @@ fn report_landlock(
     }
     if applied.yama_same_uid_exposed {
         unenforced.push("proc_same_uid_exposure".into());
+    }
+    if delete_unenforced {
+        unenforced.push("delete".into());
     }
     hooks.report(&LaunchEvent::LandlockReport {
         profile,
@@ -985,7 +1011,7 @@ fn sandbox_v2_direct_reports_unsupported_network_rules() {
         unenforced_reads: vec![],
     };
     let mut hooks = Hooks(vec![]);
-    report_landlock(&profile, &applied, Some(&rules), &mut hooks);
+    report_landlock(&profile, &applied, Some(&rules), false, &mut hooks);
     assert_eq!(
         hooks.0,
         [

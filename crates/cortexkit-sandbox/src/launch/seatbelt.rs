@@ -6,9 +6,11 @@
 
 #[cfg(any(target_os = "macos", test))]
 use super::{after_apply, check_denies, AppliedChecks, LaunchEvent, LaunchHooks, Rejected};
+use crate::{
+    DeleteRule, NetworkPolicy, ReadPolicy, ReadableNames, SandboxOptionalRules, SandboxProfile,
+};
 #[cfg(any(target_os = "macos", test))]
 use crate::{NativeBackend, SignalScope};
-use crate::{NetworkPolicy, ReadPolicy, ReadableNames, SandboxOptionalRules, SandboxProfile};
 use std::collections::BTreeSet;
 #[cfg(target_os = "macos")]
 use std::ffi::{CStr, CString};
@@ -71,6 +73,12 @@ pub(super) fn apply_with(
     })
     .and_then(install)
     .map_err(|error| Rejected::rule(format!("failed to apply Seatbelt profile: {error}")))?;
+    if rules
+        .and_then(|rules| rules.delete.as_ref())
+        .is_some_and(|rule| !rule.is_empty())
+    {
+        hooks.report(&LaunchEvent::DeleteProtection { applied: true });
+    }
     if profile.scope_signals {
         hooks.report(&LaunchEvent::SignalScope {
             backend: NativeBackend::Seatbelt,
@@ -152,6 +160,9 @@ pub(super) fn render(
             // system volume, so nothing else can take its place.
             source.push_str("(allow process-exec (literal \"/bin/ps\") (with no-sandbox))\n");
         }
+        if let Some(delete) = rules.delete.as_ref().filter(|rule| !rule.is_empty()) {
+            render_delete_rule(&mut source, delete)?;
+        }
         render_ancestor_unlink_denies(&mut source, rules.read_only_files.iter())?;
         for path in &rules.read_only_files {
             let path = escape_path(path)?;
@@ -159,6 +170,59 @@ pub(super) fn render(
         }
     }
     Ok(source)
+}
+
+fn render_delete_rule(source: &mut String, rule: &DeleteRule) -> Result<(), String> {
+    // An exception subtracts from this deny; it must not grant an unlink that
+    // the profile's write allowlist or another deny would otherwise refuse.
+    for root in &rule.within {
+        source.push_str(&format!(
+            "(deny file-write-unlink (require-all (subpath \"{}\")",
+            escape_path(root)?
+        ));
+        for folder in &rule.allow {
+            let folder = escape_path(folder)?;
+            source.push_str(&format!(
+                " (require-not (require-all (subpath \"{folder}\") (require-not (literal \"{folder}\"))))"
+            ));
+        }
+        for folder in &rule.hidden_in {
+            let text = folder.to_str().ok_or("Seatbelt delete path is not UTF-8")?;
+            // Validate before writing a regex literal; unlike Scheme strings,
+            // these literals retain backslashes for the regex engine.
+            escape_path(folder)?;
+            let text = regex::escape(text.trim_end_matches('/')).replace('"', "\\\"");
+            source.push_str(&format!(
+                " (require-not (regex #\"^{text}/\\.[^/]+($|/)\"))"
+            ));
+        }
+        source.push_str("))\n");
+    }
+    let mut fixed = BTreeSet::new();
+    for root in &rule.within {
+        fixed.extend(root.ancestors());
+        for closed in &rule.deny {
+            if closed.starts_with(root) || root.starts_with(closed) {
+                let closed = if root.starts_with(closed) {
+                    root
+                } else {
+                    closed
+                };
+                source.push_str(&format!(
+                    "(deny file-write-unlink (subpath \"{}\"))\n",
+                    escape_path(closed)?
+                ));
+                fixed.extend(closed.ancestors().take_while(|path| path.starts_with(root)));
+            }
+        }
+    }
+    for path in fixed {
+        source.push_str(&format!(
+            "(deny file-write-unlink (literal \"{}\"))\n",
+            escape_path(path)?
+        ));
+    }
+    Ok(())
 }
 
 fn render_allow_list_profile(

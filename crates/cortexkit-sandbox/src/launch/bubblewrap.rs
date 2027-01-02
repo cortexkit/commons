@@ -6,8 +6,8 @@ use super::{
 };
 use crate::profile::session::SessionDirs;
 use crate::{
-    FailureReason, LandlockFallback, LinuxMountPolicy, NativeBackend, NetworkPolicy, ReadPolicy,
-    SandboxOptionalRules, SandboxProfile, SANDBOX_PROFILE_VERSION,
+    DeleteRule, FailureReason, LandlockFallback, LinuxMountPolicy, NativeBackend, NetworkPolicy,
+    ReadPolicy, SandboxOptionalRules, SandboxProfile, SANDBOX_PROFILE_VERSION,
 };
 use serde::{Deserialize, Serialize};
 use std::ffi::OsString;
@@ -88,7 +88,7 @@ fn launch_with_probe(
             &args.keep_fds,
             hooks,
         )?;
-        return exec_target(args, args.target_command(), local_sockets).map_err(Into::into);
+        return exec_target(args, args.target_command(), local_sockets, hooks).map_err(Into::into);
     }
     // The mounts decide which sockets are there.
     local_sockets::ignore(&mut rules);
@@ -289,6 +289,10 @@ struct InnerProfile {
     deny_app_launch: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     user_owned_files_skipped: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    delete: Option<DeleteRule>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    delete_service_available: bool,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -352,11 +356,17 @@ fn prepare_inner(
     profile
         .read_allow
         .retain(|path| !snapshot.hidden_with_session(path));
+    let delete = rules
+        .and_then(|rules| rules.delete.as_ref())
+        .filter(|rule| !rule.is_empty())
+        .cloned();
     InnerProfile {
         profile,
         unenforced,
         deny_app_launch: rules.is_some_and(|rules| rules.deny_app_launch),
         user_owned_files_skipped: snapshot.user_owned_files_skipped.clone(),
+        delete_service_available: delete.is_some() && local_sockets::service_available(),
+        delete,
     }
 }
 
@@ -453,7 +463,10 @@ fn memfd(name: &std::ffi::CStr) -> io::Result<File> {
     Ok(unsafe { File::from_raw_fd(fd as RawFd) })
 }
 
-pub(super) fn apply_inner(args: &LaunchArgs, hooks: &mut dyn LaunchHooks) -> Result<(), Rejected> {
+pub(super) fn apply_inner(
+    args: &LaunchArgs,
+    hooks: &mut dyn LaunchHooks,
+) -> Result<Option<local_sockets::LocalSockets>, Rejected> {
     let fd = args
         .profile_fd
         .ok_or_else(|| Rejected::invalid("bubblewrap re-entry requires a profile descriptor"))?;
@@ -475,8 +488,26 @@ pub(super) fn apply_inner(args: &LaunchArgs, hooks: &mut dyn LaunchHooks) -> Res
             "bubblewrap re-entry cannot carry a mount policy",
         ));
     }
+    let service = if inner.delete.is_some() {
+        local_sockets::LocalSockets::prepare_rules(
+            &SandboxOptionalRules {
+                delete: inner.delete.clone(),
+                ..Default::default()
+            },
+            &args.keep_fds,
+            inner.delete_service_available,
+        )?
+    } else {
+        None
+    };
     let applied = landlock_backend::apply_inside_bubblewrap(profile).map_err(landlock_error)?;
     let mut unenforced = inner.unenforced;
+    let delete_applied = service
+        .as_ref()
+        .is_some_and(local_sockets::LocalSockets::serves_deletes);
+    if inner.delete.is_some() && !delete_applied {
+        unenforced.push("delete".into());
+    }
     if inner.deny_app_launch {
         let scoped = landlock_backend::scope_abstract_sockets().map_err(landlock_error)?;
         // Abstract sockets belong to a network namespace, so a private one
@@ -488,14 +519,20 @@ pub(super) fn apply_inner(args: &LaunchArgs, hooks: &mut dyn LaunchHooks) -> Res
     }
     let checks = AppliedChecks::new(profile, true);
     check_denies(hooks, &checks)?;
-    report_landlock(profile, &applied, None, hooks);
+    report_landlock(profile, &applied, None, false, hooks);
     report_mounts(profile, &unenforced, &inner.user_owned_files_skipped, hooks);
     after_apply(hooks, &checks)?;
+    if inner.delete.is_some() {
+        hooks.report(&LaunchEvent::DeleteProtection {
+            applied: delete_applied,
+        });
+    }
     signals.restore().map_err(|error| {
         Rejected::rule(format!(
             "cannot restore payload signal dispositions: {error}"
         ))
-    })
+    })?;
+    Ok(service)
 }
 
 fn report_mounts(
