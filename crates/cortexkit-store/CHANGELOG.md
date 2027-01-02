@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.21
+
+- A connection that nobody has used for 30 seconds gives its page cache back (up to 2 MB each). One thread per
+  process sees to it and sleeps while nothing is due. Nothing else changes: reads reuse the most recently used
+  connection, and connections open only as needed.
+
 ## 0.5.20
 
 - A repair also works for a database that the program would still have to bring up to date: somebody meets damage and

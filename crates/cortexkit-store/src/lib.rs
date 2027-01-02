@@ -357,7 +357,10 @@ mod sqlite_backend {
         collections::BTreeMap,
         ffi::c_int,
         path::{Path, PathBuf},
-        sync::{Arc, Condvar, Mutex, OnceLock},
+        sync::{
+            atomic::{AtomicBool, Ordering},
+            Arc, Condvar, Mutex, OnceLock,
+        },
         time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
 
@@ -365,6 +368,9 @@ mod sqlite_backend {
     use rusqlite::{
         ffi, Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior,
     };
+
+    mod idle_cache;
+    use idle_cache::{try_lock, Scheduler, Tick, Trim, Writer};
 
     /// Complete SQLite's process-wide initialization before any store connection opens.
     /// Concurrent first opens can race in SQLite's mutex setup and call a null
@@ -852,9 +858,19 @@ mod sqlite_backend {
 
     type ReaderInit = Arc<dyn Fn(&mut Connection) -> rusqlite::Result<()> + Send + Sync>;
 
+    struct IdleReader {
+        conn: Connection,
+        last_used: Instant,
+        order: u64,
+        trimmed: bool,
+    }
+
     #[derive(Default)]
     struct ReaderState {
-        idle: Vec<Connection>,
+        idle: Vec<IdleReader>,
+        returned: u64,
+        armed: bool,
+        trimming: bool,
         // Includes connections being opened, so concurrent lazy opens stay bounded.
         total: usize,
         // Unlike total, this stays set if the last usable reader is discarded.
@@ -865,22 +881,36 @@ mod sqlite_backend {
     struct ReadPool {
         path: String,
         options: SqliteOpenOptions,
+        cache: Arc<ReaderCache>,
+    }
+
+    struct ReaderCache {
         state: Mutex<ReaderState>,
         available: Condvar,
+        closing: AtomicBool,
+        scheduler: Option<Arc<Scheduler>>,
     }
 
     impl ReadPool {
-        fn new(path: String, options: SqliteOpenOptions) -> Self {
+        fn new(
+            path: String,
+            options: SqliteOpenOptions,
+            scheduler: Option<&Arc<Scheduler>>,
+        ) -> Self {
             Self {
                 path,
                 options,
-                state: Mutex::new(ReaderState::default()),
-                available: Condvar::new(),
+                cache: Arc::new(ReaderCache {
+                    state: Mutex::new(ReaderState::default()),
+                    available: Condvar::new(),
+                    closing: AtomicBool::new(false),
+                    scheduler: scheduler.cloned(),
+                }),
             }
         }
 
         fn set_init(&self, init: ReaderInit) -> Result<(), StoreError> {
-            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let mut state = self.cache.state.lock().unwrap_or_else(|p| p.into_inner());
             if state.init.is_some() {
                 return Err(StoreError::Backend(
                     "sqlite read pool already has an initializer".into(),
@@ -898,15 +928,17 @@ mod sqlite_backend {
         fn acquire(&self) -> Result<PooledReader<'_>, StoreError> {
             initialize_sqlite()?;
             let started = Instant::now();
-            let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+            let mut state = self.cache.state.lock().unwrap_or_else(|p| p.into_inner());
             loop {
-                if let Some(conn) = state.idle.pop() {
+                if let Some(reader) = state.idle.pop() {
                     return Ok(PooledReader {
                         pool: self,
-                        conn: Some(conn),
+                        conn: Some(reader.conn),
                     });
                 }
-                if state.total < self.options.read_pool_size {
+                // Don't open another connection just because an idle one is
+                // momentarily with the worker.
+                if !state.trimming && state.total < self.options.read_pool_size {
                     state.total += 1;
                     let init = state.init.clone();
                     drop(state);
@@ -940,10 +972,33 @@ mod sqlite_backend {
                     )));
                 }
                 (state, _) = self
+                    .cache
                     .available
                     .wait_timeout(state, remaining)
                     .unwrap_or_else(|p| p.into_inner());
             }
+        }
+    }
+
+    impl Drop for ReadPool {
+        fn drop(&mut self) {
+            self.cache.closing.store(true, Ordering::Release);
+            let mut state = self.cache.state.lock().unwrap_or_else(|p| p.into_inner());
+            if let Some(scheduler) = self.cache.scheduler.as_ref().filter(|_| state.armed) {
+                scheduler.cancel(&self.cache);
+            }
+            // A worker already in SQLite returns its reader before the writer
+            // checkpoints. A worker that only has a reference can't delay close.
+            while state.trimming {
+                state = self
+                    .cache
+                    .available
+                    .wait(state)
+                    .unwrap_or_else(|p| p.into_inner());
+            }
+            let readers = std::mem::take(&mut state.idle);
+            drop(state);
+            drop(readers);
         }
     }
 
@@ -955,15 +1010,64 @@ mod sqlite_backend {
     impl Drop for PooledReader<'_> {
         fn drop(&mut self) {
             let conn = self.conn.take();
-            let mut state = self.pool.state.lock().unwrap_or_else(|p| p.into_inner());
+            let reusable = conn.as_ref().is_some_and(Connection::is_autocommit);
+            let cache = &self.pool.cache;
+            let mut state = cache.state.lock().unwrap_or_else(|p| p.into_inner());
             state.has_opened_reader |= conn.is_some();
             // Do not reuse a connection if a failed rollback left a transaction open.
             // An unsuccessful open also releases its reserved slot.
-            match conn {
-                Some(conn) if conn.is_autocommit() => state.idle.push(conn),
-                _ => state.total -= 1,
+            if reusable {
+                let last_used = Instant::now();
+                state.returned += 1;
+                let order = state.returned;
+                state.idle.push(IdleReader {
+                    conn: conn.expect("reusable reader"),
+                    last_used,
+                    order,
+                    trimmed: false,
+                });
+                if let Some(scheduler) = cache.scheduler.as_ref().filter(|_| !state.armed) {
+                    state.armed = true;
+                    scheduler.arm(cache, last_used);
+                }
+            } else {
+                state.total -= 1;
             }
-            self.pool.available.notify_one();
+            cache.available.notify_one();
+        }
+    }
+
+    impl Trim for ReaderCache {
+        fn try_trim(&self, tick: Tick) -> Option<Instant> {
+            let Some(mut state) = try_lock(&self.state) else {
+                return Some(tick.retry_at);
+            };
+            while !self.closing.load(Ordering::Acquire) {
+                // The idle vector is still sorted by last use. Checked-out
+                // readers will arm a timer when they're returned, if needed.
+                let Some(index) = state.idle.iter().position(|reader| !reader.trimmed) else {
+                    state.armed = false;
+                    return None;
+                };
+                let due = state.idle[index].last_used + tick.idle_after;
+                if due > tick.now {
+                    return Some(due);
+                }
+                state.trimming = true;
+                let mut reader = state.idle.remove(index);
+                drop(state);
+
+                idle_cache::release(&reader.conn);
+                reader.trimmed = true;
+
+                state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+                let index = state.idle.partition_point(|idle| idle.order < reader.order);
+                // Trimming isn't a use: never promote a cold connection.
+                state.idle.insert(index, reader);
+                state.trimming = false;
+                self.available.notify_one();
+            }
+            None
         }
     }
 
@@ -998,7 +1102,7 @@ mod sqlite_backend {
         // Read-only connections must close before the writer so SQLite can remove
         // its WAL and shared-memory files when the final connection closes.
         readers: Option<ReadPool>,
-        conn: Mutex<Connection>,
+        conn: Writer,
         epoch: u64,
         // Where [`SqliteStore::remove`] appends, set only by
         // `open_sqlite_with_removals`. Locked after `conn`, never before.
@@ -1013,7 +1117,7 @@ mod sqlite_backend {
         keeps_log: bool,
         // The same, once a running store has met damage. Set while calls share
         // the store, so it can't be the plain flag above.
-        damage_met: std::sync::atomic::AtomicBool,
+        damage_met: AtomicBool,
         // The held lease releases on drop; kept last so it remains held through
         // the writer's checkpoint and close. Shared because a scratch store opened
         // through `StoreLease::open_scratch` keeps the maintenance lease held until
@@ -1065,19 +1169,16 @@ mod sqlite_backend {
             // remain here. Close them before checkpointing through the writer.
             drop(self.readers.take());
 
-            let conn = self
-                .conn
-                .get_mut()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let conn = self.conn.take();
             // SQLite rolls an open transaction back while it closes the connection,
             // and by then the module's rollback hook may be freed already: calling it
             // ends the process. So end the transaction before the close.
-            roll_back_open(conn);
+            roll_back_open(&conn);
             if self.keeps_log {
                 return;
             }
             if *self.damage_met.get_mut() {
-                keep_log(conn);
+                keep_log(&conn);
                 return;
             }
             // This is best-effort: a busy or failed checkpoint must never panic
@@ -1133,8 +1234,7 @@ mod sqlite_backend {
         /// of its own. Calls go on working. The next open reads the log as after a
         /// power failure.
         pub fn keep_log_at_close(&self) {
-            self.damage_met
-                .store(true, std::sync::atomic::Ordering::Relaxed);
+            self.damage_met.store(true, Ordering::Relaxed);
         }
 
         pub(crate) fn note_damage<T>(
@@ -1149,7 +1249,7 @@ mod sqlite_backend {
 
         fn keep_log(&mut self) {
             self.keeps_log = true;
-            keep_log(self.conn.get_mut().unwrap_or_else(|p| p.into_inner()));
+            keep_log(&self.conn.lock());
         }
 
         /// Construct a store over an already-open connection at a chosen epoch,
@@ -1172,7 +1272,7 @@ mod sqlite_backend {
             }
             SqliteStore {
                 readers: None,
-                conn: Mutex::new(conn),
+                conn: Writer::new(conn, None),
                 epoch,
                 removals: None,
                 lost_commits: None,
@@ -1201,7 +1301,7 @@ mod sqlite_backend {
             &self,
             f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
         ) -> Result<T, StoreError> {
-            let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+            let mut guard = self.conn.lock();
             let writer = LentWriter::new(&mut guard);
             let result = f(writer.conn);
             self.note_damage(writer.finish(result))
@@ -1218,7 +1318,7 @@ mod sqlite_backend {
             &self,
             f: impl FnOnce(&mut Connection) -> rusqlite::Result<T>,
         ) -> Result<T, StoreError> {
-            let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+            let mut guard = self.conn.lock();
             let writer = LentWriter::new(&mut guard);
             let result = f(writer.conn);
             self.note_damage(writer.finish(result))
@@ -1298,7 +1398,7 @@ mod sqlite_backend {
                 let reader = pool.acquire()?;
                 read_transaction(reader.conn.as_ref().expect("pooled connection"), f)
             } else {
-                let conn = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+                let conn = self.conn.lock();
                 let previous = conn
                     .pragma_query_value(None, "query_only", |row| row.get(0))
                     .map_err(map_sqlite_error)?;
@@ -1345,7 +1445,7 @@ mod sqlite_backend {
             &self,
             f: impl FnOnce(&rusqlite::Transaction) -> rusqlite::Result<T>,
         ) -> Result<T, StoreError> {
-            let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+            let mut guard = self.conn.lock();
             let tx = guard
                 .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
                 .map_err(map_sqlite_error)?;
@@ -1375,7 +1475,7 @@ mod sqlite_backend {
             namespace: &str,
             migrations: &[Migration],
         ) -> Result<MigrationOutcome, StoreError> {
-            let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+            let mut guard = self.conn.lock();
             self.note_damage(run_migrations(&mut guard, namespace, migrations, None))
         }
 
@@ -1396,7 +1496,7 @@ mod sqlite_backend {
             chain: MarkedChain<'_>,
         ) -> Result<MarkedOutcome, StoreError> {
             chain.validate()?;
-            let mut guard = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+            let mut guard = self.conn.lock();
             let ran = self.note_damage(run_migrations(
                 &mut guard,
                 namespace,
@@ -2074,13 +2174,19 @@ mod sqlite_backend {
         // a shared cache can be reached by its name, so its readers stay pooled.
         let reads_use_writer =
             (is_memory(&path) && !is_shared_memory(&path)) || path.starts_with("file::memory:?");
+        let scheduler =
+            if is_memory(&path) || uri_parameter(&path, b"cache").as_deref() == Some(b"shared") {
+                None
+            } else {
+                Scheduler::global()
+            };
         let mut store = SqliteStore {
             readers: if reads_use_writer {
                 None
             } else {
-                Some(ReadPool::new(path, options))
+                Some(ReadPool::new(path, options, scheduler))
             },
-            conn: Mutex::new(conn),
+            conn: Writer::new(conn, scheduler),
             epoch,
             removals: None,
             lost_commits,
@@ -2891,8 +2997,11 @@ mod sqlite_backend {
                 let mut reader = SqliteStore::for_test(conn, 0);
                 assert_ne!(reader._lease.key(), &lease_key(&descriptor));
                 if pooled {
-                    reader.readers =
-                        Some(ReadPool::new(path.clone(), SqliteOpenOptions::default()));
+                    reader.readers = Some(ReadPool::new(
+                        path.clone(),
+                        SqliteOpenOptions::default(),
+                        None,
+                    ));
                 }
                 assert_eq!(
                     reader
