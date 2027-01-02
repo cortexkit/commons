@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.156
+
+- Uses contract 0.10.141 (the host code `asked_for_visible_output`).
+
 ## 0.19.155
 
 - Uses contract 0.10.140 (the host codes `unanswered_filler` and `request_refused`).

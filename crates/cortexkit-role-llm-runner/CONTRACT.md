@@ -2222,6 +2222,13 @@ display-ready row for an app's reader on a runner declaring
   equals that code's `*_TEXT` byte for byte: never on a substring, never on
   another role, never from a guess. The vocabulary stays open; readers fall
   back to the text for an unknown code.
+  `ASKED_FOR_VISIBLE_OUTPUT` (`asked_for_visible_output`, added in 0.10.141)
+  identifies the row that OpenCode 2 (from 2.6 on) writes before it asks the
+  model again, after a reply without visible text and without a tool call. The
+  same rule holds: a native `synthetic` row whose whole text equals
+  `ASKED_FOR_VISIBLE_OUTPUT_TEXT` byte for byte, with no trailing newline. A
+  reader may show it like the continuations, never as the person's words. A
+  compaction provider may ignore a code that it doesn't know.
   `SAFETY_STOP_NOTE` (`safety_stop_note`, added in 0.9.4) identifies Claude
   Code's own note after a safety classifier stopped a reply, which it writes
   as a separate user entry. Its four `SAFETY_STOP_NOTE_*_TEXT` constants, listed

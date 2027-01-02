@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.141
+
+- Add host code `display::host_codes::ASKED_FOR_VISIBLE_OUTPUT` (`asked_for_visible_output`)
+  with `ASKED_FOR_VISIBLE_OUTPUT_TEXT`: OpenCode 2's request for an answer after a reply
+  without visible text (§4.7).
+
 ## 0.10.140
 
 - Add host code `display::host_codes::UNANSWERED_FILLER` (`unanswered_filler`) with

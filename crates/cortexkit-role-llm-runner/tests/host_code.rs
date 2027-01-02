@@ -496,6 +496,9 @@ fn host_code_opencode_continuation_constants_pin_exact_bytes() {
         (host_codes::CONTINUED_AFTER_RESTART, "continued_after_restart",
          host_codes::CONTINUED_AFTER_RESTART_TEXT,
          b"The server restarted while you were working. Continue from where you left off without repeating completed work.".as_slice()),
+        (host_codes::ASKED_FOR_VISIBLE_OUTPUT, "asked_for_visible_output",
+         host_codes::ASKED_FOR_VISIBLE_OUTPUT_TEXT,
+         b"Your previous response had no visible output. Continue and produce a visible response.".as_slice()),
     ] {
         assert_eq!(code, expected_code);
         assert_eq!(text.as_bytes(), expected_text);
