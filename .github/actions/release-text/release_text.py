@@ -22,13 +22,24 @@ TEXT = """{sentence}
 
 CortexKit installs this for you: run `ck setup`, or `ck upgrade` if you already have it. You don't need to download the files below.
 
-This is an alpha version. It needs CortexKit {core} or newer.
+{stage}It needs CortexKit {core} or newer.
 
 [What it does and how to set it up]({docs})
 """
 VERSION = re.compile(r"\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?")
 # A period after one of these doesn't end the sentence.
 ABBREVIATION = re.compile(r"(?:\be\.g|\bi\.e|\betc|\bvs)\.$", re.IGNORECASE)
+
+
+def stage(version):
+    """What kind of version this is, in a sentence, or nothing for a finished one."""
+    number, _, suffix = version.partition("-")
+    if suffix.startswith("beta"):
+        return "This is a beta version. "
+    # Before 1.0.0 every version is an alpha, also one without a suffix.
+    if suffix or number.startswith("0."):
+        return "This is an alpha version. "
+    return ""
 
 
 def first_sentence(paragraph):
@@ -106,7 +117,7 @@ def write(args):
     core = json.loads(args.manifest.read_text(encoding="utf-8")).get("requires_core")
     if not core:
         raise ValueError(f"{args.manifest.name} names no requires_core")
-    text = TEXT.format(sentence=sentence, core=core, docs=docs)
+    text = TEXT.format(sentence=sentence, stage=stage(args.version), core=core, docs=docs)
     changelog = None
     if args.changelog is not None:
         changelog, sections = read_changelog(args.changelog, args.version)

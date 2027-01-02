@@ -69,6 +69,18 @@ class ReleaseTextTests(unittest.TestCase):
         self.assertEqual(written["title"] + "\n", title)
         self.assertEqual(Path(written["text-file"]).read_text(encoding="utf-8"), text)
 
+    def test_the_text_says_what_kind_of_version_it_is(self):
+        self.changes.write_text("- New.\n", encoding="utf-8")
+        for version, words in (
+            ("0.1.1", "This is an alpha version. It needs"),
+            ("1.0.0-alpha.9", "This is an alpha version. It needs"),
+            ("1.0.0-beta.2", "This is a beta version. It needs"),
+            ("1.0.0", "\nIt needs"),
+        ):
+            with self.subTest(version=version):
+                _, text = self.text("--changes", str(self.changes), version=version)
+                self.assertIn(words, text)
+
     def test_a_module_can_have_its_own_name_and_docs_address(self):
         title, text = self.text("--module-name", "SAMPLE", "--docs", "https://example.com/docs/")
         self.assertEqual(title, "Sample Plain Name (SAMPLE) 0.1.0\n")
