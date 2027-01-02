@@ -24,6 +24,7 @@ mod report;
 mod rules;
 mod run;
 mod schema;
+mod steps;
 mod tree;
 
 use std::borrow::Cow;
@@ -40,7 +41,8 @@ pub use crate::damage::kept::{
     acknowledge_lost_commits, delete_damaged_copy, delete_expired_damaged_copies,
     kept_damaged_copies, KeptCopy, KeptKind, LostCommits,
 };
-pub use rules::{check_rules, RuleGaps};
+pub use rules::{check_rules, check_rules_since, RuleGaps};
+pub use steps::Steps;
 
 /// What a missing row of a table means.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,8 +76,24 @@ pub trait RepairRules {
     /// A rule for every table of the database, except for SQLite's own and those
     /// of this crate (`cortexkit_owner`, `cortexkit_schema_version` and so on),
     /// which are promises. A table without a rule ends the repair, and so does a
-    /// rule for a [`TableKind::Promise`] table that doesn't exist.
+    /// rule for a [`TableKind::Promise`] table that doesn't exist, unless
+    /// [`steps`](Self::steps) say that the database is too old to have it, or
+    /// that a later step has removed it.
     fn tables(&self) -> &[TableRule];
+
+    /// The migrations that make the database, one entry for each namespace.
+    ///
+    /// Damage is often found by an update, before the program could bring the
+    /// database up to date. The tables that its later steps make aren't there
+    /// yet, and only the steps tell that from a loss. Without them, such a
+    /// database can't be repaired as soon as one of these tables is a promise.
+    /// The repaired database has the same version as the damaged one.
+    ///
+    /// Then [`settle`](Self::settle) can also meet an older database, without
+    /// the tables and columns of later steps.
+    fn steps(&self) -> &[Steps<'_>] {
+        &[]
+    }
 
     /// Whether this version of the program can use the database. Called once,
     /// when this crate's own tables are in the new database and before the

@@ -6,10 +6,10 @@ use std::{cell::Cell, path::Path};
 use cortexkit_store::{
     kept_damaged_copies, open_sqlite,
     repair::{
-        acknowledge_repair, check_rules,
+        acknowledge_repair, check_rules, check_rules_since,
         kit::{limit_free_space, Damager, PageUse},
         refusal, repair_sqlite, Missing, RepairEnd, RepairPhase, RepairRefusal, RepairRules,
-        Repaired, Settled, TableKind, TableRule,
+        Repaired, Settled, Steps, TableKind, TableRule,
     },
     Migration, StoreError,
 };
@@ -157,6 +157,185 @@ fn a_promise_without_its_table_ends_the_repair() {
     // A table that isn't a promise may have been dropped by a later version.
     let rules = Few::new(&[("things", Rebuilt), ("gone", Judged)]);
     assert_eq!(repaired(run(&folder, &rules)).emptied, ["things"]);
+}
+
+/// Three versions of a program: the second makes a table, the third drops another.
+const VERSIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        statements: MANY,
+    },
+    Migration {
+        version: 2,
+        statements: "CREATE TABLE later (id INTEGER PRIMARY KEY, x TEXT UNIQUE);
+                     CREATE TABLE early (id INTEGER PRIMARY KEY);",
+    },
+    Migration {
+        version: 3,
+        statements: "DROP TABLE early; INSERT INTO later (x) VALUES ('of step 3');",
+    },
+];
+
+/// The rules of the third version.
+struct Stepped {
+    steps: Vec<Steps<'static>>,
+}
+
+impl Stepped {
+    fn new() -> Self {
+        let steps = Steps {
+            namespace: "few",
+            migrations: VERSIONS,
+        };
+        Self { steps: vec![steps] }
+    }
+}
+
+impl RepairRules for Stepped {
+    fn tables(&self) -> &[TableRule] {
+        const TABLES: &[TableRule] = &[
+            TableRule {
+                name: "things",
+                kind: Rebuilt,
+            },
+            TableRule {
+                name: "later",
+                kind: Promise,
+            },
+            TableRule {
+                name: "early",
+                kind: Promise,
+            },
+        ];
+        TABLES
+    }
+
+    fn steps(&self) -> &[Steps<'_>] {
+        &self.steps
+    }
+
+    fn settle(&self, _: &Transaction<'_>, _: &[Missing]) -> Result<Settled, RepairRefusal> {
+        unreachable!("nothing is judged")
+    }
+}
+
+/// A database that a program has brought up to this version.
+fn at_version(version: usize) -> Folder {
+    let folder = Folder::new();
+    let store = open_sqlite(&descriptor(&folder.store())).unwrap();
+    store.migrate("few", &VERSIONS[..version]).unwrap();
+    drop(store);
+    folder
+}
+
+/// Somebody meets damage, updates, and the new version repairs the database
+/// before its own steps have run.
+#[test]
+fn a_database_from_before_the_last_steps_is_repaired_and_then_brought_up_to_date() {
+    for version in 1..=3 {
+        let folder = at_version(version);
+        lose(&folder, "things");
+        assert_eq!(repaired(run(&folder, &Stepped::new())).emptied, ["things"]);
+
+        let store = open_sqlite(&descriptor(&folder.store())).unwrap();
+        let outcome = store.migrate("few", VERSIONS).unwrap();
+        assert_eq!(outcome.applied, 3 - version as u32, "it kept its version");
+        drop(store);
+        assert_eq!(count(&folder.store(), "later"), 1);
+    }
+}
+
+#[test]
+fn a_table_that_the_recorded_version_has_is_missed() {
+    let drop_table = |folder: &Folder, name: &str| {
+        let conn = Connection::open(folder.store()).unwrap();
+        conn.execute_batch(&format!("DROP TABLE {name}")).unwrap();
+        drop(conn);
+        lose(folder, "things");
+    };
+    for (version, table) in [(2, "later"), (2, "early"), (3, "later")] {
+        let folder = at_version(version);
+        drop_table(&folder, table);
+        assert_eq!(
+            refused(run(&folder, &Stepped::new())),
+            (refusal::MISSING_TABLE.into(), Some(table.into())),
+            "version {version}"
+        );
+    }
+
+    // Without a recorded version, nothing says that the table isn't there yet.
+    let folder = at_version(1);
+    drop_table(&folder, "cortexkit_schema_version");
+    assert_eq!(
+        refused(run(&folder, &Stepped::new())),
+        (refusal::MISSING_TABLE.into(), Some("later".into()))
+    );
+    // Steps for another namespace don't say it either.
+    let folder = at_version(1);
+    lose(&folder, "things");
+    let mut other = Stepped::new();
+    other.steps[0].namespace = "other";
+    assert_eq!(refused(run(&folder, &other)).0, refusal::MISSING_TABLE);
+}
+
+/// The version excuses a missing table only if nothing is wrong with it.
+#[test]
+fn a_damaged_record_of_the_version_ends_the_repair() {
+    for owner in [
+        "cortexkit_schema_version",
+        "sqlite_autoindex_cortexkit_schema_version_1",
+    ] {
+        let folder = at_version(1);
+        lose(&folder, "things");
+        lose(&folder, owner);
+        let end = run(&folder, &Stepped::new());
+        if owner == "cortexkit_schema_version" {
+            refused(end);
+        } else {
+            // Only the index is gone. The table itself is whole.
+            repaired(end);
+        }
+    }
+}
+
+#[test]
+fn the_helper_checks_the_databases_of_older_versions() {
+    let gaps = check_rules_since(&Stepped::new(), "few", 2).unwrap();
+    let versions: Vec<_> = gaps.iter().map(|(version, _)| *version).collect();
+    assert_eq!(versions, [2, 3]);
+    assert!(gaps
+        .iter()
+        .all(|(_, gaps)| gaps.is_empty() && !gaps.no_steps));
+    assert!(check_rules_since(&Stepped::new(), "other", 1).is_err());
+
+    // A rule for a table that a step has removed is right, and has to stay.
+    let folder = at_version(3);
+    let conn = Connection::open(folder.store()).unwrap();
+    let gaps = check_rules(&conn, &Stepped::new()).unwrap();
+    assert!(gaps.is_empty(), "{gaps:?}");
+    conn.execute_batch("DROP TABLE later").unwrap();
+    let gaps = check_rules(&conn, &Stepped::new()).unwrap();
+    assert_eq!(gaps.rules_without_table, ["later"]);
+
+    // An older version can have a table that nobody thought of any more.
+    struct Forgets(Stepped);
+    impl RepairRules for Forgets {
+        fn tables(&self) -> &[TableRule] {
+            &self.0.tables()[..2]
+        }
+        fn steps(&self) -> &[Steps<'_>] {
+            self.0.steps()
+        }
+        fn settle(&self, _: &Transaction<'_>, _: &[Missing]) -> Result<Settled, RepairRefusal> {
+            unreachable!()
+        }
+    }
+    let gaps = check_rules_since(&Forgets(Stepped::new()), "few", 1).unwrap();
+    let without: Vec<_> = gaps
+        .iter()
+        .map(|(_, gaps)| gaps.tables_without_rule.join(" "))
+        .collect();
+    assert_eq!(without, ["", "early", ""]);
 }
 
 #[test]

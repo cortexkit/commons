@@ -2754,7 +2754,7 @@ mod sqlite_backend {
     /// of a module's manifest-declared `store_schema_version` against the
     /// store is still consumed by nothing; this value is the module-side
     /// half of that job.
-    fn run_migrations(
+    pub(crate) fn run_migrations(
         conn: &mut Connection,
         namespace: &str,
         migrations: &[Migration],

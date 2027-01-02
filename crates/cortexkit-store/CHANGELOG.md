@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.5.20
+
+- A repair also works for a database that the program would still have to bring up to date: somebody meets damage and
+  updates, and the new version repairs the database before its own steps could run. Until now the repair refused with
+  `missing_table` if a later step makes a table that is a promise. The program hands over its migrations with the new
+  `RepairRules::steps`. A missing promise table is then excused if the steps up to the recorded version leave a database
+  without it, too. The repaired database keeps its version, and the steps run at the next start.
+- `check_rules_since` does for the database after each public step what `check_rules` does for the newest one.
+  `RuleGaps::no_steps` says that the rules name no steps.
+
 ## 0.5.19
 
 - A repair takes at most 128 MiB for the pages of the new database instead of

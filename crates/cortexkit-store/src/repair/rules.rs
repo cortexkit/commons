@@ -2,7 +2,7 @@
 
 use rusqlite::Connection;
 
-use super::{schema, RepairRules, TableKind};
+use super::{schema, steps, RepairRules, TableKind};
 use crate::{sqlite_backend::map_sqlite_error, StoreError};
 
 /// Where rules and database don't fit.
@@ -11,8 +11,13 @@ use crate::{sqlite_backend::map_sqlite_error, StoreError};
 pub struct RuleGaps {
     /// Tables without a rule. Each of them would end a repair.
     pub tables_without_rule: Vec<String>,
-    /// Rules without a table. For a promise, that would end a repair.
+    /// Rules without a table. For a promise, that would end a repair. Not for a
+    /// table that a later one of the [`steps`](RepairRules::steps) has removed.
     pub rules_without_table: Vec<String>,
+    /// The rules name no [`steps`](RepairRules::steps). A database that a later
+    /// version of the program would still have to bring up to date may then not be
+    /// repairable. Once a version is public, its database needs them.
+    pub no_steps: bool,
     /// A hint, not a mistake: promise tables without an index over all their
     /// rows. When another table loses a page that leads to others, these can put
     /// such a table in doubt, which ends the repair. An index that isn't partial
@@ -44,8 +49,14 @@ pub fn check_rules(conn: &Connection, rules: &dyn RepairRules) -> Result<RuleGap
         rules_without_table: schema::without_table(&entries, rules)
             .map(|rule| rule.name.to_owned())
             .collect(),
+        no_steps: rules.steps().is_empty(),
         promises_without_full_index: Vec::new(),
     };
+    if !gaps.rules_without_table.is_empty() {
+        let removed = steps::removed(rules.steps())?;
+        gaps.rules_without_table
+            .retain(|name| !removed.contains(&name.to_ascii_lowercase()));
+    }
     if gaps.tables_without_rule.is_empty() {
         let schema = schema::describe(&entries, sorted, 4).map_err(refused)?;
         gaps.promises_without_full_index = schema
@@ -60,4 +71,45 @@ pub fn check_rules(conn: &Connection, rules: &dyn RepairRules) -> Result<RuleGap
             .collect();
     }
     Ok(gaps)
+}
+
+/// Do the same for the databases of older versions: one after each step of
+/// `namespace` from `oldest` to the last, for example since the first public
+/// version. The other namespaces are complete.
+///
+/// A promise that isn't there yet or no longer is no gap, because a repair
+/// doesn't miss it either. All databases are made in memory from
+/// [`steps`](RepairRules::steps), so they are empty.
+pub fn check_rules_since(
+    rules: &dyn RepairRules,
+    namespace: &str,
+    oldest: u32,
+) -> Result<Vec<(u32, RuleGaps)>, StoreError> {
+    let steps = rules.steps();
+    let Some(chain) = steps.iter().position(|steps| steps.namespace == namespace) else {
+        return Err(StoreError::Backend(format!(
+            "the rules name no steps for {namespace:?}"
+        )));
+    };
+    let mut versions: Vec<u32> = steps
+        .iter()
+        .map(|steps| steps.migrations.iter().map(|step| step.version).max())
+        .map(Option::unwrap_or_default)
+        .collect();
+    let mut wanted: Vec<u32> = steps[chain]
+        .migrations
+        .iter()
+        .map(|step| step.version)
+        .filter(|version| *version >= oldest)
+        .collect();
+    wanted.sort_unstable();
+    let mut all = Vec::new();
+    for version in wanted {
+        versions[chain] = version;
+        let mut gaps = check_rules(&steps::made_at(steps, &versions)?, rules)?;
+        // Made from the steps, so they explain every table that isn't there.
+        gaps.rules_without_table.clear();
+        all.push((version, gaps));
+    }
+    Ok(all)
 }
