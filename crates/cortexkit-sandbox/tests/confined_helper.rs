@@ -21,6 +21,11 @@ fn main() {
         windows::profile_launcher(Path::new(&args[1]));
         return;
     }
+    #[cfg(windows)]
+    if args.first().is_some_and(|arg| arg == "--foreign-probe") {
+        windows::foreign_probe();
+        return;
+    }
     if args.first().is_some_and(|arg| arg == "--helper") {
         child(&args[1..]);
         return;
@@ -28,6 +33,7 @@ fn main() {
     let cases: &[(&str, fn())] = &[
         ("confined_helper_io", transfer),
         ("confined_helper_unready", refuses_unready),
+        ("confined_helper_cancel_start", cancel_start),
         ("confined_helper_exit", exit_and_kill),
         ("confined_helper_cpu", cpu),
         ("confined_helper_memory", memory),
@@ -40,6 +46,16 @@ fn main() {
         ("confined_helper_windows_mitigations", windows::mitigations),
         #[cfg(windows)]
         ("confined_helper_windows_inheritance", windows::inheritance),
+        #[cfg(windows)]
+        (
+            "confined_helper_windows_no_pipes_in_concurrent_commands",
+            windows::no_pipes_in_concurrent_commands,
+        ),
+        #[cfg(windows)]
+        (
+            "confined_helper_windows_holder_cleanup",
+            windows::holder_cleanup,
+        ),
         #[cfg(windows)]
         ("confined_helper_windows_cache", windows::cache),
         #[cfg(windows)]
@@ -242,6 +258,8 @@ fn child(args: &[std::ffi::OsString]) {
             assert_eq!(io::stdin().read(&mut [0]).unwrap(), 0);
         }
         #[cfg(windows)]
+        "pipe-witness" => windows::pipe_witness(),
+        #[cfg(windows)]
         "profile-witness" => windows::profile_witness(),
         #[cfg(unix)]
         "inheritance" => {
@@ -327,6 +345,46 @@ fn refuses_unready() {
     .unwrap_err();
     assert_eq!(error.wall, ConfineWall::Readiness);
     assert_eq!(error.source.kind(), io::ErrorKind::TimedOut);
+}
+
+fn cancel_start() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+
+    let executable = std::env::current_exe().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut options = options(directory.path());
+    let flag = Arc::new(AtomicBool::new(true));
+    options.cancel = Some(flag.clone());
+    let args = [OsStr::new("--helper"), OsStr::new("no-ready-hang")];
+    let error = start_confined_helper(&executable, &args, &options).unwrap_err();
+    assert_eq!(error.wall, ConfineWall::Cancelled, "{error}");
+    assert!(!options.windows_cache_dir.as_ref().unwrap().exists());
+
+    // Warm the Windows image cache so the running helper—not the first copy
+    // of its executable—is normally waiting when cancellation arrives.
+    flag.store(false, Ordering::Release);
+    let mut helper = start("read", &options);
+    drop(helper.stdin.take());
+    assert_success(&mut helper);
+    drop(helper);
+
+    let signal = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        flag.store(true, Ordering::Release);
+    });
+    let result = start_confined_helper(&executable, &args, &options);
+    signal.join().unwrap();
+    let error = result.unwrap_err();
+    assert_eq!(error.wall, ConfineWall::Cancelled, "{error}");
+    #[cfg(windows)]
+    windows::assert_no_holder();
+    #[cfg(windows)]
+    assert!(
+        std::fs::read_dir(options.windows_cache_dir.as_ref().unwrap())
+            .unwrap()
+            .all(|entry| entry.unwrap().path().is_dir())
+    );
 }
 
 fn exit_and_kill() {

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.18
+
+- On Windows, programs started alongside a confined helper no longer inherit
+  its pipes. The helper uses standard input, output, and error as before.
+- You can cancel a helper start, including while waiting for it to confirm
+  confinement. Cancellation is reported separately from a confinement failure.
+
 ## 0.3.17
 
 - Add the optional v2 `delete` rule on macOS and Linux. It protects directory entries from deletion,

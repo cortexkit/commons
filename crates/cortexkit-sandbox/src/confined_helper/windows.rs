@@ -6,8 +6,7 @@ use std::os::windows::process::ExitStatusExt;
 use std::ptr::{null, null_mut};
 use std::thread;
 use windows_sys::Win32::Foundation::{
-    DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_BROKEN_PIPE, INVALID_HANDLE_VALUE, WAIT_FAILED,
-    WAIT_OBJECT_0, WAIT_TIMEOUT,
+    ERROR_BROKEN_PIPE, HANDLE, INVALID_HANDLE_VALUE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows_sys::Win32::Security::SECURITY_CAPABILITIES;
 use windows_sys::Win32::Storage::FileSystem::{
@@ -20,6 +19,8 @@ use windows_sys::Win32::System::Threading::*;
 
 #[path = "windows/cache.rs"]
 mod cache;
+#[path = "windows/holder.rs"]
+mod holder;
 #[path = "windows/profile_lease.rs"]
 mod profile_lease;
 #[path = "windows/token.rs"]
@@ -49,10 +50,13 @@ pub(super) fn start(
             "Windows requires a private cache directory",
         )
     })?;
-    let image = cache::stage(program, cache_dir)
-        .map_err(|error| ConfineStartError::new(ConfineWall::ExecutableCache, error))?;
-    let (lease, sid) = profile_lease::Lease::register(cache_dir)
+    let image = cache::stage(program, cache_dir, options);
+    options.check_cancelled()?;
+    let image =
+        image.map_err(|error| ConfineStartError::new(ConfineWall::ExecutableCache, error))?;
+    let (lease, sid) = profile_lease::Lease::register(cache_dir, options)
         .map_err(|error| ConfineStartError::new(ConfineWall::AppContainer, error))?;
+    options.check_cancelled()?;
     let mut line = command_line(image.path.as_os_str(), args)
         .map_err(|error| ConfineStartError::new(ConfineWall::Program, error))?;
     let executable = wide(image.path.as_os_str())
@@ -64,25 +68,30 @@ pub(super) fn start(
         .and_then(|path| environment(&path))
         .map_err(|error| ConfineStartError::new(ConfineWall::Environment, error))?;
 
+    options.check_cancelled()?;
     let (job, cpu_ticks) = new_job(options)?;
     let pipe_error = |error| ConfineStartError::new(ConfineWall::Pipes, error);
+    options.check_cancelled()?;
+    let mut holder = holder::Holder::start()?;
+    options.check_cancelled()?;
     let (stdin_peer, stdin) = io::pipe().map_err(pipe_error)?;
     let (stdout, stdout_peer) = io::pipe().map_err(pipe_error)?;
-    let input = inheritable(&stdin_peer).map_err(pipe_error)?;
-    let output = inheritable(&stdout_peer).map_err(pipe_error)?;
+    let input = holder.duplicate(&stdin_peer).map_err(pipe_error)?;
+    let output = holder.duplicate(&stdout_peer).map_err(pipe_error)?;
     drop((stdin_peer, stdout_peer));
     let (stderr, errors) = if options.capture_stderr {
         let (reader, writer) = io::pipe().map_err(pipe_error)?;
-        (Some(reader), inheritable(&writer).map_err(pipe_error)?)
+        (Some(reader), holder.duplicate(&writer).map_err(pipe_error)?)
     } else {
-        (None, null_output().map_err(pipe_error)?)
+        let null = null_output().map_err(pipe_error)?;
+        (None, holder.duplicate(&null).map_err(pipe_error)?)
     };
+    #[cfg(test)]
+    super::start_tests::after_pipes();
 
-    let handles = [
-        input.as_raw_handle(),
-        output.as_raw_handle(),
-        errors.as_raw_handle(),
-    ];
+    options.check_cancelled()?;
+    let parent = holder.process();
+    let handles = [input, output, errors];
     let capabilities = SECURITY_CAPABILITIES {
         AppContainerSid: sid.0,
         ..Default::default()
@@ -100,7 +109,13 @@ pub(super) fn start(
         };
     let jobs = [job.as_raw_handle()];
     let mut attributes =
-        Attributes::new(6).map_err(|error| ConfineStartError::new(ConfineWall::Program, error))?;
+        Attributes::new(7).map_err(|error| ConfineStartError::new(ConfineWall::Program, error))?;
+    // Both the allowlist and the stdio slots name handles in the chosen parent.
+    attributes.add(
+        PROC_THREAD_ATTRIBUTE_PARENT_PROCESS,
+        &parent,
+        ConfineWall::Pipes,
+    )?;
     attributes.add(
         PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
         &handles,
@@ -138,6 +153,7 @@ pub(super) fn start(
     startup.StartupInfo.hStdError = handles[2];
     startup.lpAttributeList = attributes.as_ptr();
     let mut process = PROCESS_INFORMATION::default();
+    options.check_cancelled()?;
     // SAFETY: all buffers and the attribute storage are live, and CreateProcessW
     // returns both handles to the suspended process only on success.
     check(unsafe {
@@ -166,7 +182,6 @@ pub(super) fn start(
         )
     })?;
     drop(attributes);
-    drop((input, output, errors));
     let (process, main_thread) = unsafe {
         (
             OwnedHandle::from_raw_handle(process.hProcess),
@@ -182,17 +197,7 @@ pub(super) fn start(
         _lease: lease,
         _image: image,
     };
-    let mut member = 0;
-    // SAFETY: these refer to the live suspended process and the launch's job.
-    check(unsafe {
-        IsProcessInJob(
-            child.process.as_raw_handle(),
-            child.job.as_raw_handle(),
-            &mut member,
-        )
-    })
-    .map_err(|error| ConfineStartError::new(ConfineWall::Job, error))?;
-    if member == 0 {
+    if !job_contains(child.job.as_raw_handle(), child.process.as_raw_handle())? {
         // Do not rely on job cleanup in this case: assignment did not occur.
         unsafe { TerminateProcess(child.process.as_raw_handle(), 1) };
         return Err(ConfineStartError::new(
@@ -200,8 +205,17 @@ pub(super) fn start(
             io::Error::other("child is not in the job"),
         ));
     }
+    if holder.contains(child.process.as_raw_handle())? {
+        return Err(ConfineStartError::new(
+            ConfineWall::Job,
+            io::Error::other("helper unexpectedly inherited the handle holder's job"),
+        ));
+    }
+    holder.finish()?;
+    options.check_cancelled()?;
     token::verify(child.process.as_raw_handle(), Some(sid.0))
         .map_err(|error| ConfineStartError::new(ConfineWall::AppContainer, error))?;
+    options.check_cancelled()?;
     // SAFETY: only this thread owns the handle of the still-suspended main thread.
     if unsafe { ResumeThread(main_thread.as_raw_handle()) } != 1 {
         return Err(ConfineStartError::new(
@@ -231,22 +245,8 @@ fn check(result: i32) -> io::Result<()> {
     }
 }
 
-fn inheritable(source: &impl AsRawHandle) -> io::Result<OwnedHandle> {
-    let mut result = null_mut();
-    // SAFETY: the source is live and success transfers ownership of result.
-    unsafe {
-        let current = GetCurrentProcess();
-        check(DuplicateHandle(
-            current,
-            source.as_raw_handle(),
-            current,
-            &mut result,
-            0,
-            1,
-            DUPLICATE_SAME_ACCESS,
-        ))?;
-        Ok(OwnedHandle::from_raw_handle(result))
-    }
+fn check_cancellation(options: &ConfinedHelperOptions) -> io::Result<()> {
+    options.check_cancelled().map_err(|error| error.source)
 }
 
 fn null_output() -> io::Result<OwnedHandle> {
@@ -265,7 +265,7 @@ fn null_output() -> io::Result<OwnedHandle> {
     if handle == INVALID_HANDLE_VALUE {
         return Err(io::Error::last_os_error());
     }
-    inheritable(&unsafe { OwnedHandle::from_raw_handle(handle) })
+    Ok(unsafe { OwnedHandle::from_raw_handle(handle) })
 }
 
 fn wide(value: &OsStr) -> io::Result<Vec<u16>> {
@@ -436,15 +436,7 @@ fn new_job(
             })
         })
         .transpose()?;
-    // SAFETY: null parameters create an unnamed, non-inheritable job.
-    let job = unsafe { CreateJobObjectW(null(), null()) };
-    if job.is_null() {
-        return Err(ConfineStartError::new(
-            ConfineWall::Job,
-            io::Error::last_os_error(),
-        ));
-    }
-    let job = unsafe { OwnedHandle::from_raw_handle(job) };
+    let job = job_object()?;
     let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
     limits.BasicLimitInformation.ActiveProcessLimit = 1;
     limits.BasicLimitInformation.LimitFlags =
@@ -459,6 +451,26 @@ fn new_job(
         set_job_limits(&job, &limits, ConfineWall::CpuTimeLimit)?;
     }
     Ok((job, cpu))
+}
+
+fn job_object() -> Result<OwnedHandle, ConfineStartError> {
+    // SAFETY: null parameters create an unnamed, non-inheritable job.
+    let job = unsafe { CreateJobObjectW(null(), null()) };
+    if job.is_null() {
+        return Err(ConfineStartError::new(
+            ConfineWall::Job,
+            io::Error::last_os_error(),
+        ));
+    }
+    Ok(unsafe { OwnedHandle::from_raw_handle(job) })
+}
+
+fn job_contains(job: HANDLE, process: HANDLE) -> Result<bool, ConfineStartError> {
+    let mut member = 0;
+    // SAFETY: the process and job handles are live and member is writable.
+    check(unsafe { IsProcessInJob(process, job, &mut member) })
+        .map_err(|error| ConfineStartError::new(ConfineWall::Job, error))?;
+    Ok(member != 0)
 }
 
 fn set_job_limits(

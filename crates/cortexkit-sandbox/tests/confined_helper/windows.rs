@@ -21,6 +21,10 @@ use windows_sys::Win32::System::Threading::{
     PROCESS_VM_READ,
 };
 
+#[path = "windows/inheritance.rs"]
+mod private_pipes;
+pub(super) use private_pipes::{foreign_probe, no_pipes_in_concurrent_commands, pipe_witness};
+
 pub(super) fn boundaries() {
     let directory = tempfile::tempdir().unwrap();
     let fixture_name = directory.path().file_name().unwrap().to_string_lossy();
@@ -295,6 +299,79 @@ fn sees_process(pid: u32) -> bool {
         }
     }
     false
+}
+
+pub(super) fn assert_no_holder() {
+    let _ = check_holder_snapshot(None);
+}
+
+fn check_holder_snapshot(helper: Option<u32>) -> Option<u32> {
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    assert_ne!(
+        snapshot,
+        INVALID_HANDLE_VALUE,
+        "{}",
+        io::Error::last_os_error()
+    );
+    let _snapshot = unsafe { OwnedHandle::from_raw_handle(snapshot) };
+    let mut entry = PROCESSENTRY32W {
+        dwSize: size_of::<PROCESSENTRY32W>() as u32,
+        ..Default::default()
+    };
+    assert_ne!(unsafe { Process32FirstW(snapshot, &mut entry) }, 0);
+    let mut parent = None;
+    loop {
+        if helper == Some(entry.th32ProcessID) {
+            parent = Some(entry.th32ParentProcessID);
+        }
+        if entry.th32ParentProcessID == std::process::id() {
+            let len = entry.szExeFile.iter().position(|&unit| unit == 0).unwrap();
+            let name = String::from_utf16_lossy(&entry.szExeFile[..len]);
+            assert!(
+                !name.eq_ignore_ascii_case("cmd.exe"),
+                "handle holder {} is still alive",
+                entry.th32ProcessID
+            );
+        }
+        if unsafe { Process32NextW(snapshot, &mut entry) } == 0 {
+            break;
+        }
+    }
+    parent
+}
+
+pub(super) fn holder_cleanup() {
+    let directory = tempfile::tempdir().unwrap();
+    let options = options(directory.path());
+    let mut helper = start("handle-observe", &options);
+    let mut pid = String::new();
+    BufReader::new(&helper.stdout).read_line(&mut pid).unwrap();
+    let parent = check_holder_snapshot(Some(pid.trim().parse().unwrap())).unwrap();
+    assert_ne!(
+        parent,
+        std::process::id(),
+        "Windows did not record the holder as parent"
+    );
+    drop(helper.stdin.take());
+    assert_success(&mut helper);
+
+    let invalid = directory.path().join("invalid.exe");
+    std::fs::write(&invalid, "not an executable").unwrap();
+    let error = start_confined_helper(&invalid, &[], &options).unwrap_err();
+    assert_eq!(error.wall, ConfineWall::AppContainer, "{error}");
+    assert_no_holder();
+
+    let executable = std::env::current_exe().unwrap();
+    for mode in ["no-ready", "incorrect-marker", "no-ready-hang"] {
+        let mut options = options.clone();
+        if mode == "no-ready-hang" {
+            options.ready_timeout = Duration::from_millis(100);
+        }
+        let args = [OsStr::new("--helper"), OsStr::new(mode)];
+        let error = start_confined_helper(&executable, &args, &options).unwrap_err();
+        assert_eq!(error.wall, ConfineWall::Readiness, "{error}");
+        assert_no_holder();
+    }
 }
 
 fn probe_ui() {

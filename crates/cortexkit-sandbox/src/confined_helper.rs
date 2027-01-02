@@ -4,6 +4,8 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 #[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
@@ -29,6 +31,20 @@ mod platform;
 #[path = "confined_helper/unsupported.rs"]
 mod platform;
 
+#[cfg(all(
+    test,
+    any(
+        all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
+        target_os = "macos",
+        all(
+            target_os = "linux",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )
+    )
+))]
+#[path = "confined_helper/start_tests.rs"]
+mod start_tests;
+
 /// Resource limits and launch settings for a trusted helper program.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
@@ -46,6 +62,9 @@ pub struct ConfinedHelperOptions {
     pub windows_cache_dir: Option<PathBuf>,
     /// How long to wait for the helper's readiness message after starting it.
     pub ready_timeout: Duration,
+    /// Optional signal for cancelling startup. Set it to `true` and leave it set
+    /// until startup returns. This does not stop a helper already returned.
+    pub cancel: Option<Arc<AtomicBool>>,
 }
 
 impl ConfinedHelperOptions {
@@ -57,11 +76,26 @@ impl ConfinedHelperOptions {
             capture_stderr: false,
             windows_cache_dir: None,
             ready_timeout: Duration::from_secs(10),
+            cancel: None,
         }
+    }
+
+    fn check_cancelled(&self) -> Result<(), ConfineStartError> {
+        if self
+            .cancel
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+        {
+            return Err(ConfineStartError::new(
+                ConfineWall::Cancelled,
+                io::Error::new(io::ErrorKind::Interrupted, "helper startup was cancelled"),
+            ));
+        }
+        Ok(())
     }
 }
 
-/// The launch step that could not be established or verified.
+/// The launch step that could not be established or verified, or cancellation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 #[non_exhaustive]
 pub enum ConfineWall {
@@ -78,6 +112,8 @@ pub enum ConfineWall {
     Mitigations,
     UnixSelfConfinement,
     Readiness,
+    /// The caller stopped startup, rather than a launch wall refusing it.
+    Cancelled,
 }
 
 #[derive(Debug)]
@@ -134,6 +170,7 @@ pub struct ConfinedHelperExit {
 ///
 /// Take and close `stdin` to send EOF. Drive the input and output concurrently for
 /// large transfers, and drain stderr too if captured. `wait` does not drain pipes.
+/// Treat the helper's exit as the end of the session.
 #[derive(Debug)]
 pub struct ConfinedHelper {
     pub stdin: Option<File>,
@@ -163,11 +200,21 @@ const REFUSED: u8 = 0x3c;
 /// be trusted: the Unix executable starts before it calls [`ready_confined_helper`].
 /// No streams are returned before readiness; never pass untrusted input in `args`.
 /// On Windows the executable must be standalone and run with a static C runtime.
+///
+/// Concurrent unrelated launches cannot inherit the helper's handles on Windows.
+/// Linux creates the helper's descriptors atomically with close-on-exec. On
+/// macOS the helper receives only its standard streams, but an unrelated launch
+/// can inherit a pipe between its creation and setting close-on-exec.
+///
+/// Cancelling with [`ConfinedHelperOptions::cancel`] returns
+/// [`ConfineWall::Cancelled`] after cleanup. Readiness waits check the signal
+/// about every 40 ms; an OS call already in progress cannot be interrupted.
 pub fn start_confined_helper(
     program: &Path,
     args: &[&OsStr],
     options: &ConfinedHelperOptions,
 ) -> Result<ConfinedHelper, ConfineStartError> {
+    options.check_cancelled()?;
     if !program.is_absolute() {
         return Err(ConfineStartError::invalid(
             ConfineWall::Program,
@@ -187,13 +234,15 @@ pub fn start_confined_helper(
         ));
     }
 
-    let mut helper = platform::start(program, args, options)?;
+    let started = platform::start(program, args, options);
+    options.check_cancelled()?;
+    let mut helper = started?;
     let deadline = Instant::now()
         .checked_add(options.ready_timeout)
         .ok_or_else(|| {
             ConfineStartError::invalid(ConfineWall::Readiness, "readiness timeout is too large")
         })?;
-    platform::readable(&helper.stdout, deadline)
+    let marker = wait_readable(&helper.stdout, deadline, options)
         .and_then(|()| {
             let mut marker = [0];
             helper.stdout.read_exact(&mut marker)?;
@@ -201,7 +250,7 @@ pub fn start_confined_helper(
         })
         .map_err(|error| {
             let error = if error.kind() == io::ErrorKind::UnexpectedEof {
-                let observe_exit = deadline.min(Instant::now() + Duration::from_millis(50));
+                let observe_exit = deadline.min(Instant::now() + Duration::from_millis(40));
                 match helper.wait(observe_exit) {
                     Ok(Some(exit)) => io::Error::new(
                         error.kind(),
@@ -216,18 +265,38 @@ pub fn start_confined_helper(
                 error
             };
             ConfineStartError::new(ConfineWall::Readiness, error)
-        })
-        .and_then(|marker| match marker {
-            READY => Ok(helper),
-            REFUSED => Err(ConfineStartError::new(
-                platform::READY_WALL,
-                io::Error::other("the helper refused confinement"),
-            )),
-            _ => Err(ConfineStartError::new(
-                ConfineWall::Readiness,
-                io::Error::new(io::ErrorKind::InvalidData, "invalid helper readiness byte"),
-            )),
-        })
+        });
+    options.check_cancelled()?;
+    match marker? {
+        READY => Ok(helper),
+        REFUSED => Err(ConfineStartError::new(
+            platform::READY_WALL,
+            io::Error::other("the helper refused confinement"),
+        )),
+        _ => Err(ConfineStartError::new(
+            ConfineWall::Readiness,
+            io::Error::new(io::ErrorKind::InvalidData, "invalid helper readiness byte"),
+        )),
+    }
+}
+
+fn wait_readable(
+    pipe: &File,
+    deadline: Instant,
+    options: &ConfinedHelperOptions,
+) -> io::Result<()> {
+    loop {
+        options.check_cancelled().map_err(|error| error.source)?;
+        let next = if options.cancel.is_some() {
+            deadline.min(Instant::now() + Duration::from_millis(40))
+        } else {
+            deadline
+        };
+        match platform::readable(pipe, next) {
+            Err(error) if next < deadline && error.kind() == io::ErrorKind::TimedOut => continue,
+            result => return result,
+        }
+    }
 }
 
 /// Enter confinement on Unix or verify the AppContainer token on Windows, then
