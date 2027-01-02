@@ -809,6 +809,11 @@ pub mod host_codes {
     pub const CONTINUED_AFTER_RESTART: &str = "continued_after_restart";
     /// Exact whole text for [`CONTINUED_AFTER_RESTART`], with no trailing newline.
     pub const CONTINUED_AFTER_RESTART_TEXT: &str = "The server restarted while you were working. Continue from where you left off without repeating completed work.";
+    /// OpenCode 2's native synthetic request after a reply without visible text or a tool call.
+    pub const ASKED_FOR_VISIBLE_OUTPUT: &str = "asked_for_visible_output";
+    /// Exact whole text for [`ASKED_FOR_VISIBLE_OUTPUT`], with no trailing newline.
+    pub const ASKED_FOR_VISIBLE_OUTPUT_TEXT: &str =
+        "Your previous response had no visible output. Continue and produce a visible response.";
 
     /// Claude Code's own user-role note after a safety classifier stopped a
     /// reply. It has four whole-text forms; [`SAFETY_STOP_NOTE_TEXTS`] lists them.
