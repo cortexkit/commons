@@ -20,6 +20,10 @@ cargo add cortexkit-tokens@0.2
   o200k and cl100k, four Claude generations, Qwen 3, DeepSeek V3, Kimi K2,
   GLM-5, and Gemini through Gemma 4's published tokenizer), with no
   correction ratio on top.
+- `Vocabulary::load(family)` and its `count(text)`: the same counts from a
+  vocabulary that is freed when it's dropped. `count` keeps each vocabulary it
+  used until the process ends (o200k: 6 MB), so a program that counts only now
+  and then loads one for that time.
 - `family_for_model(model)`: the family to count a model's text with, from
   name rules. An unrecognized model, including GPT-4o and older GPT models,
   gets o200k with no guaranteed error bound, and the choice says it is not

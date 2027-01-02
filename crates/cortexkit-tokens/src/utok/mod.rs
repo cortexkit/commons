@@ -120,6 +120,51 @@ impl Encoding {
     }
 }
 
+// cortexkit-tokens: one family's table outside the process-wide ones, for
+// `crate::Vocabulary`.
+/// A table that its owner can drop. It counts exactly as [`Encoding::count`]
+/// does: the same code runs over the same data.
+pub(crate) enum Table {
+    Bpe(Box<bpe::BpeEncoding>),
+    #[cfg(feature = "gemma")]
+    Gemma(Box<gemma::Gemma>),
+    #[cfg(feature = "claude")]
+    Claude(Box<claude::VocabCore>, claude::Family),
+}
+
+impl Table {
+    /// Decode `encoding`'s table. Its family must be built in.
+    pub(crate) fn load(encoding: Encoding) -> Self {
+        #[cfg(feature = "claude")]
+        let claude = |family: claude::Family| Self::Claude(Box::new(family.load()), family);
+        match encoding {
+            #[cfg(feature = "claude")]
+            Encoding::ClaudeV3 => claude(claude::Family::V3),
+            #[cfg(feature = "claude")]
+            Encoding::ClaudeV47 => claude(claude::Family::V47),
+            #[cfg(feature = "claude")]
+            Encoding::ClaudeV5 => claude(claude::Family::V5),
+            #[cfg(feature = "claude")]
+            Encoding::ClaudeV5Sonnet => claude(claude::Family::V5Sonnet),
+            #[cfg(feature = "gemma")]
+            Encoding::Gemma4 => Self::Gemma(Box::new(gemma::Gemma::load())),
+            _ => Self::Bpe(Box::new(tables::load(encoding))),
+        }
+    }
+
+    pub(crate) fn count<T: Utf + ?Sized>(&self, text: &T) -> u32 {
+        match self {
+            Self::Bpe(table) => table.count(text.units()),
+            #[cfg(feature = "gemma")]
+            Self::Gemma(table) => table.count_u32(text.units()),
+            #[cfg(feature = "claude")]
+            Self::Claude(core, family) => {
+                claude::content_token_count_with(core, text.units(), *family)
+            }
+        }
+    }
+}
+
 // cortexkit-tokens: each family's tests run only when its data is built in.
 // The OpenAI module tests o200k and cl100k together, so it needs `cl100k`.
 #[cfg(test)]

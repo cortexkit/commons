@@ -44,16 +44,11 @@ use std::{
 
 use crate::utok::{utf::Unit, zst};
 
-static GEMMA4: LazyLock<Gemma> = LazyLock::new(|| {
-    Gemma::parse(
-        include_bytes!("../../data/gemma4_vocab.bin.zst"),
-        include_bytes!("../../data/gemma4_merges.bin.zst"),
-    )
-});
+static GEMMA4: LazyLock<Gemma> = LazyLock::new(Gemma::load);
 
 /// Content tokens of `units` under Gemma 4's tokenizer.
 pub(crate) fn count<U: Unit>(units: &[U]) -> u32 {
-    u32::try_from(GEMMA4.count(units)).expect("utoken: token count fits u32")
+    GEMMA4.count_u32(units)
 }
 
 /// Token ids of `units` under Gemma 4's tokenizer, as Hugging Face's
@@ -193,6 +188,19 @@ impl SegmentMemo {
 }
 
 impl Gemma {
+    /// Decode the embedded Gemma 4 table.
+    pub(crate) fn load() -> Self {
+        Self::parse(
+            include_bytes!("../../data/gemma4_vocab.bin.zst"),
+            include_bytes!("../../data/gemma4_merges.bin.zst"),
+        )
+    }
+
+    /// Content tokens of `units`.
+    pub(crate) fn count_u32<U: Unit>(&self, units: &[U]) -> u32 {
+        u32::try_from(self.count(units)).expect("utoken: token count fits u32")
+    }
+
     /// Parse the two zstd-compressed tables `tools/pack-gemma.py` writes.
     /// Panics on malformed data: the tables are compiled in, so that is a
     /// build defect, never bad input.
