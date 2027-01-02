@@ -829,6 +829,15 @@ pub mod host_codes {
         SAFETY_STOP_NOTE_INTERRUPTED_CALL_ACCEPT_TEXT,
     ];
 
+    /// A reply that the host wrote itself in place of the model's answer.
+    pub const UNANSWERED_FILLER: &str = "unanswered_filler";
+    /// Exact whole text of the row that Claude Code writes after messages that nobody
+    /// answered, so that the roles alternate for the model. No trailing newline.
+    pub const UNANSWERED_FILLER_TEXT: &str = "No response requested.";
+    /// The host's text for a model request that was refused. The text varies, so it has
+    /// no constant; the run's end says why.
+    pub const REQUEST_REFUSED: &str = "request_refused";
+
     /// Bookkeeping parts written by the host's fallback-model plugin, not the model.
     pub const SERVER_FALLBACK: &str = "server_fallback";
     /// From the plugin's documented stored form: match only at the start of a

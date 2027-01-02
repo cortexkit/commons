@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.140
+
+- Add host code `display::host_codes::UNANSWERED_FILLER` (`unanswered_filler`) with
+  `UNANSWERED_FILLER_TEXT`: a reply that the host wrote itself in place of an answer
+  (§4.7). Readers show nothing for it.
+- Add host code `display::host_codes::REQUEST_REFUSED` (`request_refused`): the
+  host's text for a model request that was refused (§4.7).
+
 ## 0.10.139
 
 - `seal_blocked`: only a chat that could still move whole never has it. A runner that offers only moves with sealed parts says it for a chat before its first move, too (`sealed_history.blocked`).
