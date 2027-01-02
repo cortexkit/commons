@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.154
+
+- `wait_for_account_repeat_keeps_first_decision` waits until the run has finished before it compares a repeated send with the first answer. A run that ended in between was reported as a different state.
+
 ## 0.19.153
 
 - The payer cases (`billing_owner`) accept a pause without `card_id` when the run's last question to the budget carried `card: "never"`, because then no card opens. In every other case the open card stays demanded.
