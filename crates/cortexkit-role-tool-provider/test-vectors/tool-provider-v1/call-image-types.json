@@ -1,0 +1,53 @@
+{
+  "_about": "The optional top-level image_types in a tool call: the picture types that the asking model takes. `read` is what a provider understands (null: nothing is known), `may_choose` the types it may pick by itself. A malformed value never fails the call.",
+  "cases": [
+    {
+      "call": {"name":"screenshot","arguments":{}},
+      "read": null,
+      "may_choose": ["image/png","image/jpeg"],
+      "why": "no member: nothing is known about the model"
+    },
+    {
+      "call": {"name":"screenshot","arguments":{},"image_types":["image/png","image/jpeg","image/webp"]},
+      "read": ["image/png","image/jpeg","image/webp"],
+      "may_choose": ["image/png","image/jpeg","image/webp"],
+      "why": "the model takes WebP"
+    },
+    {
+      "call": {"name":"screenshot","arguments":{},"image_types":["image/png","image/jpeg"]},
+      "read": ["image/png","image/jpeg"],
+      "may_choose": ["image/png","image/jpeg"],
+      "why": "the model doesn't take WebP"
+    },
+    {
+      "call": {"name":"screenshot","arguments":{},"image_types":[]},
+      "read": [],
+      "may_choose": ["image/png","image/jpeg"],
+      "why": "the model takes no pictures; the provider may leave them out"
+    },
+    {
+      "call": {"name":"screenshot","arguments":{},"image_types":["image/heic","image/webp"]},
+      "read": ["image/webp"],
+      "may_choose": ["image/png","image/jpeg","image/webp"],
+      "why": "an entry that tool-result/v1 doesn't know is skipped"
+    },
+    {
+      "call": {"name":"screenshot","arguments":{},"image_types":"image/webp"},
+      "read": null,
+      "may_choose": ["image/png","image/jpeg"],
+      "why": "not a list: as if absent"
+    },
+    {
+      "call": {"name":"screenshot","arguments":{},"image_types":["image/webp",7]},
+      "read": null,
+      "may_choose": ["image/png","image/jpeg"],
+      "why": "an entry that is not a string: as if absent"
+    },
+    {
+      "call": {"name":"screenshot","arguments":{},"image_types":null},
+      "read": null,
+      "may_choose": ["image/png","image/jpeg"],
+      "why": "null: as if absent"
+    }
+  ]
+}

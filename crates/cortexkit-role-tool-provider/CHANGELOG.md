@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.15.51
+
+- §4: a call may carry `image_types`, the picture types that the model which asked for it takes. A provider may then answer with WebP where the model takes it. Without the member, and for a malformed one, everything stays as it was.
+- `call::image_types`, `call::may_choose_image_type`, `call::image_types_body` and `result::is_image_mime_type`; the new `call-image-types.json` pins the readings.
+
 ## 0.15.50
 
 - §5: `tool.withdraw` takes an optional `reason`. With `person_stopped` (`withdraw::withdraw_reasons::PERSON_STOPPED`, `WithdrawArguments::with_reason`) a provider closes the question that the withdrawn call waits for. The answer and who may ask stay as they are.

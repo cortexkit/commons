@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.153
+
+- The payer cases (`billing_owner`) accept a pause without `card_id` when the run's last question to the budget carried `card: "never"`, because then no card opens. In every other case the open card stays demanded.
+- Takes the runner contract 0.10.139.
+
 ## 0.19.152
 
 - Takes the runner contract 0.10.138.

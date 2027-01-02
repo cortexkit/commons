@@ -1,6 +1,6 @@
 //! The body of a tool-call request: subc-protocol's `ToolCallRequest`, with
 //! its top-level `call_key` and `schema_pin`, plus this role's optional
-//! `fork_id` and `step`.
+//! `fork_id`, `step` and `image_types`.
 //!
 //! The request type, both fields' wire names and bounds, and their shape
 //! validators come from `subc_protocol::tool_call` and are re-exported
@@ -149,6 +149,48 @@ pub fn step_body(
         STEP_FIELD.to_owned(),
         serde_json::to_value(step).expect("call step serializes to an object"),
     );
+    Ok(body)
+}
+
+/// The role-owned top-level list of picture types that the asking model takes,
+/// not a `ToolCallRequest` field.
+pub const IMAGE_TYPES_FIELD: &str = "image_types";
+
+/// Read `image_types` alongside [`ToolCallRequest`] in the same body.
+///
+/// `None` means that nothing is known about the model: the member is absent or
+/// malformed. The list is only a hint, so a bad one never fails the call.
+/// Entries outside `tool-result/v1`'s picture types are skipped, so a list may
+/// come back empty although the caller sent entries.
+pub fn image_types(body: &serde_json::Value) -> Option<Vec<&str>> {
+    let entries = body.get(IMAGE_TYPES_FIELD)?.as_array()?;
+    let types: Option<Vec<&str>> = entries.iter().map(serde_json::Value::as_str).collect();
+    Some(
+        types?
+            .into_iter()
+            .filter(|mime| crate::result::is_image_mime_type(mime))
+            .collect(),
+    )
+}
+
+/// Whether a provider may answer this call with a picture of type `mime`
+/// that it chose itself: PNG and JPEG always, another type only when the
+/// call's `image_types` lists it.
+pub fn may_choose_image_type(body: &serde_json::Value, mime: &str) -> bool {
+    matches!(mime, "image/png" | "image/jpeg")
+        || image_types(body).is_some_and(|types| types.contains(&mime))
+}
+
+/// Add `image_types` to an encoded [`ToolCallRequest`] body, preserving its
+/// other members. Leave the body as it is when the model's list is unknown.
+pub fn image_types_body(
+    mut body: serde_json::Value,
+    types: &[&str],
+) -> Result<serde_json::Value, ErrorBody> {
+    let object = body.as_object_mut().ok_or_else(|| {
+        errors::invalid_request(IMAGE_TYPES_FIELD, "expected a tool call body object")
+    })?;
+    object.insert(IMAGE_TYPES_FIELD.to_owned(), serde_json::json!(types));
     Ok(body)
 }
 
@@ -566,6 +608,39 @@ mod tests {
             assert_eq!(encoded["code"], case["error"]["code"], "{case}");
             assert_eq!(encoded["detail"], case["error"]["detail"], "{case}");
         }
+    }
+
+    #[test]
+    fn call_image_types_vectors_read_as_published() {
+        let vectors = vectors::load("call-image-types.json");
+        let cases = vectors["cases"].as_array().unwrap();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let call = &case["call"];
+            assert_eq!(json!(image_types(call)), case["read"], "{case}");
+            let chosen: Vec<&str> = ["image/png", "image/jpeg", "image/webp", "image/gif"]
+                .into_iter()
+                .filter(|mime| may_choose_image_type(call, mime))
+                .collect();
+            assert_eq!(json!(chosen), case["may_choose"], "{case}");
+            // The list never stands in the way of the call itself.
+            serde_json::from_value::<ToolCallRequest>(call.clone()).unwrap();
+        }
+    }
+
+    #[test]
+    fn call_image_types_keeps_the_other_members() {
+        let request = ToolCallRequest::new("screenshot", json!({}));
+        let position = CallStep::new("message:1", 0, vec![], vec![]);
+        let body = step_body(serde_json::to_value(&request).unwrap(), &position).unwrap();
+        let body = image_types_body(body, &["image/png", "image/webp"]).unwrap();
+        assert_eq!(image_types(&body), Some(vec!["image/png", "image/webp"]));
+        assert_eq!(step(&body).unwrap(), Some(position));
+        assert_eq!(
+            serde_json::from_value::<ToolCallRequest>(body).unwrap(),
+            request
+        );
+        assert!(image_types_body(json!([]), &["image/png"]).is_err());
     }
 
     #[test]
