@@ -1230,8 +1230,10 @@ responsibilities, not behaviors checked by this provider kit.
     model takes no pictures.
   - With the member, a provider may answer with any `tool-result/v1` image
     type on the list. A type that is not on the list may be `image/png` or
-    `image/jpeg` only, as without the member. A provider may also leave a
-    picture out and say so in text when the list is empty.
+    `image/jpeg` only, as without the member, also when the list names
+    neither: the runner then converts the picture or puts a text note in its
+    place. A provider may also leave a picture out and say so in text when the
+    list is empty.
   - Without the member, a provider that would pick a smaller type sends
     `image/png` or `image/jpeg`. A tool whose only output is another type
     answers as it did before this member existed.
