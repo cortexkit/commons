@@ -26,6 +26,9 @@ with a `cortexkit-tokens:` comment:
   list, which upstream's rank tables cannot express. `src/utok/mod.rs` routes
   `Encoding::Gemma4` to it, and the Gemini name rules in `src/family.rs` are
   new as well.
+- **A table can be owned and dropped.** Upstream keeps every table in a
+  process-wide static. Here each static is filled by a plain function, which
+  `Table` in `src/utok/mod.rs` calls as well, for the public `Vocabulary`.
 
 The image rules in `src/image.rs` and the model-to-family mapping in
 `src/family.rs` are ported from Oh My Pi's model catalog

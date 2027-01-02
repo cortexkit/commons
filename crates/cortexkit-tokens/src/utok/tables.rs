@@ -19,20 +19,29 @@ use crate::utok::{
 // to openai/tiktoken tiktoken_ext/openai_public.py) and differential-tested
 // against tiktoken-rs in tests/openai.rs.
 
-static O200K_BASE: LazyLock<BpeEncoding> = LazyLock::new(|| BpeEncoding {
-    table: RankTable::parse(include_bytes!("../../data/o200k_base.bin.zst")),
-    splitter: Splitter::O200k,
-    nfc: false,
-    ignore_merges: false,
-});
+static O200K_BASE: LazyLock<BpeEncoding> = LazyLock::new(o200k_base);
+
+fn o200k_base() -> BpeEncoding {
+    BpeEncoding {
+        table: RankTable::parse(include_bytes!("../../data/o200k_base.bin.zst")),
+        splitter: Splitter::O200k,
+        nfc: false,
+        ignore_merges: false,
+    }
+}
 
 #[cfg(feature = "cl100k")]
-static CL100K_BASE: LazyLock<BpeEncoding> = LazyLock::new(|| BpeEncoding {
-    table: RankTable::parse(include_bytes!("../../data/cl100k_base.bin.zst")),
-    splitter: Splitter::Cl100k,
-    nfc: false,
-    ignore_merges: false,
-});
+static CL100K_BASE: LazyLock<BpeEncoding> = LazyLock::new(cl100k_base);
+
+#[cfg(feature = "cl100k")]
+fn cl100k_base() -> BpeEncoding {
+    BpeEncoding {
+        table: RankTable::parse(include_bytes!("../../data/cl100k_base.bin.zst")),
+        splitter: Splitter::Cl100k,
+        nfc: false,
+        ignore_merges: false,
+    }
+}
 
 // ── Qwen3 ───────────────────────────────────────────────────────────────
 // Pattern: qwen3.8.tokenizer.json pre_tokenizer Split regex, verified equal
@@ -49,12 +58,17 @@ static CL100K_BASE: LazyLock<BpeEncoding> = LazyLock::new(|| BpeEncoding {
 pub(crate) const QWEN3_PATTERN: &str = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";
 
 #[cfg(feature = "qwen")]
-static QWEN3: LazyLock<BpeEncoding> = LazyLock::new(|| BpeEncoding {
-    table: RankTable::parse(include_bytes!("../../data/qwen3.bin.zst")),
-    splitter: Splitter::Qwen,
-    nfc: true,
-    ignore_merges: false,
-});
+static QWEN3: LazyLock<BpeEncoding> = LazyLock::new(qwen3);
+
+#[cfg(feature = "qwen")]
+fn qwen3() -> BpeEncoding {
+    BpeEncoding {
+        table: RankTable::parse(include_bytes!("../../data/qwen3.bin.zst")),
+        splitter: Splitter::Qwen,
+        nfc: true,
+        ignore_merges: false,
+    }
+}
 
 // ── DeepSeek ────────────────────────────────────────────────────────────
 // Three-stage HF Split(Isolated) chain from data/families.json deepseek3
@@ -79,12 +93,17 @@ pub(crate) const DEEPSEEK_STAGE_MAIN: &str = concat!(
 );
 
 #[cfg(feature = "deepseek")]
-static DEEPSEEK3: LazyLock<BpeEncoding> = LazyLock::new(|| BpeEncoding {
-    table: RankTable::parse(include_bytes!("../../data/deepseek3.bin.zst")),
-    splitter: Splitter::DeepSeek,
-    nfc: false,
-    ignore_merges: false,
-});
+static DEEPSEEK3: LazyLock<BpeEncoding> = LazyLock::new(deepseek3);
+
+#[cfg(feature = "deepseek")]
+fn deepseek3() -> BpeEncoding {
+    BpeEncoding {
+        table: RankTable::parse(include_bytes!("../../data/deepseek3.bin.zst")),
+        splitter: Splitter::DeepSeek,
+        nfc: false,
+        ignore_merges: false,
+    }
+}
 
 // ── Kimi ────────────────────────────────────────────────────────────────
 // Runtime split: hand-written scanner (`scan::kimi`), a port of the
@@ -106,12 +125,17 @@ pub(crate) const KIMI_K2_PATTERN: &str = concat!(
 );
 
 #[cfg(feature = "kimi")]
-static KIMI_K2: LazyLock<BpeEncoding> = LazyLock::new(|| BpeEncoding {
-    table: RankTable::parse(include_bytes!("../../data/kimi_k2.bin.zst")),
-    splitter: Splitter::Kimi,
-    nfc: false,
-    ignore_merges: false,
-});
+static KIMI_K2: LazyLock<BpeEncoding> = LazyLock::new(kimi_k2);
+
+#[cfg(feature = "kimi")]
+fn kimi_k2() -> BpeEncoding {
+    BpeEncoding {
+        table: RankTable::parse(include_bytes!("../../data/kimi_k2.bin.zst")),
+        splitter: Splitter::Kimi,
+        nfc: false,
+        ignore_merges: false,
+    }
+}
 
 // ── GLM ─────────────────────────────────────────────────────────────────
 // Pattern: glm-5.tokenizer.json pre_tokenizer Split regex, verified equal
@@ -130,12 +154,17 @@ static KIMI_K2: LazyLock<BpeEncoding> = LazyLock::new(|| BpeEncoding {
 pub(crate) const GLM5_PATTERN: &str = r"(?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+";
 
 #[cfg(feature = "glm")]
-static GLM5: LazyLock<BpeEncoding> = LazyLock::new(|| BpeEncoding {
-    table: RankTable::parse(include_bytes!("../../data/glm5.bin.zst")),
-    splitter: Splitter::Cl100k,
-    nfc: false,
-    ignore_merges: true,
-});
+static GLM5: LazyLock<BpeEncoding> = LazyLock::new(glm5);
+
+#[cfg(feature = "glm")]
+fn glm5() -> BpeEncoding {
+    BpeEncoding {
+        table: RankTable::parse(include_bytes!("../../data/glm5.bin.zst")),
+        splitter: Splitter::Cl100k,
+        nfc: false,
+        ignore_merges: true,
+    }
+}
 
 // cortexkit-tokens: every table but o200k (the stand-in for unknown models)
 // is behind its family's cargo feature.
@@ -157,6 +186,27 @@ pub(crate) fn bpe_for(enc: Encoding) -> &'static BpeEncoding {
         // feature is off; the public `crate::count` refuses those before
         // calling this function.
         _ => unreachable!("count-only families (claude) never reach bpe_for"),
+    }
+}
+
+// cortexkit-tokens: a table of its own, for `crate::Vocabulary`.
+/// Decode a non-Claude family's table anew, outside the process-wide ones.
+pub(crate) fn load(enc: Encoding) -> BpeEncoding {
+    match enc {
+        Encoding::O200kBase => o200k_base(),
+        #[cfg(feature = "cl100k")]
+        Encoding::Cl100kBase => cl100k_base(),
+        #[cfg(feature = "qwen")]
+        Encoding::Qwen3 => qwen3(),
+        #[cfg(feature = "deepseek")]
+        Encoding::DeepSeekV3 => deepseek3(),
+        #[cfg(feature = "kimi")]
+        Encoding::KimiK2 => kimi_k2(),
+        #[cfg(feature = "glm")]
+        Encoding::Glm5 => glm5(),
+        // As in `bpe_for`: `crate::Vocabulary::load` refuses a family whose
+        // feature is off before calling this function.
+        _ => unreachable!("only the families of `bpe_for` have a BPE table"),
     }
 }
 
