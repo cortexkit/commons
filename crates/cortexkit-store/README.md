@@ -40,6 +40,10 @@ On Apple platforms, keep the default `DriveCacheFlush::Full` when every committe
 
 For a writable `rusqlite` 0.43 connection you open yourself to run writes or checkpoints on the same database file, call `prepare_sqlite_connection(&conn)` right after opening it to apply the store's per-connection settings (Apple drive-cache flushes, foreign keys and default busy timeout) without migrating, taking the lease or changing the journal mode; a read-only connection does not need it.
 
+A connection to a file-backed store gives up its unused SQLite page cache after at least 30 seconds without use. One worker per process rounds deadlines up to the next 30-second tick and sleeps indefinitely when there are no pending trims. It skips busy connections; a checkout or close can wait for a trim already running on its connection. In-memory stores and connections explicitly using `cache=shared` are not trimmed. Do not enable SQLite shared cache process-wide if trimming must never wait for another connection.
+
+A helper started by spawning or by `fork` followed by `exec` has its own worker, started only if it opens a store that needs one. Do not use or close an inherited SQLite store in the child between `fork` and `exec`.
+
 ## Repairing a damaged database
 
 Most damage is one page of one table or index. With the feature `repair`, `repair_sqlite` builds a new database from what can still be read and told apart, says what is missing, and puts it in the damaged one's place. Nothing in this crate starts it: a program does, when it has learned from `StoreError::is_damaged` that its database is damaged and the person wants it repaired.

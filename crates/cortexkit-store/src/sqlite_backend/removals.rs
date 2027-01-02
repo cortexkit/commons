@@ -348,7 +348,7 @@ impl SqliteStore {
             .removals
             .as_ref()
             .ok_or(StoreError::RemovalsHandlerRequired)?;
-        let mut conn = self.conn.lock().unwrap_or_else(|p| p.into_inner());
+        let mut conn = self.conn.lock();
         let mut journal = journal.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(why) = &journal.poisoned {
             return Err(StoreError::Backend(format!(
@@ -517,7 +517,7 @@ fn replay_journal(
     protect_file(&journal).map_err(StoreError::Io)?;
 
     for record in records.iter().filter(|r| r.seq > applied) {
-        let mut conn = store.conn.lock().unwrap_or_else(|p| p.into_inner());
+        let mut conn = store.conn.lock();
         let tx = conn
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(map_sqlite_error)?;
