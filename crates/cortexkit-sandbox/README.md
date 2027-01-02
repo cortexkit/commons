@@ -95,7 +95,44 @@ in mappings or descriptors the caller deliberately keeps.
   If the process is already sandboxed and macOS refuses to install the profile,
   the call returns an error; it never assumes the previous profile is sufficient.
 - **Windows:** `confine_self_to_open_files()` returns `NotAvailable` and
-  `open_files()` is unsupported. Apply process restrictions at launch instead.
+  `open_files()` is unsupported. Use `start_confined_helper` instead.
+
+## Starting a pipe-only helper
+
+Use `start_confined_helper` and `ready_confined_helper` together to run a
+shipped executable on Linux, macOS, or Windows. This is separate from the
+profile launcher. Give it an absolute program path and a memory limit. The
+helper calls `ready_confined_helper()` before reading stdin or writing stdout;
+on Linux it must also call before spawning threads. On any readiness error,
+the helper must exit without processing input.
+
+```rust,no_run
+use cortexkit_sandbox::{start_confined_helper, ConfinedHelperOptions};
+use std::{io::Write, path::Path, time::{Duration, Instant}};
+
+# fn example(program: &Path, cache: &Path, bytes: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+let mut options = ConfinedHelperOptions::new((512_u64 * 1024 * 1024).try_into()?);
+options.windows_cache_dir = Some(cache.to_owned());
+let mut helper = start_confined_helper(program, &[], &options)?;
+let mut input = helper.stdin.take().unwrap();
+input.write_all(bytes)?;
+drop(input); // EOF for the helper
+// Read the response before waiting; drain pipes concurrently for large transfers.
+std::io::copy(&mut helper.stdout, &mut std::io::sink())?;
+let exit = helper.wait(Instant::now() + Duration::from_secs(5))?;
+# Ok(())
+# }
+```
+
+The call does not return the pipes until it has consumed the readiness byte.
+With a missing, invalid, or late readiness byte it kills the child and returns
+the failed launch step. The helper is trusted at startup: its binary, dynamic
+loader configuration and arguments must be controlled by the caller. Send
+untrusted input only on the returned stdin pipe. Do not write to stdout before
+the readiness call. If stderr is captured, do not fill its pipe during startup.
+
+See the [helper contract](CONTRACT.md) for what the platforms do and do not close,
+what survives a killed caller, and the Windows executable cache requirements.
 
 ## Embedding the launcher
 
@@ -447,6 +484,7 @@ or validate the caller's actual profile.
 `probe_native` instead reports the preferred native backend, applicable
 Landlock ABI versions, and signal-scope support without running a caller target.
 
-Windows callers can build the library, but cannot confine targets: `probe`
-reports `windows_runs_as_you` for both network choices. Release packaging
-should not ship the Cargo target's fail-closed platform stub.
+The profile launcher is not supported on Windows: `probe` reports
+`windows_runs_as_you` for both network choices. This does not probe the
+separate pipe-only helper API. Release packaging should not ship the profile
+launcher's fail-closed Windows stub.

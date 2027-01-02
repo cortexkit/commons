@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.16
+
+- Add a pipe-only helper launcher with a readiness check, native confinement,
+  and resource limits on Linux, macOS, and Windows. The profile launcher and
+  existing self-confinement API are unchanged.
+
 ## 0.3.15
 
 - Add one-way self-confinement for helpers that read untrusted documents through already open
