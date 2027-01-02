@@ -100,20 +100,32 @@ impl std::fmt::Display for ApplyError {
 impl std::error::Error for ApplyError {}
 
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
-pub(crate) fn confine_to_open_files() -> Result<(), ApplyError> {
+pub(crate) fn confine_to_readable_directories(readable: &[OwnedFd]) -> Result<(), ApplyError> {
     let Some(abi) = query_native_abi().map_err(|error| error.to_string())? else {
-        return Ok(());
+        // With no new opens, seccomp alone can keep the descriptor-only policy.
+        return if readable.is_empty() {
+            Ok(())
+        } else {
+            Err("the kernel does not provide Landlock".to_owned().into())
+        };
     };
-    // Handle every filesystem right the kernel knows, and grant none. The
-    // syscall filter also covers operations Landlock does not mediate, like stat.
-    let status = Ruleset::default()
+    // The syscall filter also covers operations Landlock does not mediate,
+    // like path-based stat. Mapping a readable file does not grant execve.
+    let mut rules = Ruleset::default()
         .set_compatibility(CompatLevel::HardRequirement)
         .handle_access(AccessFs::from_all(abi_from(abi)))
         .map_err(|error| error.to_string())?
         .create()
-        .map_err(|error| error.to_string())?
-        .restrict_self()
         .map_err(|error| error.to_string())?;
+    for directory in readable {
+        rules = rules
+            .add_rule(PathBeneath::new(
+                directory,
+                AccessFs::ReadFile | AccessFs::ReadDir,
+            ))
+            .map_err(|error| error.to_string())?;
+    }
+    let status = rules.restrict_self().map_err(|error| error.to_string())?;
     if status.ruleset != RulesetStatus::FullyEnforced {
         return Err("the kernel did not enforce all requested filesystem rights"
             .to_owned()

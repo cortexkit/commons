@@ -76,7 +76,10 @@ fn context(operation: &str, error: io::Error) -> io::Error {
     io::Error::new(error.kind(), format!("{operation}: {error}"))
 }
 
-fn pin_ancestors(root: &Path, options: &ConfinedHelperOptions) -> io::Result<Vec<OwnedHandle>> {
+pub(super) fn pin_ancestors(
+    root: &Path,
+    options: &ConfinedHelperOptions,
+) -> io::Result<Vec<OwnedHandle>> {
     if !matches!(root.components().next(), Some(Component::Prefix(prefix)) if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_)))
         || !root.is_absolute()
         || root.parent().is_none()
@@ -137,7 +140,12 @@ fn make_directory(path: &Path, expected: &Descriptor) -> io::Result<OwnedHandle>
     Ok(handle)
 }
 
-fn open(path: &Path, access: u32, sharing: u32, directory: bool) -> io::Result<OwnedHandle> {
+pub(super) fn open(
+    path: &Path,
+    access: u32,
+    sharing: u32,
+    directory: bool,
+) -> io::Result<OwnedHandle> {
     let path = wide(path.as_os_str())?;
     let flags = FILE_FLAG_OPEN_REPARSE_POINT
         | if directory {
@@ -487,7 +495,7 @@ unsafe fn same_aces(actual: *const ACL, expected: *const ACL) -> io::Result<bool
     }
 }
 
-fn current_user() -> io::Result<String> {
+pub(super) fn current_user() -> io::Result<String> {
     let mut raw = null_mut();
     // SAFETY: the process pseudohandle is valid; raw receives a token handle.
     check(unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw) })?;
@@ -638,7 +646,7 @@ pub(super) fn random_name() -> io::Result<String> {
     Ok(hex(&bytes))
 }
 
-fn ntstatus(status: i32) -> io::Result<()> {
+pub(super) fn ntstatus(status: i32) -> io::Result<()> {
     if status < 0 {
         Err(io::Error::other(format!("CNG status {status:#x}")))
     } else {
@@ -646,7 +654,7 @@ fn ntstatus(status: i32) -> io::Result<()> {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     let mut output = String::with_capacity(bytes.len() * 2);
     for byte in bytes {

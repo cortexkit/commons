@@ -7,6 +7,8 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+#[path = "confined_helper/readable.rs"]
+mod readable;
 #[cfg(windows)]
 #[path = "confined_helper/windows.rs"]
 mod windows;
@@ -38,6 +40,35 @@ fn main() {
         ("confined_helper_cpu", cpu),
         ("confined_helper_memory", memory),
         ("confined_helper_files_and_network", files_and_network),
+        (
+            "confined_helper_readable_loads_library",
+            readable::loads_library,
+        ),
+        (
+            "confined_helper_readable_refuses_mutation",
+            readable::refuses_mutation,
+        ),
+        (
+            "confined_helper_readable_refuses_other_paths",
+            readable::refuses_other_paths,
+        ),
+        (
+            "confined_helper_readable_refuses_program_start",
+            readable::refuses_program_start,
+        ),
+        (
+            "confined_helper_readable_still_denies_network",
+            readable::still_denies_network,
+        ),
+        (
+            "confined_helper_readable_refuses_invalid_paths",
+            readable::refuses_invalid_paths,
+        ),
+        #[cfg(windows)]
+        (
+            "confined_helper_readable_windows_acl_scope",
+            readable::windows_acl_scope,
+        ),
         #[cfg(unix)]
         ("confined_helper_inheritance", inheritance),
         #[cfg(windows)]
@@ -126,6 +157,11 @@ fn start(mode: &str, options: &ConfinedHelperOptions) -> ConfinedHelper {
 fn child(args: &[std::ffi::OsString]) {
     match args[0].to_str().unwrap() {
         "no-ready" => return,
+        "legacy-ready" => {
+            io::stdout().write_all(&[0xc3]).unwrap();
+            io::stdout().flush().unwrap();
+            return;
+        }
         "incorrect-marker" => {
             io::stdout().write_all(b"!").unwrap();
             io::stdout().flush().unwrap();
@@ -138,6 +174,7 @@ fn child(args: &[std::ffi::OsString]) {
     }
     ready_confined_helper().unwrap();
     match args[0].to_str().unwrap() {
+        "readable" => readable::probe(&args[1..]),
         "transfer" => {
             std::thread::spawn(|| {
                 let mut count = 0;

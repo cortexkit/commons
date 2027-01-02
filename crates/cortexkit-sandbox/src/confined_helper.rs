@@ -60,6 +60,16 @@ pub struct ConfinedHelperOptions {
     pub capture_stderr: bool,
     /// Required on Windows: an absolute path to a dedicated executable cache.
     pub windows_cache_dir: Option<PathBuf>,
+    /// Up to eight trusted, absolute directories to make readable and mappable.
+    /// Empty leaves the default filesystem policy unchanged. Windows keeps a
+    /// read/execute ACL entry on each folder; do not use this for secrets.
+    ///
+    /// On Linux with glibc older than 2.39, load libraries before calling
+    /// [`ready_confined_helper`]. The sandbox does not allow the path-based
+    /// stat calls used by glibc 2.33–2.38 for descriptor metadata. Rust's
+    /// `File::metadata` can fail, but `std::fs::read` or `File::open` followed
+    /// by `Read::read_to_end` can still read the file contents.
+    pub readable: Vec<PathBuf>,
     /// How long to wait for the helper's readiness message after starting it.
     pub ready_timeout: Duration,
     /// Optional signal for cancelling startup. Set it to `true` and leave it set
@@ -75,6 +85,7 @@ impl ConfinedHelperOptions {
             allow_dynamic_code: false,
             capture_stderr: false,
             windows_cache_dir: None,
+            readable: Vec::new(),
             ready_timeout: Duration::from_secs(10),
             cancel: None,
         }
@@ -102,6 +113,8 @@ pub enum ConfineWall {
     Platform,
     Program,
     ExecutableCache,
+    /// Invalid readable directory, or its read-only grant could not be established.
+    ReadableDirectories,
     Pipes,
     Environment,
     MemoryLimit,
@@ -193,6 +206,16 @@ impl ConfinedHelper {
 
 const READY: u8 = 0xc3;
 const REFUSED: u8 = 0x3c;
+const READY_WITH_READS: u8 = 0xc5;
+const REFUSED_READS: u8 = 0x5c;
+const MAX_READABLE_DIRECTORIES: usize = 8;
+
+fn readable_error(path: &Path, cause: io::Error) -> ConfineStartError {
+    ConfineStartError::new(
+        ConfineWall::ReadableDirectories,
+        io::Error::new(cause.kind(), format!("{}: {cause}", path.display())),
+    )
+}
 
 /// Start a trusted, shipped executable and wait until it has sealed itself.
 ///
@@ -215,6 +238,24 @@ pub fn start_confined_helper(
     options: &ConfinedHelperOptions,
 ) -> Result<ConfinedHelper, ConfineStartError> {
     options.check_cancelled()?;
+    if options.readable.len() > MAX_READABLE_DIRECTORIES {
+        return Err(ConfineStartError::invalid(
+            ConfineWall::ReadableDirectories,
+            "at most eight readable directories may be named",
+        ));
+    }
+    for path in &options.readable {
+        options.check_cancelled()?;
+        if !path.is_absolute() {
+            return Err(readable_error(
+                path,
+                io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "directory path must be absolute",
+                ),
+            ));
+        }
+    }
     if !program.is_absolute() {
         return Err(ConfineStartError::invalid(
             ConfineWall::Program,
@@ -267,8 +308,17 @@ pub fn start_confined_helper(
             ConfineStartError::new(ConfineWall::Readiness, error)
         });
     options.check_cancelled()?;
+    let expected = if options.readable.is_empty() {
+        READY
+    } else {
+        READY_WITH_READS
+    };
     match marker? {
-        READY => Ok(helper),
+        marker if marker == expected => Ok(helper),
+        REFUSED_READS | READY if !options.readable.is_empty() => Err(ConfineStartError::new(
+            ConfineWall::ReadableDirectories,
+            io::Error::other("the helper did not confirm the readable directories"),
+        )),
         REFUSED => Err(ConfineStartError::new(
             platform::READY_WALL,
             io::Error::other("the helper refused confinement"),
@@ -305,7 +355,12 @@ fn wait_readable(
 pub fn ready_confined_helper() -> Result<(), ConfineStartError> {
     let result = platform::ready();
     let mut stdout = io::stdout().lock();
-    let marker = if result.is_ok() { READY } else { REFUSED };
+    let marker = match &result {
+        Ok(false) => READY,
+        Ok(true) => READY_WITH_READS,
+        Err(error) if error.wall == ConfineWall::ReadableDirectories => REFUSED_READS,
+        Err(_) => REFUSED,
+    };
     let sent = stdout.write_all(&[marker]).and_then(|()| stdout.flush());
     result?;
     sent.map_err(|error| ConfineStartError::new(ConfineWall::Readiness, error))

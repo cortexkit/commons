@@ -1,5 +1,7 @@
 use super::{open_files, OpenFileKind, SelfConfineError};
 use crate::launch::seatbelt;
+use std::fmt::Write as _;
+use std::path::PathBuf;
 
 // Socket allocation is not the network boundary: deny using a socket to
 // reach another endpoint, and close the separate process-inspection policy.
@@ -13,7 +15,7 @@ const PROFILE: &str = "\
 (allow signal (target self))
 ";
 
-pub(super) fn confine() -> Result<(), SelfConfineError> {
+pub(crate) fn confine(readable: &[PathBuf]) -> Result<(), SelfConfineError> {
     let files = open_files().map_err(|detail| {
         SelfConfineError::SetupFailed("inventory open descriptors", detail.to_string())
     })?;
@@ -22,6 +24,17 @@ pub(super) fn confine() -> Result<(), SelfConfineError> {
     if files.iter().any(|file| file.kind == OpenFileKind::Socket) {
         return Err(SelfConfineError::InheritedSocket);
     }
-    seatbelt::apply_native(PROFILE.into())
+    let mut profile = PROFILE.to_owned();
+    for directory in readable {
+        let path = seatbelt::escape_path(directory)
+            .map_err(|detail| SelfConfineError::SetupFailed("render readable directory", detail))?;
+        // Mapping a library is a separate action from executing a new process.
+        writeln!(
+            profile,
+            "(allow file-read* file-map-executable (subpath \"{path}\"))"
+        )
+        .unwrap();
+    }
+    seatbelt::apply_native(profile)
         .map_err(|detail| SelfConfineError::SetupFailed("apply the Seatbelt profile", detail))
 }

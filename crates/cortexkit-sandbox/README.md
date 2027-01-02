@@ -97,7 +97,7 @@ in mappings or descriptors the caller deliberately keeps.
 - **Windows:** `confine_self_to_open_files()` returns `NotAvailable` and
   `open_files()` is unsupported. Use `start_confined_helper` instead.
 
-## Starting a pipe-only helper
+## Starting a confined helper
 
 Use `start_confined_helper` and `ready_confined_helper` together to run a
 shipped executable on Linux, macOS, or Windows. This is separate from the
@@ -130,6 +130,12 @@ the failed launch step. The helper is trusted at startup: its binary, dynamic
 loader configuration and arguments must be controlled by the caller. Send
 untrusted input only on the returned stdin pipe. Do not write to stdout before
 the readiness call. If stderr is captured, do not fill its pipe during startup.
+
+Leave `options.readable` empty for the default filesystem policy. To load
+installed data or libraries after readiness, name up to eight absolute, real
+directory paths that other accounts cannot write. The grant is read-only and
+does not permit starting another program. Windows leaves a per-directory
+capability ACE behind, so use folders that contain no secrets.
 
 See the [helper contract](CONTRACT.md) for what the platforms do and do not close,
 what survives a killed caller, and the Windows executable cache requirements.

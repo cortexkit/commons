@@ -8,7 +8,7 @@ const AND: u32 = libc::BPF_ALU | libc::BPF_AND | libc::BPF_K;
 const ALLOW: u32 = libc::SECCOMP_RET_ALLOW;
 const REFUSE: u32 = libc::SECCOMP_RET_ERRNO | libc::EPERM as u32;
 
-pub(super) fn allow_open_files(pid: u32) -> Vec<sock_filter> {
+pub(super) fn allow_open_files(pid: u32, readable: bool) -> Vec<sock_filter> {
     let mut filter = vec![
         statement(LOAD, ARCH),
         jump(EQUAL, NATIVE_ARCH, 1, 0),
@@ -87,7 +87,56 @@ pub(super) fn allow_open_files(pid: u32) -> Vec<sock_filter> {
             statement(RETURN, REFUSE),
         ],
     );
+    if readable {
+        // Landlock checks the resolved path. The filter additionally blocks
+        // writable opens, including O_PATH (which Landlock does not check).
+        let flags = (libc::O_CLOEXEC
+            | libc::O_DIRECTORY
+            | libc::O_NOFOLLOW
+            | libc::O_NONBLOCK
+            | libc::O_NOCTTY
+            | libc::O_LARGEFILE) as u32;
+        let open = |argument_index| {
+            [
+                statement(LOAD, argument(argument_index)),
+                statement(AND, !flags),
+                jump(EQUAL, 0, 0, 1),
+                statement(RETURN, ALLOW),
+                statement(RETURN, REFUSE),
+            ]
+        };
+        #[cfg(target_arch = "x86_64")]
+        clause(&mut filter, libc::SYS_open, &open(1));
+        clause(&mut filter, libc::SYS_openat, &open(2));
+        clause(
+            &mut filter,
+            libc::SYS_getdents64,
+            &[statement(RETURN, ALLOW)],
+        );
+        // dlopen uses file-backed executable mappings. Keep the existing ban
+        // on executable anonymous memory, on W+X, and on adding execute later.
+        clause(
+            &mut filter,
+            libc::SYS_mmap,
+            &[
+                statement(LOAD, argument(2)),
+                statement(AND, libc::PROT_EXEC as u32),
+                jump(EQUAL, 0, 6, 0),
+                statement(LOAD, argument(2)),
+                statement(AND, libc::PROT_WRITE as u32),
+                jump(EQUAL, 0, 0, 4),
+                statement(LOAD, argument(3)),
+                statement(AND, libc::MAP_ANONYMOUS as u32),
+                jump(EQUAL, 0, 0, 1),
+                statement(RETURN, ALLOW),
+                statement(RETURN, REFUSE),
+            ],
+        );
+    }
     for call in [libc::SYS_mmap, libc::SYS_mprotect] {
+        if readable && call == libc::SYS_mmap {
+            continue;
+        }
         clause(
             &mut filter,
             call,
@@ -226,11 +275,77 @@ mod tests {
     use crate::launch::system_calls::tests::{answer, answer_wide};
 
     #[test]
+    fn confined_helper_readable_linux_filters_files_and_mappings() {
+        let filter = allow_open_files(100, true);
+        for (call, expected) in [
+            (libc::SYS_getdents64, ALLOW),
+            (libc::SYS_openat2, REFUSE),
+            (libc::SYS_newfstatat, REFUSE),
+            (libc::SYS_statx, REFUSE),
+            (libc::SYS_execve, REFUSE),
+            (libc::SYS_execveat, REFUSE),
+            (libc::SYS_socket, REFUSE),
+            (libc::SYS_unlinkat, REFUSE),
+            (libc::SYS_renameat2, REFUSE),
+        ] {
+            assert_eq!(
+                answer(&filter, NATIVE_ARCH, call as u32, [0; 6]),
+                expected,
+                "syscall {call}"
+            );
+        }
+        for (flags, expected) in [
+            (libc::O_RDONLY | libc::O_CLOEXEC, ALLOW),
+            (libc::O_PATH, REFUSE),
+            (libc::O_CREAT, REFUSE),
+            (libc::O_RDWR, REFUSE),
+            (libc::O_TRUNC, REFUSE),
+        ] {
+            let args = [0, 0, flags as u32, 0, 0, 0];
+            assert_eq!(
+                answer(&filter, NATIVE_ARCH, libc::SYS_openat as u32, args),
+                expected,
+                "open flags {flags:#x}"
+            );
+        }
+        for (protection, flags, expected) in [
+            (libc::PROT_READ | libc::PROT_EXEC, libc::MAP_PRIVATE, ALLOW),
+            (
+                libc::PROT_READ | libc::PROT_WRITE,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                ALLOW,
+            ),
+            (
+                libc::PROT_EXEC,
+                libc::MAP_PRIVATE | libc::MAP_ANONYMOUS,
+                REFUSE,
+            ),
+            (
+                libc::PROT_WRITE | libc::PROT_EXEC,
+                libc::MAP_PRIVATE,
+                REFUSE,
+            ),
+        ] {
+            let args = [0, 0, protection as u32, flags as u32, 0, 0];
+            assert_eq!(
+                answer(&filter, NATIVE_ARCH, libc::SYS_mmap as u32, args),
+                expected,
+                "mapping protection {protection:#x}, flags {flags:#x}"
+            );
+        }
+        let args = [0, 0, libc::PROT_EXEC as u32, 0, 0, 0];
+        assert_eq!(
+            answer(&filter, NATIVE_ARCH, libc::SYS_mprotect as u32, args),
+            REFUSE
+        );
+    }
+
+    #[test]
     fn self_confine_linux_filter_denies_unlisted_calls() {
         // A surrounding sandbox, kernel permissions or Landlock can also
         // deny these calls in the child tests. Check the filter independently
         // so those denials can't mask an accidental grant in the allow list.
-        let filter = allow_open_files(100);
+        let filter = allow_open_files(100, false);
         for (name, call) in [
             ("openat", libc::SYS_openat),
             ("openat2", libc::SYS_openat2),
@@ -287,7 +402,7 @@ mod tests {
 
     #[test]
     fn self_confine_linux_filter_checks_arguments() {
-        let filter = allow_open_files(100);
+        let filter = allow_open_files(100, false);
         let flags = (libc::CLONE_THREAD | libc::CLONE_VM | libc::CLONE_SIGHAND) as u32;
         for (name, call, args, expected) in [
             (

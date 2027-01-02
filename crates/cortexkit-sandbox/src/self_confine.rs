@@ -10,6 +10,15 @@ mod backend;
 #[path = "self_confine/macos.rs"]
 mod backend;
 
+#[cfg(any(
+    target_os = "macos",
+    all(
+        target_os = "linux",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    )
+))]
+pub(crate) use backend::confine as confine_with_reads;
+
 /// Proof that the confinement call succeeded. Dropping it does not lift confinement.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -91,7 +100,7 @@ pub fn confine_self_to_open_files() -> Result<SelfConfined, SelfConfineError> {
         )
     ))]
     {
-        backend::confine()?;
+        backend::confine(&[])?;
         Ok(SelfConfined)
     }
     #[cfg(not(any(

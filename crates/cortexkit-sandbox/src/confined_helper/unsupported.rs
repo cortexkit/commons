@@ -24,7 +24,7 @@ pub(super) fn start(
     unreachable!()
 }
 
-pub(super) fn ready() -> Result<(), ConfineStartError> {
+pub(super) fn ready() -> Result<bool, ConfineStartError> {
     Err(ConfineStartError::new(
         READY_WALL,
         io::ErrorKind::Unsupported.into(),

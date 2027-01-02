@@ -1,12 +1,12 @@
 use super::SelfConfineError;
 use crate::launch::{landlock_backend, system_calls};
 use std::io::{self, Read};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsRawFd, OwnedFd};
 
 #[path = "linux/filter.rs"]
 mod filter;
 
-pub(super) fn confine() -> Result<(), SelfConfineError> {
+pub(crate) fn confine(readable: &[OwnedFd]) -> Result<(), SelfConfineError> {
     // Don't let a signal handler create a thread between the count and Landlock.
     // A thread already present at the count is a refusal, even if it would soon exit.
     let mut all = std::mem::MaybeUninit::uninit();
@@ -24,7 +24,7 @@ pub(super) fn confine() -> Result<(), SelfConfineError> {
             io::Error::from_raw_os_error(result),
         ));
     }
-    let result = install();
+    let result = install(readable);
     // SAFETY: pthread_sigmask initialized previous when it returned zero.
     let restored = unsafe {
         libc::pthread_sigmask(libc::SIG_SETMASK, previous.as_ptr(), std::ptr::null_mut())
@@ -39,7 +39,7 @@ pub(super) fn confine() -> Result<(), SelfConfineError> {
     Ok(())
 }
 
-fn install() -> Result<(), SelfConfineError> {
+fn install(readable: &[OwnedFd]) -> Result<(), SelfConfineError> {
     let pid = std::process::id();
     if status_threads(pid).map_err(|error| setup("count Linux threads", error))? != 1 {
         return Err(SelfConfineError::MoreThanOneThread);
@@ -64,8 +64,9 @@ fn install() -> Result<(), SelfConfineError> {
     }
 
     system_calls::set_no_new_privs().map_err(|error| setup("set no_new_privs", error))?;
-    landlock_backend::confine_to_open_files().map_err(|error| setup("apply Landlock", error))?;
-    system_calls::install(filter::allow_open_files(pid))
+    landlock_backend::confine_to_readable_directories(readable)
+        .map_err(|error| setup("apply Landlock", error))?;
+    system_calls::install(filter::allow_open_files(pid, !readable.is_empty()))
         .map_err(|error| setup("install the seccomp allow list", error))
 }
 

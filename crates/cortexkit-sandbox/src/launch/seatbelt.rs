@@ -935,7 +935,7 @@ fn read_path_filter(path: &Path) -> &'static str {
     }
 }
 
-fn escape_path(path: &Path) -> Result<String, String> {
+pub(crate) fn escape_path(path: &Path) -> Result<String, String> {
     let path = path
         .to_str()
         .ok_or_else(|| format!("Seatbelt path is not valid UTF-8: {}", path.display()))?;
