@@ -5127,6 +5127,7 @@ const APP_READER_CASES: &[&str] = &[
     "app_readers_listed_reader_admitted",
     "app_readers_unlisted_reader_refused",
     "app_readers_reader_cannot_send",
+    "app_readers_all_reads",
 ];
 
 fn admission_subject(defects: Defects) -> FakeSubject {
@@ -5211,7 +5212,10 @@ async fn app_reader_fault(defects: Defects, expected: &str, also_fails: &[&str])
     }))
     .await;
     assert!(!failed(&report, expected).is_empty());
-    for name in APP_READER_CASES.iter().filter(|name| **name != expected) {
+    for name in APP_READER_CASES
+        .iter()
+        .filter(|name| **name != expected && !also_fails.contains(name))
+    {
         assert_eq!(
             report.outcome(name),
             Some(&CaseOutcome::Passed),
