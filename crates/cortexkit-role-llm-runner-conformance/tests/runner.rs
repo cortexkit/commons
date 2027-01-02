@@ -5234,7 +5234,10 @@ async fn app_readers_rejecting_listed_reader_fails_by_name() {
             ..Defects::default()
         },
         APP_READER_CASES[0],
-        &["head_sender_is_callers_effective_grant"],
+        &[
+            "head_sender_is_callers_effective_grant",
+            "app_readers_all_reads",
+        ],
     )
     .await;
 }
@@ -5247,9 +5250,48 @@ async fn app_readers_admitting_unlisted_reader_fails_by_name() {
             ..Defects::default()
         },
         APP_READER_CASES[1],
-        &[],
+        &["app_readers_all_reads"],
     )
     .await;
+}
+
+#[tokio::test]
+async fn app_readers_forgetting_one_read_fails_by_name() {
+    use cortexkit_role_llm_runner::ops;
+    for op in [
+        ops::SESSION_OUTLINE,
+        ops::SESSION_MEDIA_READ,
+        ops::SESSION_PLAN_VIEW,
+    ] {
+        for forgotten in [None, Some(op)] {
+            let mut subject = admission_subject(Defects {
+                declare_app_readers: true,
+                app_readers_forgotten_read: forgotten,
+                ..Defects::default()
+            });
+            subject.capabilities.extend([
+                Capability::ReadDisplayFacts,
+                Capability::HistoryDisplay,
+                Capability::SessionOutline,
+                Capability::Attachments,
+                Capability::PlanView,
+            ]);
+            let report = run_only(&subject, "app_readers_all_reads").await;
+            if forgotten.is_some() {
+                assert!(
+                    failed(&report, "app_readers_all_reads").contains(op),
+                    "{report:?}"
+                );
+            } else {
+                assert_eq!(
+                    report.outcome("app_readers_all_reads"),
+                    Some(&CaseOutcome::Passed),
+                    "{}",
+                    report.render()
+                );
+            }
+        }
+    }
 }
 
 #[tokio::test]

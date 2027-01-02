@@ -591,7 +591,16 @@ pub fn message(
     mut call_end: impl FnMut(&ToolCallPart) -> Option<CallEnd>,
 ) -> Message {
     let row = &entry.row;
-    let mut out = Message::new(entry.ordinal, &entry.mid, &row.role, 0);
+    // Some hosts keep the results of calls in `user` messages. Sealed history says
+    // `tool` for them, and a reader that asks for `user` wants people's words.
+    let only_results = row.role == "user"
+        && !row.parts.is_empty()
+        && row
+            .parts
+            .iter()
+            .all(|part| matches!(part, DisplayPart::ToolResult(_)));
+    let role = if only_results { "tool" } else { &row.role };
+    let mut out = Message::new(entry.ordinal, &entry.mid, role, 0);
     out.at = Some(facts.created_at.unwrap_or(entry.written_at));
     out.done_at = facts.completed_at;
     out.sender.clone_from(&row.sender);

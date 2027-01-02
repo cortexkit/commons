@@ -1,6 +1,7 @@
 //! Admission policy is separate from the model-facing plan's application time.
 
 use cortexkit_role_llm_runner::{
+    app_readers,
     baseline::BaselineReply,
     capabilities as groups,
     delivery_order::PlanSender,
@@ -17,7 +18,7 @@ use crate::{
     drive::{
         call, decode, expect_code, expect_error, expect_ok, head, read, read_all, wait_run_end,
     },
-    route::RunnerRoute,
+    route::{Reply, RunnerRoute},
     send_helpers::{send, send_and_wait},
     subject::{Capability, LlmRunnerSubject, Script, ScriptedPart, ScriptedTurn},
 };
@@ -61,6 +62,7 @@ where
         "refresh_removed_sender_refused_at_acceptance" => sender(case, true, false).await?,
         "app_readers_listed_reader_admitted"
         | "app_readers_unlisted_reader_refused"
+        | "app_readers_all_reads"
         | "app_readers_reader_cannot_send" => reader(case, name).await?,
         _ => return Err(format!("unknown admission case {name}")),
     }
@@ -219,6 +221,30 @@ where
     Ok(())
 }
 
+/// A well-formed request for each read, or `None` for one that another case sends.
+fn read_params(op: &str) -> Option<Value> {
+    let sha256 = "0".repeat(64);
+    Some(match op {
+        ops::SESSION_READ => serde_json::to_value(ReadRequest::range(0)).unwrap(),
+        ops::SESSION_HISTORY => json!({"limit": 1}),
+        ops::SESSION_MEDIA_READ => json!({"sha256": sha256, "offset": 0, "length": 0}),
+        ops::SESSION_OUTPUT_REFS => json!({"set_id": "no-such-set"}),
+        ops::SESSION_OUTPUT_REF_READ => {
+            json!({"ref_id": "no-such-ref", "offset": 0, "length": 0})
+        }
+        ops::SESSION_KEPT_PART_FILE => json!({"part": "no-such-part"}),
+        ops::SESSION_KEPT_PART_READ => {
+            json!({"part": "no-such-part", "sha256": sha256, "offset": 0, "length": 1})
+        }
+        ops::ROLE_DESCRIBE
+        | ops::SESSION_HEAD
+        | ops::SESSION_KEPT_PARTS
+        | ops::SESSION_OUTLINE
+        | ops::SESSION_PLAN_VIEW => json!({}),
+        _ => return None,
+    })
+}
+
 async fn reader<S>(case: &Case<'_, S>, name: &str) -> Result<(), String>
 where
     S: LlmRunnerSubject,
@@ -276,6 +302,31 @@ where
                 expect_code(
                     op,
                     &expect_error(op, call(&route, op, params).await?)?,
+                    errors::SCOPE_OWNER_MISMATCH,
+                )?;
+            }
+        }
+        "app_readers_all_reads" => {
+            let unlisted = case
+                .subject
+                .session_route(case.handle.inner(), &session.name, &b.stamp)
+                .await
+                .map_err(|e| e.to_string())?;
+            let describe = case.checked_describe().await?;
+            let serves = |op: &str| describe.majors.iter().any(|major| major.serves(op));
+            for op in app_readers::SESSION_READS {
+                let Some(params) = read_params(op).filter(|_| serves(op)) else {
+                    continue;
+                };
+                // Any other refusal is fine: the chat has no such picture or part.
+                if let Reply::Error(error) = call(&route, op, params.clone()).await? {
+                    if error.code == errors::SCOPE_OWNER_MISMATCH {
+                        return Err(format!("{op} refused a reader that the plan names"));
+                    }
+                }
+                expect_code(
+                    op,
+                    &expect_error(op, call(&unlisted, op, params).await?)?,
                     errors::SCOPE_OWNER_MISMATCH,
                 )?;
             }

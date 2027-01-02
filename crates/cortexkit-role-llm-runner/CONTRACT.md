@@ -2721,6 +2721,10 @@ answer without opening a message.
   exactly as one that reads the rows (`outline::message`):
   - `role`, `sender`, `speaks_for`, `notice` and `runner_entry` as on the row.
     As there, an absent `sender` claims nothing.
+    One exception (added in 0.10.137): a message whose row has the role `user`
+    and at least one part, all of them `tool_result`, has `role: "tool"` here.
+    Some hosts keep the results of calls in such messages, and sealed history
+    calls them `tool`. The row itself keeps its role.
   - `joined` (added in 0.10.132) is the number of items in the row's
     `joined_sends` (§4.2), absent when the row has none. The members above and
     the marks below name only the send that was handed over first, so a module's
@@ -8662,6 +8666,14 @@ froze for a run to every assistant reply the run writes.
   principal, never a request field. Every other principal is refused before
   any work as `scope_owner_mismatch`. A `session.subscribe` stream opened
   earlier ends when its caller loses this admission (§7).
+- [pinned] `app_readers.session_reads` (added to this section in 0.10.137): the
+  other operations that are admitted like a read of the session follow the same
+  rule: `session.outline` (§4.10), `session.media_read` (§9.12),
+  `session.output_refs` and `session.output_ref_read` (§9.13, which also admits
+  a carrier) and the kept-part reads `session.kept_parts`,
+  `session.kept_part_file` and `session.kept_part_read` (§9.44).
+  `app_readers::SESSION_READS` is the whole list. Before 0.10.137,
+  `app_readers::admit` answered `false` for these seven.
 - [pinned] The implicit readers are the session's owner and the compaction
   provider the session is currently using, named by the effective plan's
   `compaction_item.provider`. That implicit provider grant switches only

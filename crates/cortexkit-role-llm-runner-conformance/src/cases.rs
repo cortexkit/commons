@@ -567,6 +567,7 @@ where
         "refresh_added_sender_admitted_at_acceptance"
         | "refresh_removed_sender_refused_at_acceptance"
         | "app_readers_listed_reader_admitted"
+        | "app_readers_all_reads"
         | "app_readers_unlisted_reader_refused"
         | "app_readers_reader_cannot_send" => {
             Box::pin(async move { crate::admission::run(case, name).await })

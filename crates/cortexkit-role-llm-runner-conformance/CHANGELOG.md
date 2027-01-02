@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.151
+
+- New case `app_readers_all_reads`: a reader named by the plan is refused none of the reads that the runner serves, and a module that the plan doesn't name is refused each of them.
+- Uses `cortexkit-role-llm-runner` 0.10.137: in `session.outline`, a `user` message with only results of calls has the role `tool`.
+
 ## 0.19.150
 
 - `wait_for_account_first_nonwait` lets a runner start one run on the account of the run before it when routing's answer is lost (§12.1). A refusal still has to stop the run.

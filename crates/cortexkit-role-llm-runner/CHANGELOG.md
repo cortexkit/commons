@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.137
+
+- `app_readers::admit` admits a plan's readers to every operation that is admitted like a read of the session: `session.outline`, `session.media_read`, `session.output_refs`, `session.output_ref_read`, `session.kept_parts`, `session.kept_part_file` and `session.kept_part_read` answered `false` for everybody, the owner included. `app_readers::SESSION_READS` is the list (§9.19).
+- `session.outline` says `role: "tool"` for a `user` message that holds nothing but results of calls, as sealed history does, so that `select {roles: ["user"]}` finds people's messages in Claude Code, too. `outline::message` does it; rows keep their role.
+
 ## 0.10.136
 
 - §9: a queued send whose start routing refused ends `not_delivered` with `start_refused`, whose run error says whether waiting can help. `routing_refused` stays a word that readers know and that no runner writes any more.

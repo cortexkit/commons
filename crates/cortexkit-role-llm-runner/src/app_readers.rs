@@ -16,6 +16,26 @@ use crate::{capabilities, ops, session_change};
 pub const PLAN_READERS: &str = "readers";
 pub const PLAN_READERS_FIELD: &str = "plan.readers";
 
+/// The operations that admit whoever may read the session (CONTRACT §9.19).
+/// A new operation that only reads a chat belongs here; the test below names
+/// every other one, so that none is forgotten.
+pub const SESSION_READS: &[&str] = &[
+    ops::ROLE_DESCRIBE,
+    ops::RUN_STATUS,
+    ops::SESSION_HEAD,
+    ops::SESSION_HISTORY,
+    ops::SESSION_KEPT_PARTS,
+    ops::SESSION_KEPT_PART_FILE,
+    ops::SESSION_KEPT_PART_READ,
+    ops::SESSION_MEDIA_READ,
+    ops::SESSION_OUTLINE,
+    ops::SESSION_OUTPUT_REFS,
+    ops::SESSION_OUTPUT_REF_READ,
+    ops::SESSION_PLAN_VIEW,
+    ops::SESSION_READ,
+    ops::SESSION_SUBSCRIBE,
+];
+
 /// Decode the optional list, refusing malformed entries and exact duplicates.
 /// Unlike absence, `null` is malformed; an empty array is a read restriction.
 pub fn plan_readers(plan: &Map<String, Value>) -> Result<Option<Vec<String>>, &'static str> {
@@ -110,6 +130,9 @@ impl ReadAdmission {
 /// every run event carries the run id that they take. A named sender also
 /// reads them for a run that its own send opened ([`ReadAdmission::opened_run`]).
 ///
+/// The output reference operations also admit a carrier of the session's scope
+/// (§9.13); that grant is the runner's to add.
+///
 /// Any other operation returns false: its admission is decided by its own
 /// rule, not here.
 pub fn admit(
@@ -120,16 +143,7 @@ pub fn admit(
     op: &str,
     facts: ReadAdmission,
 ) -> Result<bool, &'static str> {
-    let read = matches!(
-        op,
-        ops::SESSION_HEAD
-            | ops::SESSION_READ
-            | ops::SESSION_PLAN_VIEW
-            | ops::SESSION_HISTORY
-            | ops::RUN_STATUS
-            | ops::ROLE_DESCRIBE
-            | ops::SESSION_SUBSCRIBE
-    );
+    let read = SESSION_READS.contains(&op);
     let run_read = matches!(
         op,
         ops::RUN_RESULT | ops::RUN_TOOL_CALLS | ops::RUN_ADMISSION
@@ -239,6 +253,69 @@ mod tests {
                 case["admitted"].as_bool().unwrap(),
                 "{case}"
             );
+        }
+    }
+
+    /// Operations that a reader of the plan gets nothing from, each with a rule
+    /// of its own in the contract.
+    const NOT_FOR_READERS: &[&str] = &[
+        ops::HARNESS_MOVE_ABORT,
+        ops::HARNESS_MOVE_EXPORT,
+        ops::HARNESS_MOVE_FREEZE,
+        ops::HARNESS_MOVE_IMPORT,
+        ops::HARNESS_MOVE_MEDIA_PAGE,
+        ops::HARNESS_MOVE_PACKAGE_PAGE,
+        ops::HARNESS_MOVE_RELEASE_PACKAGE,
+        ops::RUN_CANCEL,
+        ops::SEALED_HISTORY_LEAVE,
+        ops::SEALED_HISTORY_RELEASE_PART,
+        ops::SEND_STATUS,
+        ops::SESSION_ADOPT,
+        ops::SESSION_BASELINE,
+        ops::SESSION_CALL_INPUT_RECEIPT,
+        ops::SESSION_FLUSH_PREFIX,
+        ops::SESSION_FORK_ASK,
+        ops::SESSION_FORK_END,
+        ops::SESSION_FORK_PREPARE,
+        ops::SESSION_HOLD,
+        ops::SESSION_KEPT_PART_DROP,
+        ops::SESSION_MODEL_CHANGE_COSTS,
+        ops::SESSION_PROMOTE,
+        ops::SESSION_REFRESH,
+        ops::SESSION_REFRESH_POLICY,
+        ops::SESSION_RELEASE,
+        ops::SESSION_RETRACT,
+        ops::SESSION_SEND,
+        ops::SESSION_SEND_STATUS,
+        ops::SESSION_STOP_ALL,
+        ops::SESSION_UPLOAD_APPEND,
+        ops::SESSION_UPLOAD_BEGIN,
+        ops::SESSION_UPLOAD_COMMIT,
+        ops::SESSION_UPLOAD_STATUS,
+        ops::SESSION_USER_COMMAND,
+        ops::SESSION_USER_COMMAND_STATUS,
+    ];
+
+    /// A new operation has to be put on one side or the other.
+    #[test]
+    fn every_operation_of_the_groups_is_a_read_or_named_as_none() {
+        let plan = json!({"readers":["reader-a"]});
+        let plan = plan.as_object().unwrap();
+        let all = capabilities::GROUPS
+            .iter()
+            .flat_map(|(_, ops)| *ops)
+            .chain(crate::REQUIRED_OPS);
+        for op in all.copied() {
+            let read = SESSION_READS.contains(&op) || RUN_READS.contains(&op);
+            assert_ne!(read, NOT_FOR_READERS.contains(&op), "{op}");
+            for (caller, expected) in [("reader-a", read), ("stranger", false)] {
+                let facts = ReadAdmission::new(true);
+                assert_eq!(
+                    admit(plan, None, caller, "owner", op, facts),
+                    Ok(expected),
+                    "{op} {caller}"
+                );
+            }
         }
     }
 
