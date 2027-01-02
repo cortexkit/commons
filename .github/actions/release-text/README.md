@@ -14,7 +14,9 @@ every module's release says the same things in the same words:
 > [What it does and how to set it up](https://docs.cortexkit.io/striatum/)
 
 The plain name and the first sentence come from the module's docs page, and the
-CortexKit version from `requires_core` in `release-manifest.json`. A missing
+CortexKit version from `requires_core` in `release-manifest.json`. The text says
+"alpha" for every version below 1.0.0 and for other suffixes than `-beta`, "beta" for
+those, and neither for a finished version. A missing
 sentence or version stops the release, and so does a docs address that doesn't
 answer 200 when a tag is built. A rehearsal without a tag doesn't open the
 address, because the page may not be public yet.
