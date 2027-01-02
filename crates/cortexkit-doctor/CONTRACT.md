@@ -346,7 +346,9 @@ sentence cannot be constructed. Read the text with `FixOutput::sentence()`.
   the daemon, and launching the program from a shell is not approval. The helper calls
   `subc_presence::prompt(text, publish)` from `subc-presence` 0.2.x
   on a separate thread off any async executor. The prompt is exactly
-  `CortexKit <module_id>: <summary> Fix: <steps joined with "; ">`, using the
+  `CortexKit <name>: <summary> Fix: <steps joined with "; ">`, where `<name>`
+  is the part's plain name (`src/module/names.rs`), or the module id of a module
+  that isn't CortexKit's own, using the
   embedded manifest's module id and the verified finding's fixed summary and
   steps. Only the first 400 Unicode scalar values are sent to the OS, without
   a truncation marker. The helper keeps the withdrawal handle published by the

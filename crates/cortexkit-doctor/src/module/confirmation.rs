@@ -96,7 +96,11 @@ fn ask(hooks: &Hooks<'_>, module_id: &ModuleId, finding: &Finding) -> Result<(),
         .expect("finding was verified")
         .steps()
         .join("; ");
-    let text = format!("CortexKit {module_id}: {} Fix: {steps}", finding.summary());
+    let text = format!(
+        "CortexKit {}: {} Fix: {steps}",
+        super::names::module_name(module_id.as_str()),
+        finding.summary()
+    );
     let prompt = text.chars().take(400).collect();
     match prompt_until(&hooks.presence, prompt, hooks.timing.prompt_limit)? {
         Outcome::Approved => Ok(()),
