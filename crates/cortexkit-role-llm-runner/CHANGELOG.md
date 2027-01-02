@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.139
+
+- `seal_blocked`: only a chat that could still move whole never has it. A runner that offers only moves with sealed parts says it for a chat before its first move, too (`sealed_history.blocked`).
+
 ## 0.10.138
 
 - `session.head` may carry `seal_blocked: {reason, message?}`: this chat can't change its program now, for a cause that time alone doesn't end, so that an app says so before the press. Optional, without a capability; absent promises nothing (`sealed_history.blocked`, §9.31.3).
