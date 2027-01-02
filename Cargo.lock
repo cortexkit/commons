@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "cortexkit-bus-nats"
-version = "0.5.12"
+version = "0.5.13"
 dependencies = [
  "async-nats",
  "async-trait",
